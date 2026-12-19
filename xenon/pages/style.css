@@ -51,3 +51,4 @@ dialog .row-end{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 .bar>i{display:block;height:100%;background:var(--accent)}
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
+[hidden]{display:none!important}

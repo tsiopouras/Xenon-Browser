@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New tab</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+body{display:flex;flex-direction:column;align-items:center}
+main{width:min(620px,92vw);margin-top:22vh;display:flex;flex-direction:column;align-items:center;gap:22px}
+.clock{font-size:56px;font-weight:300;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+.brand{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:600;letter-spacing:-.02em}
+.brand img{width:28px;height:28px}
+form{width:100%}
+#q{width:100%;padding:13px 18px;border-radius:24px;font-size:16px;border:1px solid var(--line);background:var(--card)}
+#q:focus{border-color:var(--accent);outline:none}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%}
+.tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-radius:var(--radius);color:var(--fg);text-decoration:none}
+.tile:hover{background:var(--hover);text-decoration:none}
+.mono{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--hover);font-weight:600;color:var(--accent);text-transform:uppercase}
+.tile span{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.tile button{position:absolute;top:4px;right:4px;border:none;background:none;color:var(--muted);padding:2px 6px;opacity:0;font-size:12px}
+.tile:hover button,.tile button:focus{opacity:1}
+.marks{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;font-size:13px}
+.marks a{color:var(--muted)}
+.corner{position:fixed;top:14px;right:18px;font-size:13px;color:var(--muted)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<a class="corner" href="xenon://settings">Settings</a>
+<main>
+  <div id="clock" class="clock" hidden></div>
+  <div class="brand"><img src="/assets/logo.svg" alt="">xenon</div>
+  <form id="f" role="search"><input id="q" type="search" autofocus autocomplete="off" spellcheck="false" placeholder="Search or enter address" aria-label="Search or enter address"></form>
+  <nav id="sites" class="tiles" aria-label="Frequently visited" hidden></nav>
+  <nav id="marks" class="marks" aria-label="Bookmarks" hidden></nav>
+</main>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+let searchUrl = 'https://duckduckgo.com/?q=%s';
+const looksLikeUrl = s => /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[[0-9a-f:]+\]|[\w-]+(\.[\w-]+)+)(:\d+)?(\/.*)?$/i.test(s) && !/\s/.test(s);
+document.getElementById('f').onsubmit = e => {
+  e.preventDefault();
+  const q = document.getElementById('q').value.trim();
+  if (!q) return;
+  location.href = looksLikeUrl(q) ? (/^[a-z][a-z0-9+.-]*:\/\//i.test(q) ? q : 'https://' + q) : searchUrl.replace('%s', encodeURIComponent(q));
+};
+function tickClock() {
+  const el = document.getElementById('clock'), d = new Date();
+  el.textContent = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  setTimeout(tickClock, 60000 - d.getSeconds() * 1000 - d.getMilliseconds() + 20);
+}
+function el(tag, props, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+api('state').then(st => {
+  const s = st.settings;
+  document.documentElement.dataset.theme = s.force_dark_pages ? "dark" : s.theme;
+  if (s.accent) document.documentElement.style.setProperty('--accent', s.accent);
+  searchUrl = st.search_url;
+  if (st.private) { document.querySelector('.brand').insertAdjacentHTML('beforeend', '<span style="font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--hover);color:var(--muted);margin-left:6px">Private</span>'); }
+  if (s.start_clock) { document.getElementById('clock').hidden = false; tickClock(); }
+  if (s.start_top_sites && s.top_sites.length) {
+    const box = document.getElementById('sites');
+    s.top_sites.slice(0, 8).forEach(t => {
+      const rm = el('button', {title: 'Remove', ariaLabel: 'Remove ' + t.host, textContent: '✕'});
+      rm.onclick = ev => { ev.preventDefault(); api('action/remove_top_site', {host: t.host}); ev.target.parentElement.remove(); };
+      box.append(el('a', {className: 'tile', href: t.url, title: t.title}, el('div', {className: 'mono', textContent: t.host[0]}), el('span', {textContent: t.title || t.host}), rm));
+    });
+    box.hidden = false;
+  }
+  if (s.start_bookmarks && st.bookmarks.length) {
+    const box = document.getElementById('marks');
+    st.bookmarks.slice(0, 12).forEach(b => box.append(el('a', {href: b.url, textContent: b.name})));
+    box.hidden = false;
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,2216 @@
+//! Xenon's window manager: frameless windows built with CEF Views, Xenon's own tab
+//! strip / address bar (xenon://ui) and suggestion popup (xenon://ui/popup), and one
+//! Chromium page view per tab. All browser UI state lives here, in Rust, on the UI
+//! thread; the UI pages only render the state Rust pushes and send commands back.
+//!
+//! Rule: never hold the SHELL borrow while calling into CEF (CEF may call back
+//! synchronously). Helpers copy out the handles they need first.
+
+use crate::app::{client, cs, on_ui, on_ui_delayed, us};
+use crate::{settings, shields, shortcuts, store, tor, vault};
+use cef::*;
+use serde_json::{Value as J, json};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Normal,
+    Incognito,
+    Tor,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Normal => "normal",
+            Kind::Incognito => "incognito",
+            Kind::Tor => "tor",
+        }
+    }
+}
+
+pub struct Tab {
+    pub id: u32,
+    pub view: Option<BrowserView>,
+    pub url: String,
+    pub title: String,
+    pub favicon: String,
+    pub loading: bool,
+    pub progress: f64,
+    pub can_back: bool,
+    pub can_fwd: bool,
+    pub pinned: bool,
+    pub muted: bool,
+    pub zoom: u32,
+    pub last_active: Instant,
+    pub unloading: bool,
+    pub find: (i32, i32),
+}
+
+pub struct Infobar {
+    pub id: u32,
+    pub text: String,
+    pub actions: Vec<(&'static str, String)>,
+    pub tab: u32,
+    pub data: InfobarData,
+}
+
+pub enum InfobarData {
+    Permission(PermissionPromptCallback, String, u32),
+    Media(MediaAccessCallback, String, u32),
+    Password { origin: String, user: zeroize::Zeroizing<String>, pass: zeroize::Zeroizing<String> },
+    Info,
+}
+
+#[derive(Clone)]
+pub struct Suggestion {
+    pub kind: &'static str,
+    pub title: String,
+    pub url: String,
+    pub tab: u32,
+}
+
+pub struct Win {
+    pub id: u32,
+    pub kind: Kind,
+    pub window: Option<Window>,
+    pub ui: Option<BrowserView>,
+    pub popup: Option<(BrowserView, OverlayController)>,
+    pub content: Option<Panel>,
+    pub tabs: Vec<Tab>,
+    pub active: u32,
+    pub extent: Arc<AtomicI32>,
+    pub vertical: bool,
+    pub vertical_flag: Arc<std::sync::atomic::AtomicBool>,
+    pub infobars: Vec<Infobar>,
+    pub find_open: bool,
+    pub suggestions: Vec<Suggestion>,
+    pub selected: i32,
+    pub suggest_text: String,
+    pub closed: Vec<(String, String)>,
+    pub toast: Option<J>,
+    pub focus_address: bool,
+    pub fullscreen: bool,
+}
+
+#[derive(Default)]
+struct Shell {
+    wins: Vec<Win>,
+    next_win: u32,
+    next_tab: u32,
+    next_infobar: u32,
+    background_popup: bool,
+    flush_scheduled: bool,
+    dirty: Vec<u32>,
+    incognito_ctx: Option<RequestContext>,
+    tor_ctx: Option<RequestContext>,
+    quitting: bool,
+    /// browser id -> (window, role), filled when CEF creates each browser.
+    ids: std::collections::HashMap<i32, (u32, Role)>,
+}
+
+thread_local! {
+    static SHELL: RefCell<Shell> = RefCell::new(Shell { next_win: 1, next_tab: 1, next_infobar: 1, ..Default::default() });
+    static DOWNLOAD_CALLBACKS: RefCell<std::collections::HashMap<u32, DownloadItemCallback>> = RefCell::new(Default::default());
+}
+
+fn shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
+    SHELL.with(|s| f(&mut s.borrow_mut()))
+}
+
+fn win<R>(id: u32, f: impl FnOnce(&mut Win) -> R) -> Option<R> {
+    shell(|s| s.wins.iter_mut().find(|w| w.id == id).map(f))
+}
+
+pub fn window_kind(id: u32) -> Option<Kind> {
+    win(id, |w| w.kind)
+}
+
+pub fn set_drag_regions(win_id: u32, regions: &[DraggableRegion]) {
+    if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
+        w.set_draggable_regions(Some(regions));
+    }
+}
+
+pub fn window_ids() -> Vec<u32> {
+    shell(|s| s.wins.iter().map(|w| w.id).collect())
+}
+
+// ---------------------------------------------------------------- Lookup
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Role {
+    Ui,
+    Popup,
+    Tab(u32),
+}
+
+fn bid(v: &BrowserView) -> Option<i32> {
+    v.browser().map(|b| b.identifier())
+}
+
+pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
+    if let Some(r) = shell(|s| s.ids.get(&browser_id).copied()) {
+        return Some(r);
+    }
+    shell(|s| {
+        for w in &s.wins {
+            if w.ui.as_ref().and_then(bid) == Some(browser_id) {
+                return Some((w.id, Role::Ui));
+            }
+            if w.popup.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
+                return Some((w.id, Role::Popup));
+            }
+            for t in &w.tabs {
+                if t.view.as_ref().and_then(bid) == Some(browser_id) {
+                    return Some((w.id, Role::Tab(t.id)));
+                }
+            }
+        }
+        None
+    })
+}
+
+pub fn tab_of(browser: &Browser) -> Option<(u32, u32)> {
+    match find_browser(browser.identifier()) {
+        Some((w, Role::Tab(t))) => Some((w, t)),
+        _ => None,
+    }
+}
+
+pub fn kind_of_browser(browser: &Browser) -> Kind {
+    find_browser(browser.identifier()).and_then(|(w, _)| win(w, |w| w.kind)).unwrap_or(Kind::Normal)
+}
+
+fn active_browser(win_id: u32) -> Option<Browser> {
+    win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).and_then(|t| t.view.as_ref()).and_then(|v| v.browser())).flatten()
+}
+
+/// Any live page of a normal window (used for profile-wide operations like clearing cache).
+pub fn any_normal_browser() -> Option<Browser> {
+    shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).flat_map(|w| w.tabs.iter()).find_map(|t| t.view.as_ref().and_then(|v| v.browser())))
+}
+
+fn last_window(kind: Option<Kind>) -> Option<u32> {
+    shell(|s| s.wins.iter().rev().find(|w| kind.is_none_or(|k| w.kind == k)).map(|w| w.id))
+}
+
+pub fn focused_window() -> Option<u32> {
+    let ids = window_ids();
+    ids.iter()
+        .copied()
+        .find(|id| win(*id, |w| w.window.as_ref().is_some_and(|x| x.is_active() == 1)).unwrap_or(false))
+        .or_else(|| ids.last().copied())
+}
+
+// ---------------------------------------------------------------- Contexts
+
+fn context_for(kind: Kind) -> Option<RequestContext> {
+    if kind == Kind::Normal {
+        return None;
+    }
+    if let Some(c) = shell(|s| if kind == Kind::Tor { s.tor_ctx.clone() } else { s.incognito_ctx.clone() }) {
+        return Some(c);
+    }
+    // Empty cache_path = in-memory context: nothing is written to disk, all data is gone when its windows close.
+    let ctx = request_context_create_context(Some(&RequestContextSettings::default()), None)?;
+    crate::pages::register_on(&ctx);
+    if kind == Kind::Tor {
+        let port = tor::port();
+        crate::app::set_pref(&ctx, "proxy", json!({"mode": "fixed_servers", "server": format!("socks5://127.0.0.1:{port}")}));
+        crate::app::set_pref(&ctx, "webrtc.ip_handling_policy", json!("disable_non_proxied_udp"));
+        crate::app::set_pref(&ctx, "net.network_prediction_options", json!(2));
+    }
+    shell(|s| if kind == Kind::Tor { s.tor_ctx = Some(ctx.clone()) } else { s.incognito_ctx = Some(ctx.clone()) });
+    Some(ctx)
+}
+
+// ---------------------------------------------------------------- View delegates
+
+fn register_browser(browser: &Browser, win_id: u32, role: Role) {
+    shell(|s| s.ids.insert(browser.identifier(), (win_id, role)));
+}
+
+pub fn unregister_browser(browser_id: i32) {
+    shell(|s| s.ids.remove(&browser_id));
+}
+
+wrap_browser_view_delegate! {
+    struct UiViewDelegate {
+        extent: Arc<AtomicI32>,
+        vertical: Arc<std::sync::atomic::AtomicBool>,
+        win_id: u32,
+        popup: bool,
+    }
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            let e = self.extent.load(Ordering::Relaxed);
+            if self.vertical.load(Ordering::Relaxed) { Size { width: e, height: 100 } } else { Size { width: 100, height: e } }
+        }
+    }
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
+
+        fn on_browser_created(&self, _browser_view: Option<&mut BrowserView>, browser: Option<&mut Browser>) {
+            if let Some(b) = browser {
+                register_browser(b, self.win_id, if self.popup { Role::Popup } else { Role::Ui });
+            }
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct PageViewDelegate {
+        win_id: Arc<AtomicU32>,
+    }
+
+    impl ViewDelegate {}
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
+
+        fn on_browser_created(&self, browser_view: Option<&mut BrowserView>, browser: Option<&mut Browser>) {
+            let (Some(view), Some(b)) = (browser_view, browser) else { return };
+            let wid = self.win_id.load(Ordering::Relaxed);
+            let mut v = View::from(&*view);
+            let tab = win(wid, |w| w.tabs.iter().find(|t| t.view.as_ref().is_some_and(|tv| View::from(tv).is_same(Some(&mut v)) == 1)).map(|t| t.id)).flatten();
+            if let Some(t) = tab {
+                register_browser(b, wid, Role::Tab(t));
+            }
+            if settings::get().force_dark_pages {
+                apply_dark(b);
+            }
+        }
+
+        fn delegate_for_popup_browser_view(&self, _browser_view: Option<&mut BrowserView>, _settings: Option<&BrowserSettings>, _client: Option<&mut Client>, _is_devtools: ::std::os::raw::c_int) -> Option<BrowserViewDelegate> {
+            Some(PageViewDelegate::new(self.win_id.clone()))
+        }
+
+        fn on_popup_browser_view_created(&self, _browser_view: Option<&mut BrowserView>, popup_browser_view: Option<&mut BrowserView>, is_devtools: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+            if is_devtools == 1 {
+                return 0; // DevTools get their own default window
+            }
+            let Some(view) = popup_browser_view else { return 0 };
+            // window.open / target=_blank / Ctrl+click: becomes a tab (opener relationship kept).
+            let wid = self.win_id.load(Ordering::Relaxed);
+            let background = shell(|s| std::mem::take(&mut s.background_popup));
+            add_tab_with_view(wid, view.clone(), !background);
+            1
+        }
+    }
+}
+
+wrap_window_delegate! {
+    struct XenonWindowDelegate {
+        win_id: u32,
+    }
+
+    impl ViewDelegate {}
+    impl PanelDelegate {}
+
+    impl WindowDelegate {
+        fn on_window_created(&self, window: Option<&mut Window>) {
+            if let Some(w) = window {
+                build_window(self.win_id, w);
+            }
+        }
+
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            let last = shell(|s| s.wins.len() <= 1);
+            if last {
+                save_session_now();
+            }
+            let kind = win(self.win_id, |w| w.kind);
+            shell(|s| s.wins.retain(|w| w.id != self.win_id));
+            // Private data of incognito/Tor windows is discarded with their last window.
+            if let Some(k) = kind.filter(|k| *k != Kind::Normal) {
+                if last_window(Some(k)).is_none() {
+                    shell(|s| if k == Kind::Tor { s.tor_ctx = None } else { s.incognito_ctx = None });
+                    if k == Kind::Tor {
+                        tor::stop();
+                    }
+                }
+            }
+            if !last {
+                schedule_session_save();
+            }
+            if window_ids().is_empty() {
+                shell(|s| s.quitting = true);
+                quit_message_loop();
+            }
+        }
+
+        fn can_close(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int {
+            let views: Vec<BrowserView> = win(self.win_id, |w| {
+                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.ui.clone()).chain(w.popup.as_ref().map(|p| p.0.clone())).collect()
+            })
+            .unwrap_or_default();
+            let mut all = true;
+            for v in views {
+                if let Some(h) = v.browser().and_then(|b| b.host()) {
+                    all &= h.try_close_browser() == 1;
+                }
+            }
+            all as i32
+        }
+
+        fn is_frameless(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
+
+        fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
+            Rect { x: 0, y: 0, width: 1280, height: 820 }
+        }
+
+        fn can_resize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
+        fn can_maximize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
+        fn can_minimize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
+        fn window_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
+
+        fn on_window_bounds_changed(&self, _window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
+            mark_dirty(self.win_id);
+            hide_suggestions(self.win_id);
+        }
+
+        fn on_window_activation_changed(&self, _window: Option<&mut Window>, _active: ::std::os::raw::c_int) {
+            mark_dirty(self.win_id);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Windows
+
+pub fn ui_extent(w: &Win) -> i32 {
+    let s = settings::get();
+    if w.vertical {
+        return 264;
+    }
+    let base = if s.compact { 48 } else { 88 };
+    let has_marks = store::bookmarks_read(|b| !b.roots[0].children.is_empty());
+    let bar = if s.show_bookmarks_bar && has_marks && w.kind != Kind::Tor && !w.fullscreen { 32 } else { 0 };
+    base + bar + 40 * w.infobars.iter().filter(|i| i.tab == w.active || i.tab == 0).count() as i32 + if w.find_open { 40 } else { 0 }
+}
+
+/// Open a new Xenon window. `urls` = tabs to open (first one active), empty = start page.
+/// `active` = index of the tab to show (and load) first; the other tabs load when selected.
+pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
+    if kind == Kind::Tor {
+        if let Err(e) = tor::start() {
+            let msg = format!("xenon://tor/?error={}", crate::pages::url_encode(&e));
+            return match last_window(Some(Kind::Normal)) {
+                Some(w) => {
+                    new_tab(w, &msg, true);
+                    w
+                }
+                None => new_window(Kind::Normal, vec![msg], 0),
+            };
+        }
+    }
+    let vertical = settings::get().vertical_tabs;
+    let id = shell(|s| {
+        let id = s.next_win;
+        s.next_win += 1;
+        s.wins.push(Win {
+            id,
+            kind,
+            window: None,
+            ui: None,
+            popup: None,
+            content: None,
+            tabs: vec![],
+            active: 0,
+            extent: Arc::new(AtomicI32::new(84)),
+            vertical,
+            vertical_flag: Arc::new(std::sync::atomic::AtomicBool::new(vertical)),
+            infobars: vec![],
+            find_open: false,
+            suggestions: vec![],
+            selected: -1,
+            suggest_text: String::new(),
+            closed: vec![],
+            toast: None,
+            focus_address: false,
+            fullscreen: false,
+        });
+        id
+    });
+    let start = default_new_tab(kind);
+    let urls = if urls.is_empty() { vec![start] } else { urls };
+    // Tabs are registered before the window exists; views are created in build_window.
+    let mut first = None;
+    for (i, u) in urls.iter().enumerate() {
+        let tid = push_tab(id, u, "");
+        if i == active.min(urls.len() - 1) {
+            first = Some(tid);
+        }
+    }
+    win(id, |w| {
+        w.active = first.unwrap_or(0);
+        w.extent.store(ui_extent(w), Ordering::Relaxed);
+    });
+    window_create_top_level(Some(&mut XenonWindowDelegate::new(id)));
+    id
+}
+
+pub fn default_new_tab(kind: Kind) -> String {
+    match kind {
+        Kind::Tor => "xenon://tor".into(),
+        _ if settings::get().new_tab == "blank" => "about:blank".into(),
+        _ => "xenon://start".into(),
+    }
+}
+
+fn push_tab(win_id: u32, url: &str, title: &str) -> u32 {
+    shell(|s| {
+        let id = s.next_tab;
+        s.next_tab += 1;
+        if let Some(w) = s.wins.iter_mut().find(|w| w.id == win_id) {
+            w.tabs.push(Tab {
+                id,
+                view: None,
+                url: url.into(),
+                title: title.into(),
+                favicon: String::new(),
+                loading: false,
+                progress: 0.0,
+                can_back: false,
+                can_fwd: false,
+                pinned: false,
+                muted: false,
+                zoom: 100,
+                last_active: Instant::now(),
+                unloading: false,
+                find: (0, 0),
+            });
+        }
+        id
+    })
+}
+
+fn build_window(win_id: u32, window: &mut Window) {
+    let Some((kind, extent, vertical, vflag)) = win(win_id, |w| (w.kind, w.extent.clone(), w.vertical, w.vertical_flag.clone())) else { return };
+    let mut ctx = context_for(kind);
+    let layout_settings = BoxLayoutSettings { horizontal: vertical as i32, cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() };
+    let Some(layout) = window.set_to_box_layout(Some(&layout_settings)) else { return };
+    let mut c = client();
+    let ui = browser_view_create(
+        Some(&mut c),
+        Some(&cs("xenon://ui/")),
+        Some(&BrowserSettings::default()),
+        None,
+        ctx.as_mut(),
+        Some(&mut UiViewDelegate::new(extent, vflag, win_id, false)),
+    );
+    let content = panel_create(None);
+    let (Some(ui), Some(content)) = (ui, content) else { return };
+    content.set_to_fill_layout();
+    window.add_child_view(Some(&mut View::from(&ui)));
+    window.add_child_view(Some(&mut View::from(&content)));
+    layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+    window.set_title(Some(&cs("Xenon")));
+    set_icon(window);
+    win(win_id, |w| {
+        w.window = Some(window.clone());
+        w.ui = Some(ui);
+        w.content = Some(content);
+    });
+    // Only the active tab gets a live page now; the others load when first selected.
+    let active = win(win_id, |w| w.active).unwrap_or(0);
+    ensure_view(win_id, active);
+    window.center_window(Some(&Size { width: 1280, height: 820 }));
+    window.show();
+}
+
+fn set_icon(window: &Window) {
+    static ICON: &[u8] = include_bytes!("../pages/icon-64.png");
+    if let Some(img) = image_create() {
+        img.add_png(1.0, Some(ICON));
+        window.set_window_icon(Some(&mut img.clone()));
+        window.set_window_app_icon(Some(&mut img.clone()));
+    }
+}
+
+/// Create the page view of a tab if it has none (new, restored or unloaded tab).
+fn ensure_view(win_id: u32, tab_id: u32) {
+    let Some((url, has_view, content, kind)) = win(win_id, |w| {
+        let t = w.tabs.iter().find(|t| t.id == tab_id)?;
+        Some((t.url.clone(), t.view.is_some(), w.content.clone(), w.kind))
+    })
+    .flatten() else {
+        return;
+    };
+    if has_view {
+        return;
+    }
+    let Some(content) = content else { return };
+    let mut ctx = context_for(kind);
+    let mut c = client();
+    let mut delegate = PageViewDelegate::new(Arc::new(AtomicU32::new(win_id)));
+    let url = if url.is_empty() { default_new_tab(kind) } else { url };
+    let Some(view) = browser_view_create(Some(&mut c), Some(&cs(&url)), Some(&BrowserSettings::default()), None, ctx.as_mut(), Some(&mut delegate)) else { return };
+    content.add_child_view(Some(&mut View::from(&view)));
+    win(win_id, |w| {
+        if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
+            t.view = Some(view.clone());
+        }
+    });
+    show_active(win_id);
+}
+
+fn add_tab_with_view(win_id: u32, view: BrowserView, activate: bool) {
+    let tid = push_tab(win_id, "", "");
+    if let Some(b) = view.browser() {
+        register_browser(&b, win_id, Role::Tab(tid));
+    }
+    let content = win(win_id, |w| {
+        if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tid) {
+            t.view = Some(view.clone());
+        }
+        // New tabs open right after the current one.
+        if let (Some(cur), Some(newi)) = (w.tabs.iter().position(|t| t.id == w.active), w.tabs.iter().position(|t| t.id == tid)) {
+            let t = w.tabs.remove(newi);
+            w.tabs.insert((cur + 1).min(w.tabs.len()), t);
+        }
+        w.content.clone()
+    })
+    .flatten();
+    if let Some(c) = content {
+        c.add_child_view(Some(&mut View::from(&view)));
+    }
+    if activate {
+        select_tab(win_id, tid);
+    } else {
+        show_active(win_id);
+    }
+}
+
+pub fn new_tab(win_id: u32, url: &str, activate: bool) -> u32 {
+    let tid = push_tab(win_id, url, "");
+    win(win_id, |w| {
+        if let (Some(cur), Some(newi)) = (w.tabs.iter().position(|t| t.id == w.active), w.tabs.iter().position(|t| t.id == tid)) {
+            if url.starts_with("xenon://start") || url == "about:blank" {
+                return; // Ctrl+T tabs go to the end, like every browser
+            }
+            let t = w.tabs.remove(newi);
+            w.tabs.insert((cur + 1).min(w.tabs.len()), t);
+        }
+    });
+    if activate {
+        select_tab(win_id, tid);
+        if url.starts_with("xenon://start") || url == "about:blank" {
+            focus_address(win_id);
+        }
+    } else {
+        ensure_view(win_id, tid);
+    }
+    tid
+}
+
+/// Show only the active tab's view; everything else stays hidden (and may be unloaded).
+fn show_active(win_id: u32) {
+    let Some((views, active, title)) = win(win_id, |w| {
+        let views: Vec<(BrowserView, bool)> = w.tabs.iter().filter_map(|t| t.view.clone().map(|v| (v, t.id == w.active))).collect();
+        let title = w.tabs.iter().find(|t| t.id == w.active).map(|t| t.title.clone()).unwrap_or_default();
+        (views, w.active, title)
+    }) else {
+        return;
+    };
+    for (v, on) in &views {
+        v.set_visible(*on as i32);
+    }
+    if let Some((v, _)) = views.iter().find(|(_, on)| *on) {
+        v.request_focus();
+    }
+    if let Some(window) = win(win_id, |w| w.window.clone()).flatten() {
+        window.set_title(Some(&cs(&if title.is_empty() { "Xenon".to_string() } else { format!("{title} — Xenon") })));
+        if let Some(c) = win(win_id, |w| w.content.clone()).flatten() {
+            c.layout();
+        }
+    }
+    let _ = active;
+    relayout(win_id);
+}
+
+pub fn select_tab(win_id: u32, tab_id: u32) {
+    win(win_id, |w| {
+        if w.tabs.iter().any(|t| t.id == tab_id) {
+            w.active = tab_id;
+            if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
+                t.last_active = Instant::now();
+            }
+            w.find_open = false;
+        }
+    });
+    ensure_view(win_id, tab_id);
+    show_active(win_id);
+    mark_dirty(win_id);
+}
+
+/// Recompute the UI view size (rows for bookmarks bar, info bars, find bar) and relayout.
+pub fn relayout(win_id: u32) {
+    let Some((changed, window)) = win(win_id, |w| {
+        let e = ui_extent(w);
+        let changed = w.extent.swap(e, Ordering::Relaxed) != e;
+        (changed, w.window.clone())
+    }) else {
+        return;
+    };
+    if let (true, Some(window)) = (changed, window) {
+        window.layout();
+    }
+}
+
+pub fn close_tab(win_id: u32, tab_id: u32) {
+    let Some((view, pinned_only)) = win(win_id, |w| {
+        let t = w.tabs.iter().find(|t| t.id == tab_id)?;
+        Some((t.view.clone(), w.tabs.len() == 1))
+    })
+    .flatten() else {
+        return;
+    };
+    match view.and_then(|v| v.browser()).and_then(|b| b.host()) {
+        // Page tabs are removed in on_before_close, after any beforeunload prompt.
+        Some(h) => h.close_browser(0),
+        None => remove_tab(win_id, tab_id),
+    }
+    let _ = pinned_only;
+}
+
+/// Called when a tab's browser has closed (or for tabs without a page).
+pub fn remove_tab(win_id: u32, tab_id: u32) {
+    let Some((view, content, unloading, empty, window)) = win(win_id, |w| {
+        let i = w.tabs.iter().position(|t| t.id == tab_id)?;
+        if w.tabs[i].unloading {
+            w.tabs[i].unloading = false;
+            let v = w.tabs[i].view.take();
+            return Some((v, w.content.clone(), true, false, w.window.clone()));
+        }
+        let t = w.tabs.remove(i);
+        if w.kind == Kind::Normal && t.url.starts_with("http") {
+            w.closed.push((t.url.clone(), t.title.clone()));
+        }
+        w.infobars.retain(|b| b.tab != tab_id);
+        if w.active == tab_id {
+            // Like other browsers: activate the tab to the right, else the left one.
+            w.active = w.tabs.get(i).or_else(|| w.tabs.get(i.saturating_sub(1))).map(|t| t.id).unwrap_or(0);
+        }
+        Some((t.view, w.content.clone(), false, w.tabs.is_empty(), w.window.clone()))
+    })
+    .flatten() else {
+        return;
+    };
+    if let (Some(v), Some(c)) = (view, content) {
+        c.remove_child_view(Some(&mut View::from(&v)));
+    }
+    if unloading {
+        mark_dirty(win_id);
+        return;
+    }
+    if empty {
+        if let Some(w) = window {
+            w.close();
+        }
+        return;
+    }
+    let active = win(win_id, |w| w.active).unwrap_or(0);
+    select_tab(win_id, active);
+    schedule_session_save();
+}
+
+pub fn restore_closed_tab(win_id: u32) {
+    if let Some((url, _)) = win(win_id, |w| w.closed.pop()).flatten() {
+        new_tab(win_id, &url, true);
+    }
+}
+
+pub fn move_tab(win_id: u32, tab_id: u32, to: usize) {
+    win(win_id, |w| {
+        if let Some(i) = w.tabs.iter().position(|t| t.id == tab_id) {
+            let t = w.tabs.remove(i);
+            let to = to.min(w.tabs.len());
+            w.tabs.insert(to, t);
+        }
+        sort_pinned(w);
+    });
+    mark_dirty(win_id);
+    schedule_session_save();
+}
+
+fn sort_pinned(w: &mut Win) {
+    w.tabs.sort_by_key(|t| !t.pinned); // stable: pinned tabs first, order kept
+}
+
+/// Unload a background tab: its page is closed to free memory; it reloads when selected.
+pub fn unload_tab(win_id: u32, tab_id: u32) {
+    let host = win(win_id, |w| {
+        if w.active == tab_id {
+            return None;
+        }
+        let t = w.tabs.iter_mut().find(|t| t.id == tab_id)?;
+        let h = t.view.as_ref().and_then(|v| v.browser()).and_then(|b| b.host())?;
+        t.unloading = true;
+        Some(h)
+    })
+    .flatten();
+    if let Some(h) = host {
+        h.close_browser(1);
+    }
+}
+
+/// Memory saver: unload tabs that have been in the background for a while.
+pub fn unload_idle_tabs() {
+    let s = settings::get();
+    if s.memory_saver {
+        let limit = s.unload_after_minutes.max(1) * 60;
+        let candidates: Vec<(u32, u32)> = shell(|sh| {
+            sh.wins
+                .iter()
+                .flat_map(|w| {
+                    w.tabs
+                        .iter()
+                        .filter(|t| t.id != w.active && t.view.is_some() && !t.loading && t.last_active.elapsed().as_secs() > limit)
+                        .map(|t| (w.id, t.id))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        });
+        for (w, t) in candidates {
+            unload_tab(w, t);
+        }
+    }
+    on_ui_delayed(60_000, unload_idle_tabs);
+}
+
+// ---------------------------------------------------------------- Navigation
+
+/// Turn address-bar text into a URL: real URLs and hostnames are opened, anything else is searched.
+pub fn resolve_input(text: &str, search_url: &str) -> String {
+    let t = text.trim();
+    let lower = t.to_ascii_lowercase();
+    let has_scheme = ["http://", "https://", "file://", "xenon://", "about:", "chrome://", "view-source:", "data:"].iter().any(|s| lower.starts_with(s));
+    if has_scheme {
+        return t.to_string();
+    }
+    let no_space = !t.contains(char::is_whitespace);
+    let host = lower.split(['/', '?', '#']).next().unwrap_or("");
+    let host_no_port = host.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map_or(host, |h| h.0);
+    let is_ip = host_no_port.parse::<std::net::IpAddr>().is_ok() || host_no_port.starts_with('[');
+    let is_local = host_no_port == "localhost" || host_no_port.ends_with(".localhost");
+    let tld = host_no_port.rsplit('.').next().unwrap_or("");
+    let looks_domain = host_no_port.contains('.')
+        && !host_no_port.starts_with('.')
+        && !host_no_port.ends_with('.')
+        && tld.len() >= 2
+        && tld.chars().all(|c| c.is_ascii_alphabetic())
+        && host_no_port.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    if no_space && (is_ip || is_local) {
+        return format!("http://{t}");
+    }
+    if no_space && (looks_domain || host_no_port.ends_with(".onion")) {
+        return format!("https://{t}");
+    }
+    let enc: String = t
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b' ' => "+".into(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    search_url.replace("%s", &enc)
+}
+
+pub fn navigate(win_id: u32, url: &str) {
+    let (tab, kind) = match win(win_id, |w| (w.active, w.kind)) {
+        Some(x) => x,
+        None => return,
+    };
+    let _ = kind;
+    let browser = active_browser(win_id);
+    match browser.and_then(|b| b.main_frame()) {
+        Some(f) => f.load_url(Some(&cs(url))),
+        None => {
+            win(win_id, |w| {
+                if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab) {
+                    t.url = url.into();
+                }
+            });
+            ensure_view(win_id, tab);
+        }
+    }
+    if let Some(b) = active_browser(win_id) {
+        if let Some(h) = b.host() {
+            h.set_focus(1);
+        }
+    }
+    hide_suggestions(win_id);
+}
+
+pub fn open_url(url: &str) {
+    match focused_window() {
+        Some(w) => {
+            new_tab(w, url, true);
+        }
+        None => {
+            new_window(Kind::Normal, vec![url.into()], 0);
+        }
+    }
+}
+
+pub fn open_in_new_tab_of(browser: &Browser, url: &str, activate: bool) {
+    let wid = find_browser(browser.identifier()).map(|x| x.0).or_else(focused_window);
+    match wid {
+        Some(w) => {
+            new_tab(w, url, activate);
+        }
+        None => {
+            new_window(Kind::Normal, vec![url.into()], 0);
+        }
+    }
+}
+
+pub fn focus_address(win_id: u32) {
+    let ui = win(win_id, |w| {
+        w.focus_address = true;
+        w.ui.clone()
+    })
+    .flatten();
+    if let Some(ui) = ui {
+        ui.request_focus();
+    }
+    mark_dirty(win_id);
+}
+
+// ---------------------------------------------------------------- State push
+
+pub fn mark_dirty(win_id: u32) {
+    let schedule = shell(|s| {
+        if !s.dirty.contains(&win_id) {
+            s.dirty.push(win_id);
+        }
+        !std::mem::replace(&mut s.flush_scheduled, true)
+    });
+    if schedule {
+        // Coalesce bursts of events (loading, title, favicon...) into one UI update per frame.
+        on_ui_delayed(16, flush);
+    }
+}
+
+fn flush() {
+    let ids = shell(|s| {
+        s.flush_scheduled = false;
+        std::mem::take(&mut s.dirty)
+    });
+    for id in ids {
+        let Some((state, ui)) = win(id, |w| (state_json(w), w.ui.clone())) else { continue };
+        win(id, |w| w.focus_address = false);
+        if let Some(frame) = ui.and_then(|u| u.browser()).and_then(|b| b.main_frame()) {
+            frame.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.state({state})"))), None, 0);
+        }
+    }
+}
+
+fn display_url(url: &str) -> String {
+    if url.starts_with("xenon://start") || url == "about:blank" {
+        return String::new();
+    }
+    url.to_string()
+}
+
+fn state_json(w: &Win) -> J {
+    let s = settings::get();
+    let active = w.tabs.iter().find(|t| t.id == w.active);
+    let url = active.map(|t| t.url.clone()).unwrap_or_default();
+    let host = settings::host_of(&url).unwrap_or_default();
+    let blocked = active.and_then(|t| t.view.as_ref()).and_then(|v| v.browser()).map(|b| shields::tab_count(b.identifier())).unwrap_or(0);
+    let bookmarked = store::bookmarks_read(|b| b.find_url(&url).is_some());
+    let bar: Vec<J> = if s.show_bookmarks_bar && w.kind != Kind::Tor {
+        store::bookmarks_read(|b| {
+            b.roots[0]
+                .children
+                .iter()
+                .take(40)
+                .map(|c| json!({"id": c.id, "title": c.title, "url": c.url, "folder": c.url.is_none()}))
+                .collect()
+        })
+    } else {
+        vec![]
+    };
+    let dls = store::downloads();
+    let active_dl: Vec<&store::Download> = dls.iter().filter(|d| d.state == "in_progress").collect();
+    let (recv, total) = active_dl.iter().fold((0i64, 0i64), |a, d| (a.0 + d.received, a.1 + d.total.max(0)));
+    json!({
+        "win": {
+            "kind": w.kind.name(),
+            "vertical": w.vertical,
+            "compact": s.compact,
+            "theme": s.theme,
+            "accent": s.accent,
+            "maximized": w.window.as_ref().is_some_and(|x| x.is_maximized() == 1),
+            "active": w.window.as_ref().is_some_and(|x| x.is_active() == 1),
+            "fullscreen": w.fullscreen,
+            "platform": if cfg!(windows) { "windows" } else { "other" },
+            "reduced_motion": s.reduced_motion,
+            "dark_pages": s.force_dark_pages,
+        },
+        "tabs": w.tabs.iter().map(|t| json!({
+            "id": t.id,
+            "title": if t.title.is_empty() { tab_fallback_title(&t.url) } else { t.title.clone() },
+            "url": t.url,
+            "favicon": t.favicon,
+            "loading": t.loading,
+            "pinned": t.pinned,
+            "muted": t.muted,
+            "active": t.id == w.active,
+            "unloaded": t.view.is_none(),
+        })).collect::<Vec<_>>(),
+        "page": {
+            "url": display_url(&url),
+            "host": host,
+            "secure": if url.starts_with("https://") { "secure" } else if url.starts_with("http://") { "insecure" } else if url.starts_with("xenon://") { "xenon" } else { "local" },
+            "loading": active.is_some_and(|t| t.loading),
+            "progress": active.map(|t| t.progress).unwrap_or(0.0),
+            "can_back": active.is_some_and(|t| t.can_back),
+            "can_fwd": active.is_some_and(|t| t.can_fwd),
+            "bookmarked": bookmarked,
+            "zoom": active.map(|t| t.zoom).unwrap_or(100),
+            "blocked": blocked,
+            "shields": s.shields && !s.is_allowlisted(&host),
+            "find": active.map(|t| json!({"count": t.find.0, "index": t.find.1})),
+        },
+        "bookmarks_bar": bar,
+        "infobars": w.infobars.iter().filter(|i| i.tab == w.active || i.tab == 0).map(|i| json!({
+            "id": i.id, "text": i.text, "actions": i.actions.iter().map(|(id, l)| json!({"id": id, "label": l})).collect::<Vec<_>>()
+        })).collect::<Vec<_>>(),
+        "find_open": w.find_open,
+        "focus_address": w.focus_address,
+        "suggest_selected": w.suggestions.get(w.selected.max(0) as usize).filter(|_| w.selected >= 0).map(|s| s.url.clone()),
+        "downloads": {
+            "active": active_dl.len(),
+            "progress": if total > 0 { recv as f64 / total as f64 } else { -1.0 },
+            "any": !dls.is_empty(),
+            "toast": w.toast,
+        },
+        "tor": if w.kind == Kind::Tor { json!(format!("{:?}", tor::status())) } else { J::Null },
+    })
+}
+
+fn tab_fallback_title(url: &str) -> String {
+    if url.starts_with("xenon://start") || url.is_empty() {
+        "New tab".into()
+    } else {
+        settings::host_of(url).unwrap_or_else(|| url.to_string())
+    }
+}
+
+// ---------------------------------------------------------------- Suggestions popup
+
+pub fn suggest(win_id: u32, text: &str, x: i32, y: i32, width: i32) {
+    let s = settings::get();
+    let kind = win(win_id, |w| w.kind).unwrap_or(Kind::Normal);
+    let t = text.trim();
+    if t.is_empty() {
+        hide_suggestions(win_id);
+        return;
+    }
+    let search = s.search_url();
+    let first_url = resolve_input(t, &search);
+    let is_search = first_url.starts_with(&search.replace("%s", "").split('?').next().unwrap_or("")) && !t.contains("://");
+    let engine = settings::SEARCH_ENGINES.iter().find(|e| e.0 == s.search_engine).map(|e| e.1).unwrap_or("Custom");
+    let mut items = vec![Suggestion {
+        kind: if is_search { "search" } else { "url" },
+        title: if is_search { format!("{t} — {engine}") } else { first_url.clone() },
+        url: first_url,
+        tab: 0,
+    }];
+    let q = t.to_lowercase();
+    // Open tabs ("search tabs")
+    let tabs: Vec<Suggestion> = shell(|sh| {
+        sh.wins
+            .iter()
+            .flat_map(|w| w.tabs.iter().map(move |tb| (w.id, tb)))
+            .filter(|(_, tb)| tb.title.to_lowercase().contains(&q) || tb.url.to_lowercase().contains(&q))
+            .filter(|(_, tb)| !tb.url.starts_with("xenon://start"))
+            .take(3)
+            .map(|(_, tb)| Suggestion { kind: "tab", title: tb.title.clone(), url: tb.url.clone(), tab: tb.id })
+            .collect()
+    });
+    items.extend(tabs);
+    if kind != Kind::Tor {
+        for b in store::bookmarks_read(|b| b.search(t)).into_iter().take(3) {
+            items.push(Suggestion { kind: "bookmark", title: b.title, url: b.url.unwrap_or_default(), tab: 0 });
+        }
+        for (u, title) in store::history_suggest(t, 6) {
+            if !items.iter().any(|i| i.url == u) {
+                items.push(Suggestion { kind: "history", title, url: u, tab: 0 });
+            }
+        }
+    }
+    items.truncate(8);
+    win(win_id, |w| {
+        w.suggestions = items;
+        w.selected = 0;
+        w.suggest_text = t.to_string();
+    });
+    show_popup(win_id, x, y, width);
+    if s.search_suggestions && kind == Kind::Normal && is_search {
+        fetch_remote_suggestions(win_id, t.to_string());
+    }
+}
+
+fn show_popup(win_id: u32, x: i32, y: i32, width: i32) {
+    let Some((window, popup, n, kind)) = win(win_id, |w| (w.window.clone(), w.popup.as_ref().map(|p| p.1.clone()), w.suggestions.len(), w.kind)) else { return };
+    let Some(window) = window else { return };
+    let ctrl = match popup {
+        Some(c) => c,
+        None => {
+            let mut ctx = context_for(kind);
+            let mut c = client();
+            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/popup")), Some(&BrowserSettings::default()), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, true))) else { return };
+            let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
+            win(win_id, |w| w.popup = Some((view, ctrl.clone())));
+            ctrl
+        }
+    };
+    let h = (n as i32) * 38 + 12;
+    ctrl.set_bounds(Some(&Rect { x, y, width: width.max(320), height: h }));
+    ctrl.set_visible(1);
+    push_popup(win_id);
+}
+
+fn push_popup(win_id: u32) {
+    let Some((items, sel, view)) = win(win_id, |w| {
+        (
+            w.suggestions.iter().map(|s| json!({"kind": s.kind, "title": s.title, "url": s.url})).collect::<Vec<_>>(),
+            w.selected,
+            w.popup.as_ref().map(|p| p.0.clone()),
+        )
+    }) else {
+        return;
+    };
+    let s = settings::get();
+    let js = format!("window.xenon&&xenon.popup({})", json!({"items": items, "selected": sel, "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent}));
+    if let Some(f) = view.and_then(|v| v.browser()).and_then(|b| b.main_frame()) {
+        f.execute_java_script(Some(&cs(&js)), None, 0);
+    }
+    mark_dirty(win_id);
+}
+
+pub fn hide_suggestions(win_id: u32) {
+    let ctrl = win(win_id, |w| {
+        w.suggestions.clear();
+        w.selected = -1;
+        w.popup.as_ref().map(|p| p.1.clone())
+    })
+    .flatten();
+    if let Some(c) = ctrl {
+        if c.is_visible() == 1 {
+            c.set_visible(0);
+        }
+    }
+}
+
+pub fn suggest_move(win_id: u32, delta: i32) {
+    win(win_id, |w| {
+        let n = w.suggestions.len() as i32;
+        if n > 0 {
+            w.selected = (w.selected + delta).rem_euclid(n);
+        }
+    });
+    push_popup(win_id);
+}
+
+/// Use suggestion `index` (or the typed text if there is none).
+pub fn suggest_pick(win_id: u32, index: i32, text: &str) {
+    let pick = win(win_id, |w| w.suggestions.get(index.max(0) as usize).filter(|_| index >= 0).cloned()).flatten();
+    hide_suggestions(win_id);
+    match pick {
+        Some(s) if s.kind == "tab" && s.tab != 0 => {
+            let owner = shell(|sh| sh.wins.iter().find(|w| w.tabs.iter().any(|t| t.id == s.tab)).map(|w| w.id));
+            if let Some(o) = owner {
+                select_tab(o, s.tab);
+                if let Some(w) = win(o, |w| w.window.clone()).flatten() {
+                    w.activate();
+                }
+            }
+        }
+        Some(s) => navigate(win_id, &s.url),
+        None if !text.trim().is_empty() => navigate(win_id, &resolve_input(text, &settings::get().search_url())),
+        None => {}
+    }
+}
+
+fn fetch_remote_suggestions(win_id: u32, text: String) {
+    let s = settings::get();
+    let tmpl = match s.search_engine.as_str() {
+        "google" => "https://suggestqueries.google.com/complete/search?client=firefox&q=",
+        "bing" => "https://api.bing.com/osjson.aspx?query=",
+        "duckduckgo" => "https://duckduckgo.com/ac/?type=list&q=",
+        "brave" => "https://search.brave.com/api/suggest?q=",
+        "startpage" => "https://www.startpage.com/suggestions?format=opensearch&q=",
+        _ => return,
+    };
+    let url = format!("{tmpl}{}", crate::pages::url_encode(&text));
+    crate::pages::http_get(&url, move |body| {
+        let Ok(v) = serde_json::from_slice::<J>(&body) else { return };
+        let words: Vec<String> = v.get(1).and_then(|a| a.as_array()).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).take(4).collect();
+        let search = settings::get().search_url();
+        let still = win(win_id, |w| w.suggest_text == text && !w.suggestions.is_empty()).unwrap_or(false);
+        if !still {
+            return;
+        }
+        let bounds = win(win_id, |w| {
+            for word in words {
+                let url = resolve_input(&word, &search);
+                if !w.suggestions.iter().any(|s| s.url == url) && w.suggestions.len() < 9 {
+                    w.suggestions.push(Suggestion { kind: "search", title: word, url, tab: 0 });
+                }
+            }
+            w.popup.as_ref().map(|p| p.1.bounds())
+        })
+        .flatten();
+        if let Some(b) = bounds {
+            show_popup(win_id, b.x, b.y, b.width);
+        }
+    });
+}
+
+// ---------------------------------------------------------------- Info bars
+
+pub fn add_infobar(win_id: u32, tab: u32, text: String, actions: Vec<(&'static str, String)>, data: InfobarData) -> u32 {
+    let id = shell(|s| {
+        let id = s.next_infobar;
+        s.next_infobar += 1;
+        id
+    });
+    win(win_id, |w| {
+        // One info bar of a kind per tab: a newer password prompt replaces the older one.
+        if matches!(data, InfobarData::Password { .. }) {
+            w.infobars.retain(|b| !(b.tab == tab && matches!(b.data, InfobarData::Password { .. })));
+        }
+        w.infobars.push(Infobar { id, text, actions, tab, data });
+    });
+    relayout(win_id);
+    mark_dirty(win_id);
+    id
+}
+
+pub fn infobar_action(win_id: u32, id: u32, action: &str) {
+    let Some(bar) = win(win_id, |w| w.infobars.iter().position(|b| b.id == id).map(|i| w.infobars.remove(i))).flatten() else { return };
+    let mut keep = false;
+    match &bar.data {
+        InfobarData::Permission(cb, origin, perms) => {
+            let allow = action == "allow";
+            if action != "close" {
+                remember_permission(origin, *perms, allow);
+            }
+            cb.cont(if action == "close" { PermissionRequestResult::DISMISS } else if allow { PermissionRequestResult::ACCEPT } else { PermissionRequestResult::DENY });
+        }
+        InfobarData::Media(cb, origin, perms) => {
+            if action == "allow" {
+                remember_permission(origin, *perms << 24, true);
+                cb.cont(*perms);
+            } else {
+                if action == "block" {
+                    remember_permission(origin, *perms << 24, false);
+                }
+                cb.cancel();
+            }
+        }
+        InfobarData::Password { origin, user, pass } => match action {
+            "save" => match vault::save_login(origin, user, pass) {
+                Ok(_) => {}
+                Err(_) => {
+                    keep = true; // locked: keep the prompt and open the vault page to unlock
+                    open_url("xenon://passwords");
+                }
+            },
+            "never" => {
+                if vault::never_save(origin).is_err() {
+                    keep = true;
+                    open_url("xenon://passwords");
+                }
+            }
+            _ => {}
+        },
+        InfobarData::Info => {}
+    }
+    if keep {
+        win(win_id, |w| w.infobars.push(bar));
+    }
+    relayout(win_id);
+    mark_dirty(win_id);
+}
+
+fn remember_permission(origin: &str, perms: u32, allow: bool) {
+    let origin = origin.to_string();
+    settings::update(|s| {
+        let e = s.site_permissions.entry(origin).or_default();
+        e.retain(|(p, _)| *p != perms);
+        e.push((perms, allow));
+    });
+}
+
+pub fn remembered_permission(origin: &str, perms: u32) -> Option<bool> {
+    settings::get().site_permissions.get(origin).and_then(|v| v.iter().find(|(p, _)| *p == perms).map(|x| x.1))
+}
+
+pub fn permission_label(perms: u32) -> String {
+    let names = [
+        (1 << 2, "use your camera"),
+        (1 << 12, "use your microphone"),
+        (1 << 8, "know your location"),
+        (1 << 15, "show notifications"),
+        (1 << 4, "read your clipboard"),
+        (1 << 13, "use MIDI devices"),
+        (1 << 14, "download multiple files"),
+        (1 << 23, "manage windows"),
+        (1 << 24, "edit files on your device"),
+        (1 << 28, "use motion sensors"),
+        (1 << 7, "use your local fonts"),
+        (1 << 19, "handle links"),
+        (1 << 20, "use cookies"),
+        (1 << 21, "use VR"),
+        (1 << 0, "use AR"),
+        (1 << 16, "lock the keyboard"),
+        (1 << 17, "lock the mouse pointer"),
+        (1 << 18, "play protected content"),
+    ];
+    let v: Vec<&str> = names.iter().filter(|(b, _)| perms & b != 0).map(|x| x.1).collect();
+    if v.is_empty() { "use a device feature".into() } else { v.join(" and ") }
+}
+
+pub fn media_label(perms: u32) -> String {
+    let mut v = vec![];
+    if perms & 2 != 0 {
+        v.push("use your camera");
+    }
+    if perms & 1 != 0 {
+        v.push("use your microphone");
+    }
+    if perms & 12 != 0 {
+        v.push("share your screen");
+    }
+    v.join(" and ")
+}
+
+// ---------------------------------------------------------------- Find
+
+pub fn find(win_id: u32, text: &str, forward: bool, next: bool) {
+    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+        if text.is_empty() {
+            h.stop_finding(1);
+        } else {
+            h.find(Some(&cs(text)), forward as i32, 0, next as i32);
+        }
+    }
+}
+
+pub fn find_toggle(win_id: u32, open: bool) {
+    win(win_id, |w| w.find_open = open);
+    if !open {
+        if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+            h.stop_finding(1);
+        }
+    }
+    relayout(win_id);
+    mark_dirty(win_id);
+}
+
+// ---------------------------------------------------------------- Zoom
+
+const ZOOMS: &[u32] = &[25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
+
+pub fn zoom(win_id: u32, dir: i32) {
+    let Some((tab, cur)) = win(win_id, |w| (w.active, w.tabs.iter().find(|t| t.id == w.active).map(|t| t.zoom).unwrap_or(100))) else { return };
+    let i = ZOOMS.iter().position(|z| *z == cur).unwrap_or(7) as i32;
+    let next = if dir == 0 { 100 } else { ZOOMS[(i + dir).clamp(0, ZOOMS.len() as i32 - 1) as usize] };
+    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+        // Chromium zoom levels are logarithmic: level = log_1.2(percent / 100)
+        h.set_zoom_level((next as f64 / 100.0).ln() / 1.2f64.ln());
+    }
+    win(win_id, |w| {
+        if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab) {
+            t.zoom = next;
+        }
+    });
+    mark_dirty(win_id);
+}
+
+// ---------------------------------------------------------------- Page events (from app.rs handlers)
+
+pub fn on_address(browser: &Browser, url: &str) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    let s = settings::get();
+    if s.force_dark_pages && !s.dark_exceptions.is_empty() {
+        apply_dark(browser); // per-site exceptions depend on the new address
+    }
+    win(w, |w| {
+        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+            if settings::host_of(&tab.url) != settings::host_of(url) {
+                tab.zoom = 100;
+            }
+            tab.url = url.into();
+            tab.find = (0, 0);
+        }
+        let _ = ();
+        // Permission prompts belong to the page that asked.
+        w.infobars.retain(|b| b.tab != t || matches!(b.data, InfobarData::Password { .. }));
+    });
+    relayout(w);
+    mark_dirty(w);
+    schedule_session_save();
+}
+
+pub fn on_title(browser: &Browser, title: &str) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    let (url, kind) = win(w, |w| {
+        let tab = w.tabs.iter_mut().find(|x| x.id == t);
+        let url = tab.map(|tab| {
+            tab.title = title.into();
+            tab.url.clone()
+        });
+        (url, w.kind)
+    })
+    .unwrap_or((None, Kind::Normal));
+    if let (Some(url), Kind::Normal) = (url, kind) {
+        store::history_title(&url, title);
+    }
+    mark_dirty(w);
+}
+
+pub fn on_favicon(browser: &Browser, url: &str) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    win(w, |w| {
+        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+            tab.favicon = url.into();
+        }
+    });
+    mark_dirty(w);
+}
+
+pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    win(w, |w| {
+        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+            tab.loading = loading;
+            tab.can_back = back;
+            tab.can_fwd = fwd;
+            if loading {
+                tab.favicon.clear();
+            }
+        }
+    });
+    mark_dirty(w);
+}
+
+pub fn on_progress(browser: &Browser, p: f64) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    win(w, |w| {
+        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+            tab.progress = p;
+        }
+    });
+    mark_dirty(w);
+}
+
+pub fn on_find_result(browser: &Browser, count: i32, index: i32) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    win(w, |w| {
+        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+            tab.find = (count, index);
+        }
+    });
+    mark_dirty(w);
+}
+
+pub fn on_fullscreen(browser: &Browser, fs: bool) {
+    let Some((w, _)) = tab_of(browser) else { return };
+    set_fullscreen(w, fs);
+}
+
+pub fn set_fullscreen(win_id: u32, fs: bool) {
+    let Some((window, ui)) = win(win_id, |w| {
+        w.fullscreen = fs;
+        (w.window.clone(), w.ui.clone())
+    }) else {
+        return;
+    };
+    if let Some(ui) = ui {
+        ui.set_visible((!fs) as i32);
+    }
+    if let Some(window) = window {
+        window.set_fullscreen(fs as i32);
+        window.layout();
+    }
+}
+
+pub fn on_before_close(browser: &Browser) {
+    let r = tab_of(browser);
+    unregister_browser(browser.identifier());
+    if let Some((w, t)) = r {
+        remove_tab(w, t);
+    }
+}
+
+pub fn set_background_popup(bg: bool) {
+    shell(|s| s.background_popup = bg);
+}
+
+pub fn set_toast(win_id: u32, toast: J) {
+    win(win_id, |w| w.toast = Some(toast));
+    mark_dirty(win_id);
+    on_ui_delayed(6000, move || {
+        win(win_id, |w| w.toast = None);
+        mark_dirty(win_id);
+    });
+}
+
+pub fn refresh_all() {
+    let vertical = settings::get().vertical_tabs;
+    for id in window_ids() {
+        set_orientation(id, vertical);
+        relayout(id);
+        mark_dirty(id);
+    }
+    apply_dark_all();
+}
+
+/// Switch a window between tabs on top and tabs in a side bar, live.
+pub fn set_orientation(win_id: u32, vertical: bool) {
+    let Some((window, content, changed)) = win(win_id, |w| {
+        let changed = w.vertical != vertical;
+        w.vertical = vertical;
+        w.vertical_flag.store(vertical, Ordering::Relaxed);
+        w.extent.store(ui_extent(w), Ordering::Relaxed);
+        (w.window.clone(), w.content.clone(), changed)
+    }) else {
+        return;
+    };
+    if let (true, Some(window), Some(content)) = (changed, window, content) {
+        let settings = BoxLayoutSettings { horizontal: vertical as i32, cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() };
+        if let Some(layout) = window.set_to_box_layout(Some(&settings)) {
+            layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+        }
+        window.layout();
+    }
+}
+
+/// Forced dark mode for light-only sites: Chromium's auto-dark renderer, switched per tab via DevTools.
+pub fn apply_dark(browser: &Browser) {
+    let s = settings::get();
+    let url = browser.main_frame().map(|f| us(&f.url())).unwrap_or_default();
+    let excluded = settings::host_of(&url).is_some_and(|h| s.dark_exceptions.iter().any(|e| h == *e || h.ends_with(&format!(".{e}"))));
+    let Some(h) = browser.host() else { return };
+    let Some(params) = dictionary_value_create() else { return };
+    if s.force_dark_pages && !excluded {
+        params.set_bool(Some(&cs("enabled")), 1);
+    }
+    // No "enabled" key = clear the override (the page decides).
+    h.execute_dev_tools_method(0, Some(&cs("Emulation.setAutoDarkModeOverride")), Some(&mut params.clone()));
+}
+
+pub fn apply_dark_all() {
+    let browsers: Vec<Browser> = shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter()).filter_map(|t| t.view.as_ref().and_then(|v| v.browser())).collect());
+    for b in browsers {
+        apply_dark(&b);
+    }
+}
+
+// ---------------------------------------------------------------- Downloads
+
+pub fn store_download_callback(id: u32, cb: DownloadItemCallback) {
+    DOWNLOAD_CALLBACKS.with(|m| m.borrow_mut().insert(id, cb));
+}
+
+pub fn download_control(id: u32, action: &str) -> bool {
+    DOWNLOAD_CALLBACKS.with(|m| {
+        let m = m.borrow();
+        let Some(cb) = m.get(&id) else { return false };
+        match action {
+            "pause" => cb.pause(),
+            "resume" => cb.resume(),
+            "cancel" => cb.cancel(),
+            _ => return false,
+        }
+        true
+    })
+}
+
+pub fn forget_download_callback(id: u32) {
+    DOWNLOAD_CALLBACKS.with(|m| m.borrow_mut().remove(&id));
+}
+
+// ---------------------------------------------------------------- Actions & menus
+
+pub fn run_action(win_id: u32, action: &str) -> bool {
+    let browser = active_browser(win_id);
+    let host = browser.as_ref().and_then(|b| b.host());
+    let kind = win(win_id, |w| w.kind).unwrap_or(Kind::Normal);
+    let active = win(win_id, |w| w.active).unwrap_or(0);
+    match action {
+        "none" => {}
+        "new_tab" => {
+            new_tab(win_id, &default_new_tab(kind), true);
+        }
+        "new_window" => {
+            new_window(Kind::Normal, vec![], 0);
+        }
+        "new_incognito_window" => {
+            new_window(Kind::Incognito, vec![], 0);
+        }
+        "tor_window" => {
+            new_window(Kind::Tor, vec![], 0);
+        }
+        "close_tab" => close_tab(win_id, active),
+        "close_window" => {
+            if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
+                w.close();
+            }
+        }
+        "restore_tab" => restore_closed_tab(win_id),
+        "duplicate_tab" => {
+            let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
+            new_tab(win_id, &url, true);
+        }
+        "next_tab" | "previous_tab" | "last_tab" | "tab_1" | "tab_2" | "tab_3" | "tab_4" | "tab_5" | "tab_6" | "tab_7" | "tab_8" => {
+            let target = win(win_id, |w| {
+                let n = w.tabs.len();
+                let i = w.tabs.iter().position(|t| t.id == w.active).unwrap_or(0);
+                let j = match action {
+                    "next_tab" => (i + 1) % n.max(1),
+                    "previous_tab" => (i + n.max(1) - 1) % n.max(1),
+                    "last_tab" => n.saturating_sub(1),
+                    a => a[4..].parse::<usize>().unwrap_or(1).saturating_sub(1).min(n.saturating_sub(1)),
+                };
+                w.tabs.get(j).map(|t| t.id)
+            })
+            .flatten();
+            if let Some(t) = target {
+                select_tab(win_id, t);
+            }
+        }
+        "focus_address_bar" => focus_address(win_id),
+        "bookmark_page" => toggle_bookmark(win_id),
+        "toggle_bookmarks_bar" => {
+            settings::update(|s| s.show_bookmarks_bar = !s.show_bookmarks_bar);
+            refresh_all();
+        }
+        "history" => {
+            new_tab(win_id, "xenon://history", true);
+        }
+        "downloads" => {
+            new_tab(win_id, "xenon://downloads", true);
+        }
+        "bookmarks" => {
+            new_tab(win_id, "xenon://bookmarks", true);
+        }
+        "passwords" => {
+            new_tab(win_id, "xenon://passwords", true);
+        }
+        "xenon_settings" => {
+            new_tab(win_id, "xenon://settings", true);
+        }
+        "privacy_dashboard" => {
+            new_tab(win_id, "xenon://settings/#shields", true);
+        }
+        "clear_browsing_data" => {
+            new_tab(win_id, "xenon://settings/#clear", true);
+        }
+        "reload" => {
+            if let Some(b) = &browser {
+                b.reload()
+            }
+        }
+        "reload_hard" => {
+            if let Some(b) = &browser {
+                b.reload_ignore_cache()
+            }
+        }
+        "stop" => {
+            if let Some(b) = &browser {
+                b.stop_load()
+            }
+        }
+        "back" => {
+            if let Some(b) = &browser {
+                b.go_back()
+            }
+        }
+        "forward" => {
+            if let Some(b) = &browser {
+                b.go_forward()
+            }
+        }
+        "home" => navigate(win_id, &settings::get().homepage),
+        "fullscreen" => {
+            let fs = !win(win_id, |w| w.fullscreen).unwrap_or(false);
+            set_fullscreen(win_id, fs);
+        }
+        "find" => {
+            find_toggle(win_id, true);
+            if let Some(ui) = win(win_id, |w| w.ui.clone()).flatten() {
+                ui.request_focus();
+            }
+        }
+        "print" => {
+            if let Some(h) = &host {
+                h.print()
+            }
+        }
+        "save_page" => {
+            let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
+            if let (Some(h), true) = (&host, url.starts_with("http")) {
+                h.start_download(Some(&cs(&url)));
+            }
+        }
+        "view_source" => {
+            let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
+            if url.starts_with("http") {
+                new_tab(win_id, &format!("view-source:{url}"), true);
+            }
+        }
+        "dev_tools" => {
+            if let Some(h) = &host {
+                let wi = WindowInfo::default();
+                h.show_dev_tools(Some(&wi), None, Some(&BrowserSettings::default()), None);
+            }
+        }
+        "zoom_in" => zoom(win_id, 1),
+        "zoom_out" => zoom(win_id, -1),
+        "zoom_reset" => zoom(win_id, 0),
+        "toggle_shields" => {
+            if let Some(b) = &browser {
+                crate::app::toggle_shields(b);
+            }
+            mark_dirty(win_id);
+        }
+        "mute_tab" => toggle_mute(win_id, active),
+        "toggle_dark_pages" => {
+            settings::update(|s| s.force_dark_pages = !s.force_dark_pages);
+            apply_dark_all();
+            mark_dirty(win_id);
+        }
+        "toggle_tab_layout" => {
+            settings::update(|s| s.vertical_tabs = !s.vertical_tabs);
+            refresh_all();
+        }
+        "pin_tab" => toggle_pin(win_id, active),
+        "exit" => {
+            for id in window_ids() {
+                if let Some(w) = win(id, |w| w.window.clone()).flatten() {
+                    w.close();
+                }
+            }
+        }
+        "minimize" => {
+            if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
+                w.minimize();
+            }
+        }
+        "maximize" => {
+            if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
+                if w.is_maximized() == 1 { w.restore() } else { w.maximize() }
+            }
+            mark_dirty(win_id);
+        }
+        "tor_new_identity" => crate::app::tor_new_identity(),
+        _ => return false,
+    }
+    true
+}
+
+pub fn toggle_bookmark(win_id: u32) {
+    let Some((url, title)) = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| (t.url.clone(), t.title.clone()))).flatten() else { return };
+    if url.is_empty() || url.starts_with("xenon://start") {
+        return;
+    }
+    store::bookmarks(|b| match b.find_url(&url) {
+        Some(id) => {
+            b.delete(id);
+        }
+        None => {
+            let _ = b.add(store::BAR, if title.is_empty() { &url } else { &title }, Some(&url));
+        }
+    });
+    refresh_all();
+}
+
+pub fn toggle_mute(win_id: u32, tab_id: u32) {
+    let host = win(win_id, |w| {
+        let t = w.tabs.iter_mut().find(|t| t.id == tab_id)?;
+        t.muted = !t.muted;
+        t.view.as_ref().and_then(|v| v.browser()).and_then(|b| b.host()).map(|h| (h, t.muted))
+    })
+    .flatten();
+    if let Some((h, m)) = host {
+        h.set_audio_muted(m as i32);
+    }
+    mark_dirty(win_id);
+}
+
+pub fn toggle_pin(win_id: u32, tab_id: u32) {
+    win(win_id, |w| {
+        if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
+            t.pinned = !t.pinned;
+        }
+        sort_pinned(w);
+    });
+    mark_dirty(win_id);
+    schedule_session_save();
+}
+
+fn close_others(win_id: u32, keep: u32, only_right: bool) {
+    let ids: Vec<u32> = win(win_id, |w| {
+        let i = w.tabs.iter().position(|t| t.id == keep).unwrap_or(0);
+        w.tabs.iter().enumerate().filter(|(j, t)| t.id != keep && !t.pinned && (!only_right || *j > i)).map(|(_, t)| t.id).collect()
+    })
+    .unwrap_or_default();
+    for t in ids {
+        close_tab(win_id, t);
+    }
+}
+
+fn move_to_new_window(win_id: u32, tab_id: u32) {
+    let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone())).flatten();
+    let kind = win(win_id, |w| w.kind).unwrap_or(Kind::Normal);
+    if let Some(u) = url {
+        close_tab(win_id, tab_id);
+        new_window(kind, vec![u], 0);
+    }
+}
+
+type MenuFn = Arc<Mutex<Vec<(i32, Box<dyn Fn() + Send>)>>>;
+
+wrap_menu_model_delegate! {
+    struct MenuDelegate {
+        actions: MenuFn,
+    }
+
+    impl MenuModelDelegate {
+        fn execute_command(&self, _menu_model: Option<&mut MenuModel>, command_id: ::std::os::raw::c_int, _event_flags: EventFlags) {
+            // Run after the menu's nested loop has fully unwound.
+            let actions = self.actions.clone();
+            on_ui(move || {
+                if let Some((_, f)) = actions.lock().unwrap().iter().find(|(id, _)| *id == command_id) {
+                    f();
+                }
+            });
+        }
+    }
+}
+
+struct MenuBuilder {
+    model: MenuModel,
+    actions: MenuFn,
+    next: i32,
+}
+
+impl MenuBuilder {
+    fn new() -> Option<Self> {
+        let actions: MenuFn = Arc::new(Mutex::new(vec![]));
+        let model = menu_model_create(Some(&mut MenuDelegate::new(actions.clone())))?;
+        Some(MenuBuilder { model, actions, next: 1 })
+    }
+
+    fn item(&mut self, menu: &MenuModel, label: &str, accel: Option<&str>, f: impl Fn() + Send + 'static) -> i32 {
+        let id = self.next;
+        self.next += 1;
+        menu.add_item(id, Some(&cs(label)));
+        if let Some(a) = accel.and_then(parse_accel) {
+            menu.set_accelerator(id, a.0, a.1, a.2, a.3);
+        }
+        self.actions.lock().unwrap().push((id, Box::new(f)));
+        id
+    }
+
+    fn check(&mut self, menu: &MenuModel, label: &str, checked: bool, f: impl Fn() + Send + 'static) {
+        let id = self.next;
+        self.next += 1;
+        menu.add_check_item(id, Some(&cs(label)));
+        menu.set_checked(id, checked as i32);
+        self.actions.lock().unwrap().push((id, Box::new(f)));
+    }
+
+    fn sub(&mut self, menu: &MenuModel, label: &str) -> Option<MenuModel> {
+        let id = self.next;
+        self.next += 1;
+        menu.add_sub_menu(id, Some(&cs(label)))
+    }
+}
+
+fn parse_accel(text: &str) -> Option<(i32, i32, i32, i32)> {
+    let vk = text.rsplit('+').next()?;
+    let code = match vk {
+        "=" => 0xBB,
+        "-" => 0xBD,
+        "," => 0xBC,
+        k if k.len() == 1 => k.as_bytes()[0].to_ascii_uppercase() as i32,
+        k if k.starts_with('F') => 0x6F + k[1..].parse::<i32>().ok()?,
+        "Delete" => 0x2E,
+        _ => return None,
+    };
+    Some((code, text.contains("Shift+") as i32, text.contains("Ctrl+") as i32, text.contains("Alt+") as i32))
+}
+
+fn keys_for(action: &str) -> Option<String> {
+    shortcuts::effective(&settings::get().shortcuts).into_iter().find(|(_, a)| a == action).map(|(k, _)| k)
+}
+
+fn screen_point(win_id: u32, x: i32, y: i32) -> Point {
+    let ui = win(win_id, |w| w.ui.clone()).flatten();
+    let mut p = Point { x, y };
+    if let Some(ui) = ui {
+        ui.convert_point_to_screen(Some(&mut p));
+    }
+    p
+}
+
+fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosition) {
+    let p = screen_point(win_id, x, y);
+    if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
+        let mut m = b.model.clone();
+        w.show_menu(Some(&mut m), Some(&p), anchor);
+    }
+}
+
+pub fn main_menu(win_id: u32, x: i32, y: i32) {
+    let Some(mut b) = MenuBuilder::new() else { return };
+    let m = b.model.clone();
+    macro_rules! act {
+        ($label:expr, $action:expr) => {{
+            let k = keys_for($action);
+            b.item(&m, $label, k.as_deref(), move || {
+                run_action(win_id, $action);
+            });
+        }};
+    }
+    act!("New tab", "new_tab");
+    act!("New window", "new_window");
+    act!("New incognito window", "new_incognito_window");
+    if tor::available() {
+        act!("New Tor window", "tor_window");
+    }
+    m.add_separator();
+    if let Some(bm) = b.sub(&m, "Bookmarks") {
+        let k = keys_for("bookmark_page");
+        b.item(&bm, "Bookmark this page", k.as_deref(), move || toggle_bookmark(win_id));
+        let shown = settings::get().show_bookmarks_bar;
+        b.check(&bm, "Show bookmarks bar", shown, move || {
+            run_action(win_id, "toggle_bookmarks_bar");
+        });
+        let k = keys_for("bookmarks");
+        b.item(&bm, "Bookmark manager", k.as_deref(), move || {
+            run_action(win_id, "bookmarks");
+        });
+        let marks = store::bookmarks_read(|x| x.flat());
+        if !marks.is_empty() {
+            bm.add_separator();
+        }
+        for mk in marks.into_iter().take(20) {
+            let url = mk.url.unwrap_or_default();
+            let title: String = mk.title.chars().take(48).collect();
+            b.item(&bm, &title, None, move || navigate(win_id, &url));
+        }
+    }
+    act!("History", "history");
+    act!("Downloads", "downloads");
+    act!("Passwords", "passwords");
+    m.add_separator();
+    let dark = settings::get().force_dark_pages;
+    b.check(&m, "Dark pages", dark, move || {
+        run_action(win_id, "toggle_dark_pages");
+    });
+    let vert = settings::get().vertical_tabs;
+    b.check(&m, "Tabs on the side", vert, move || {
+        run_action(win_id, "toggle_tab_layout");
+    });
+    m.add_separator();
+    act!("Zoom in", "zoom_in");
+    act!("Zoom out", "zoom_out");
+    act!("Actual size", "zoom_reset");
+    m.add_separator();
+    act!("Find in page…", "find");
+    act!("Print…", "print");
+    act!("Save page as…", "save_page");
+    if let Some(more) = b.sub(&m, "More tools") {
+        for (label, action) in [("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
+            let k = keys_for(action);
+            b.item(&more, label, k.as_deref(), move || {
+                run_action(win_id, action);
+            });
+        }
+    }
+    m.add_separator();
+    act!("Settings", "xenon_settings");
+    b.item(&m, "Exit", None, move || {
+        run_action(win_id, "exit");
+    });
+    show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
+}
+
+pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
+    let Some(mut b) = MenuBuilder::new() else { return };
+    let m = b.model.clone();
+    let Some((pinned, muted, kind)) = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| (t.pinned, t.muted, w.kind))).flatten() else { return };
+    b.item(&m, "New tab to the right", None, move || {
+        win(win_id, |w| w.active = tab_id);
+        let u = default_new_tab(kind);
+        let t = push_tab(win_id, &u, "");
+        win(win_id, |w| {
+            if let (Some(cur), Some(n)) = (w.tabs.iter().position(|x| x.id == tab_id), w.tabs.iter().position(|x| x.id == t)) {
+                let tab = w.tabs.remove(n);
+                w.tabs.insert(cur + 1, tab);
+            }
+        });
+        select_tab(win_id, t);
+    });
+    m.add_separator();
+    b.item(&m, "Reload", None, move || {
+        select_tab(win_id, tab_id);
+        run_action(win_id, "reload");
+    });
+    b.item(&m, "Duplicate", None, move || {
+        let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone())).flatten().unwrap_or_default();
+        new_tab(win_id, &url, true);
+    });
+    b.item(&m, if pinned { "Unpin" } else { "Pin" }, None, move || toggle_pin(win_id, tab_id));
+    b.item(&m, if muted { "Unmute site" } else { "Mute site" }, None, move || toggle_mute(win_id, tab_id));
+    b.item(&m, "Move to new window", None, move || move_to_new_window(win_id, tab_id));
+    m.add_separator();
+    b.item(&m, "Close", keys_for("close_tab").as_deref(), move || close_tab(win_id, tab_id));
+    b.item(&m, "Close other tabs", None, move || close_others(win_id, tab_id, false));
+    b.item(&m, "Close tabs to the right", None, move || close_others(win_id, tab_id, true));
+    m.add_separator();
+    b.item(&m, "Reopen closed tab", keys_for("restore_tab").as_deref(), move || restore_closed_tab(win_id));
+    show_menu(win_id, b, x, y, MenuAnchorPosition::TOPLEFT);
+}
+
+pub fn shields_menu(win_id: u32, x: i32, y: i32) {
+    let Some(mut b) = MenuBuilder::new() else { return };
+    let m = b.model.clone();
+    let browser = active_browser(win_id);
+    let url = browser.as_ref().and_then(|b| b.main_frame()).map(|f| us(&f.url())).unwrap_or_default();
+    let host = settings::host_of(&url).unwrap_or_default();
+    let n = browser.as_ref().map(|b| shields::tab_count(b.identifier())).unwrap_or(0);
+    let s = settings::get();
+    let id = b.item(&m, &format!("{n} blocked on this page"), None, || {});
+    m.set_enabled(id, 0);
+    if url.starts_with("http") && s.shields {
+        b.check(&m, &format!("Shields up for {host}"), !s.is_allowlisted(&host), move || {
+            run_action(win_id, "toggle_shields");
+        });
+    }
+    m.add_separator();
+    b.item(&m, "Privacy dashboard", None, move || {
+        run_action(win_id, "privacy_dashboard");
+    });
+    show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
+}
+
+pub fn bookmark_folder_menu(win_id: u32, folder: u64, x: i32, y: i32) {
+    let Some(mut b) = MenuBuilder::new() else { return };
+    let m = b.model.clone();
+    let items = store::bookmarks_read(|bm| {
+        fn find(n: &store::Bookmark, id: u64) -> Option<store::Bookmark> {
+            if n.id == id {
+                return Some(n.clone());
+            }
+            n.children.iter().find_map(|c| find(c, id))
+        }
+        bm.roots.iter().find_map(|r| find(r, folder))
+    });
+    fn fill(b: &mut MenuBuilder, m: &MenuModel, node: &store::Bookmark, win_id: u32) {
+        for c in &node.children {
+            let title: String = c.title.chars().take(48).collect();
+            match &c.url {
+                Some(u) => {
+                    let u = u.clone();
+                    b.item(m, &title, None, move || navigate(win_id, &u));
+                }
+                None => {
+                    if let Some(sub) = b.sub(m, &title) {
+                        fill(b, &sub, c, win_id);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(node) = items {
+        fill(&mut b, &m, &node, win_id);
+        if node.children.is_empty() {
+            let id = b.item(&m, "(empty)", None, || {});
+            m.set_enabled(id, 0);
+        }
+    }
+    show_menu(win_id, b, x, y, MenuAnchorPosition::TOPLEFT);
+}
+
+// ---------------------------------------------------------------- UI commands (from xenon://ui)
+
+pub fn ui_command(browser_id: i32, cmd: &J) -> J {
+    let Some((win_id, role)) = find_browser(browser_id) else { return json!({"error": "no window"}) };
+    let s = |k: &str| cmd[k].as_str().unwrap_or("").to_string();
+    let n = |k: &str| cmd[k].as_i64().unwrap_or(0) as i32;
+    match cmd["cmd"].as_str().unwrap_or("") {
+        "ready" => {
+            if role == Role::Popup {
+                push_popup(win_id);
+            } else {
+                mark_dirty(win_id);
+            }
+        }
+        "tab_select" => select_tab(win_id, n("id") as u32),
+        "tab_close" => close_tab(win_id, n("id") as u32),
+        "tab_move" => move_tab(win_id, n("id") as u32, n("to").max(0) as usize),
+        "tab_menu" => tab_menu(win_id, n("id") as u32, n("x"), n("y")),
+        "menu" => main_menu(win_id, n("x"), n("y")),
+        "shields_menu" => shields_menu(win_id, n("x"), n("y")),
+        "folder_menu" => bookmark_folder_menu(win_id, cmd["id"].as_u64().unwrap_or(0), n("x"), n("y")),
+        "navigate" => {
+            let text = s("text");
+            // -100 = "whatever is highlighted", unless the suggestions are for older text (fast typing).
+            let idx = match n("selected") {
+                -100 => win(win_id, |w| if w.suggest_text == text.trim() { w.selected } else { -1 }).unwrap_or(-1),
+                i => i,
+            };
+            suggest_pick(win_id, idx, &text);
+        }
+        "open" => navigate(win_id, &s("url")),
+        "open_new_tab" => {
+            new_tab(win_id, &s("url"), true);
+        }
+        "suggest" => suggest(win_id, &s("text"), n("x"), n("y"), n("w")),
+        "suggest_move" => suggest_move(win_id, n("delta")),
+        "suggest_hide" => hide_suggestions(win_id),
+        "suggest_pick" => suggest_pick(win_id, n("index"), ""),
+        "find" => find(win_id, &s("text"), cmd["forward"].as_bool().unwrap_or(true), cmd["next"].as_bool().unwrap_or(false)),
+        "find_close" => find_toggle(win_id, false),
+        "infobar" => infobar_action(win_id, n("id") as u32, &s("action")),
+        "focus_page" => {
+            if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+                h.set_focus(1);
+            }
+        }
+        "action" => {
+            run_action(win_id, &s("name"));
+        }
+        _ => return json!({"error": "unknown command"}),
+    }
+    json!({"ok": true})
+}
+
+// ---------------------------------------------------------------- Session
+
+fn session_file() -> std::path::PathBuf {
+    crate::profile_root().join("session.json")
+}
+
+pub fn load_session() -> Vec<(Vec<(String, bool)>, usize)> {
+    let Ok(v) = std::fs::read(session_file()).map(|b| serde_json::from_slice::<J>(&b).unwrap_or(J::Null)) else { return vec![] };
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|w| {
+            let tabs = w["tabs"].as_array().into_iter().flatten().map(|t| (t["url"].as_str().unwrap_or("").to_string(), t["pinned"].as_bool().unwrap_or(false))).filter(|t| !t.0.is_empty()).collect();
+            (tabs, w["active"].as_u64().unwrap_or(0) as usize)
+        })
+        .collect()
+}
+
+fn session_json() -> J {
+    shell(|s| {
+        J::Array(
+            s.wins
+                .iter()
+                .filter(|w| w.kind == Kind::Normal)
+                .map(|w| {
+                    json!({
+                        "tabs": w.tabs.iter().map(|t| json!({"url": t.url, "pinned": t.pinned})).collect::<Vec<_>>(),
+                        "active": w.tabs.iter().position(|t| t.id == w.active).unwrap_or(0),
+                    })
+                })
+                .collect(),
+        )
+    })
+}
+
+pub fn save_session_now() {
+    let j = session_json();
+    let _ = std::fs::write(session_file(), j.to_string());
+}
+
+static SESSION_GEN: AtomicU32 = AtomicU32::new(0);
+
+/// Debounced so that quitting (all tabs closing at once) never overwrites the session.
+pub fn schedule_session_save() {
+    if shell(|s| s.quitting) {
+        return;
+    }
+    let g = SESSION_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    on_ui_delayed(1500, move || {
+        if SESSION_GEN.load(Ordering::Relaxed) == g && !shell(|s| s.quitting) {
+            save_session_now();
+        }
+    });
+}
+
+/// Recreate the previous session: every tab is restored unloaded except the active one.
+pub fn restore_session() -> bool {
+    let sess = load_session();
+    if sess.iter().all(|(t, _)| t.is_empty()) {
+        return false;
+    }
+    for (tabs, active) in sess {
+        if tabs.is_empty() {
+            continue;
+        }
+        let urls: Vec<String> = tabs.iter().map(|t| t.0.clone()).collect();
+        let id = new_window(Kind::Normal, urls, active);
+        win(id, |w| {
+            for (t, (_, pinned)) in w.tabs.iter_mut().zip(tabs.iter()) {
+                t.pinned = *pinned;
+            }
+        });
+        mark_dirty(id);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn address_bar_input() {
+        let s = "https://duckduckgo.com/?q=%s";
+        assert_eq!(resolve_input("example.com", s), "https://example.com");
+        assert_eq!(resolve_input("example.com/path?x=1", s), "https://example.com/path?x=1");
+        assert_eq!(resolve_input("localhost:8080", s), "http://localhost:8080");
+        assert_eq!(resolve_input("192.168.1.1", s), "http://192.168.1.1");
+        assert_eq!(resolve_input("https://x.test/a b", s), "https://x.test/a b");
+        assert_eq!(resolve_input("rust lang", s), "https://duckduckgo.com/?q=rust+lang");
+        assert_eq!(resolve_input("c++", s), "https://duckduckgo.com/?q=c%2B%2B");
+        assert_eq!(resolve_input("file.txt", s), "https://file.txt"); // .txt looks like a TLD, as in other browsers
+        assert_eq!(resolve_input("what is 1.5", s), "https://duckduckgo.com/?q=what+is+1.5");
+        assert_eq!(resolve_input("abcdef.onion", s), "https://abcdef.onion");
+        assert_eq!(resolve_input("xenon://settings", s), "xenon://settings");
+        assert_eq!(resolve_input("v1.2", s), "https://duckduckgo.com/?q=v1.2");
+    }
+
+    #[test]
+    fn accelerator_parsing_for_menus() {
+        assert_eq!(parse_accel("Ctrl+Shift+N"), Some((0x4E, 1, 1, 0)));
+        assert_eq!(parse_accel("F11"), Some((0x7A, 0, 0, 0)));
+        assert_eq!(parse_accel("Ctrl+="), Some((0xBB, 0, 1, 0)));
+    }
+
+    #[test]
+    fn permission_labels() {
+        assert_eq!(permission_label((1 << 2) | (1 << 12)), "use your camera and use your microphone");
+        assert_eq!(media_label(3), "use your camera and use your microphone");
+    }
+}

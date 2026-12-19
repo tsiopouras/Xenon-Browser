@@ -1,0 +1,273 @@
+//! Xenon Shields: network + cosmetic ad/tracker/malware blocking using Brave's
+//! Rust `adblock` engine. One engine per category so the dashboard can report
+//! real per-category counts.
+
+use crate::settings;
+use adblock::Engine;
+use adblock::lists::{FilterSet, ParseOptions};
+use adblock::request::Request;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock, RwLock};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Category {
+    Malware,
+    Tracker,
+    Ad,
+}
+
+/// (category, file name, update URL)
+pub const LISTS: &[(Category, &str, &str)] = &[
+    (Category::Ad, "easylist.txt", "https://easylist.to/easylist/easylist.txt"),
+    (Category::Tracker, "easyprivacy.txt", "https://easylist.to/easylist/easyprivacy.txt"),
+    (Category::Malware, "urlhaus-filter.txt", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt"),
+    (Category::Malware, "phishing-filter.txt", "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt"),
+];
+
+struct Engines {
+    by_cat: Vec<(Category, Engine)>,
+    custom: Option<Engine>,
+}
+
+static ENGINES: RwLock<Option<Engines>> = RwLock::new(None);
+static LIST_DIRS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+pub static BLOCKED_ADS: AtomicU64 = AtomicU64::new(0);
+pub static BLOCKED_TRACKERS: AtomicU64 = AtomicU64::new(0);
+pub static BLOCKED_MALWARE: AtomicU64 = AtomicU64::new(0);
+/// Blocked requests per browser (tab) id since its last main-frame navigation.
+static PER_TAB: Mutex<Option<HashMap<i32, u32>>> = Mutex::new(None);
+
+/// `bundled` = lists shipped with Xenon, `updated` = newer copies downloaded into the profile.
+pub fn init(bundled: &Path, updated: &Path) {
+    let _ = LIST_DIRS.set((bundled.to_path_buf(), updated.to_path_buf()));
+    let s = settings::get();
+    BLOCKED_ADS.store(s.blocked_ads, Ordering::Relaxed);
+    BLOCKED_TRACKERS.store(s.blocked_trackers, Ordering::Relaxed);
+    BLOCKED_MALWARE.store(s.blocked_malware, Ordering::Relaxed);
+    reload();
+}
+
+fn list_text(name: &str) -> Option<String> {
+    let (bundled, updated) = LIST_DIRS.get()?;
+    std::fs::read_to_string(updated.join(name))
+        .or_else(|_| std::fs::read_to_string(bundled.join(name)))
+        .ok()
+}
+
+fn engine_from(text: &str) -> Engine {
+    let mut set = FilterSet::new(false);
+    set.add_filter_list(text.to_string(), ParseOptions::default());
+    Engine::new_with_filter_set(set)
+}
+
+/// (Re)build engines off the UI thread. Until the first build finishes requests pass through.
+pub fn reload() {
+    std::thread::spawn(|| {
+        let s = settings::get();
+        let mut by_cat = Vec::new();
+        for (cat, name, _) in LISTS {
+            let on = match cat {
+                Category::Ad => s.list_ads,
+                Category::Tracker => s.list_trackers,
+                Category::Malware => s.list_malware,
+            };
+            if let (true, Some(text)) = (on, list_text(name)) {
+                by_cat.push((*cat, engine_from(&text)));
+            }
+        }
+        // Malware first so a phishing hit is reported as malware, then trackers, then ads.
+        by_cat.sort_by_key(|(c, _)| *c as u8);
+        let custom = (!s.custom_rules.trim().is_empty()).then(|| engine_from(&s.custom_rules));
+        *ENGINES.write().unwrap() = Some(Engines { by_cat, custom });
+    });
+}
+
+pub fn store_downloaded_list(name: &str, body: &str) -> bool {
+    // Sanity check so an error page never replaces a working list.
+    if body.len() < 1000 || !body.lines().take(5).any(|l| l.starts_with('!') || l.starts_with('[')) {
+        return false;
+    }
+    let Some((_, updated)) = LIST_DIRS.get() else { return false };
+    let _ = std::fs::create_dir_all(updated);
+    std::fs::write(updated.join(name), body).is_ok()
+}
+
+/// Map CEF resource types to adblock request types.
+pub fn request_type(cef_type: u32) -> &'static str {
+    // cef_resource_type_t order: MAIN_FRAME, SUB_FRAME, STYLESHEET, SCRIPT, IMAGE, FONT_RESOURCE,
+    // SUB_RESOURCE, OBJECT, MEDIA, WORKER, SHARED_WORKER, PREFETCH, FAVICON, XHR, PING,
+    // SERVICE_WORKER, CSP_REPORT, PLUGIN_RESOURCE, (18 unused), NAVIGATION_PRELOAD_MAIN_FRAME,
+    // NAVIGATION_PRELOAD_SUB_FRAME
+    match cef_type {
+        0 | 19 => "document",
+        1 | 20 => "subdocument",
+        2 => "stylesheet",
+        3 | 9 | 10 | 15 => "script",
+        4 | 12 => "image",
+        5 => "font",
+        7 | 17 => "object",
+        8 => "media",
+        13 => "xmlhttprequest",
+        14 | 16 => "ping",
+        _ => "other",
+    }
+}
+
+/// Decide whether a request is blocked. `site` is the top-level page URL.
+pub fn check(url: &str, site: &str, cef_type: u32, browser_id: i32) -> Option<Category> {
+    if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("ws")) {
+        return None;
+    }
+    let s = settings::get();
+    if !s.shields {
+        return None;
+    }
+    if let Some(host) = settings::host_of(site) {
+        if s.is_allowlisted(&host) {
+            return None;
+        }
+    }
+    let req_type = request_type(cef_type);
+    let req = Request::new(url, site, req_type, "GET").ok()?;
+    let guard = ENGINES.read().unwrap();
+    let engines = guard.as_ref()?;
+    let hit = if engines.custom.as_ref().is_some_and(|e| e.check_network_request(&req).should_block()) {
+        Some(Category::Ad)
+    } else {
+        engines
+            .by_cat
+            .iter()
+            .find(|(_, e)| e.check_network_request(&req).should_block())
+            .map(|(c, _)| *c)
+    };
+    // Never cancel the top-level document for ads/trackers (that would show an error page
+    // for sites users explicitly opened); malware/phishing documents are blocked.
+    let hit = hit.filter(|c| req_type != "document" || *c == Category::Malware);
+    if let Some(c) = hit {
+        match c {
+            Category::Ad => &BLOCKED_ADS,
+            Category::Tracker => &BLOCKED_TRACKERS,
+            Category::Malware => &BLOCKED_MALWARE,
+        }
+        .fetch_add(1, Ordering::Relaxed);
+        *PER_TAB.lock().unwrap().get_or_insert_with(HashMap::new).entry(browser_id).or_default() += 1;
+    }
+    hit
+}
+
+pub fn tab_count(browser_id: i32) -> u32 {
+    PER_TAB.lock().unwrap().as_ref().and_then(|m| m.get(&browser_id).copied()).unwrap_or(0)
+}
+
+pub fn reset_tab(browser_id: i32) {
+    if let Some(m) = PER_TAB.lock().unwrap().as_mut() {
+        m.remove(&browser_id);
+    }
+}
+
+pub fn totals() -> (u64, u64, u64) {
+    (
+        BLOCKED_ADS.load(Ordering::Relaxed),
+        BLOCKED_TRACKERS.load(Ordering::Relaxed),
+        BLOCKED_MALWARE.load(Ordering::Relaxed),
+    )
+}
+
+pub fn persist_totals() {
+    let (a, t, m) = totals();
+    settings::update(|s| {
+        s.blocked_ads = a;
+        s.blocked_trackers = t;
+        s.blocked_malware = m;
+    });
+}
+
+pub fn is_ready() -> bool {
+    ENGINES.read().unwrap().is_some()
+}
+
+/// Page-specific cosmetic CSS + scriptlets for `url`, plus whether generic hiding is allowed.
+pub fn cosmetic(url: &str) -> Option<(String, String, Vec<String>, bool)> {
+    let s = settings::get();
+    if !s.shields || settings::host_of(url).is_some_and(|h| s.is_allowlisted(&h)) {
+        return None;
+    }
+    let guard = ENGINES.read().unwrap();
+    let engines = guard.as_ref()?;
+    let mut selectors = Vec::new();
+    let mut script = String::new();
+    let mut exceptions = Vec::new();
+    let mut generic = true;
+    for e in engines.by_cat.iter().map(|(_, e)| e).chain(engines.custom.iter()) {
+        let r = e.url_cosmetic_resources(url);
+        selectors.extend(r.hide_selectors);
+        script.push_str(&r.injected_script);
+        exceptions.extend(r.exceptions);
+        generic &= !r.generichide;
+    }
+    Some((css_rule(&selectors), script, exceptions, generic))
+}
+
+/// Generic (class/id based) hide rules for the classes and ids present on a page.
+pub fn generic_selectors(classes: &[String], ids: &[String], exceptions: &[String]) -> String {
+    let guard = ENGINES.read().unwrap();
+    let Some(engines) = guard.as_ref() else { return String::new() };
+    let exc = exceptions.iter().cloned().collect();
+    let mut out = Vec::new();
+    for e in engines.by_cat.iter().map(|(_, e)| e).chain(engines.custom.iter()) {
+        out.extend(e.hidden_class_id_selectors(classes, ids, &exc));
+    }
+    css_rule(&out)
+}
+
+fn css_rule<S: AsRef<str>>(selectors: impl IntoIterator<Item = S>) -> String {
+    let mut css = String::new();
+    // Chunked so one invalid selector only drops its own small group.
+    let all: Vec<String> = selectors.into_iter().map(|s| s.as_ref().to_string()).collect();
+    for chunk in all.chunks(100) {
+        css.push_str(&chunk.join(","));
+        css.push_str("{display:none!important}\n");
+    }
+    css
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_by_category_and_respects_documents() {
+        let dir = settings::test_init().join("shields");
+        let _g = settings::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let b = dir.join("bundled");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("easylist.txt"), "[Adblock Plus 2.0]\n||ads.example^\n##.banner-ad\n").unwrap();
+        std::fs::write(b.join("easyprivacy.txt"), "! x\n||track.example^\n").unwrap();
+        std::fs::write(b.join("urlhaus-filter.txt"), "! x\n||evil.example^\n").unwrap();
+        init(&b, &dir.join("updated"));
+        for _ in 0..200 {
+            if is_ready() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let site = "https://news.test/";
+        assert_eq!(check("https://ads.example/x.js", site, 3, 1), Some(Category::Ad));
+        assert_eq!(check("https://track.example/p.gif", site, 4, 1), Some(Category::Tracker));
+        assert_eq!(check("https://evil.example/", site, 0, 1), Some(Category::Malware));
+        assert_eq!(check("https://ads.example/", "https://ads.example/", 0, 1), None, "ad document allowed");
+        assert_eq!(check("https://fine.example/a.js", site, 3, 1), None);
+        assert_eq!(tab_count(1), 3);
+        let (css, _, _, generic) = cosmetic("https://news.test/").unwrap();
+        assert!(generic);
+        assert!(css.is_empty() || css.contains("display:none"));
+        let g = generic_selectors(&["banner-ad".into()], &[], &[]);
+        assert!(g.contains(".banner-ad"), "{g}");
+        settings::update(|s| s.allowlist.push("news.test".into()));
+        assert_eq!(check("https://ads.example/x.js", site, 3, 1), None);
+        assert!(store_downloaded_list("easylist.txt", &format!("[Adblock Plus]\n{}", "||x^\n".repeat(400))));
+        assert!(!store_downloaded_list("easylist.txt", "<html>error</html>"));
+    }
+}

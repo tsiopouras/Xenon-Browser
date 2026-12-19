@@ -1,1 +1,135 @@
-# Xenon-Browser
+# Xenon
+
+**Everything you need in a browser. Nothing you don't.**
+
+Xenon is a desktop web browser for Windows. Pages are rendered by the real Chromium engine
+(Chromium 158 via the Chromium Embedded Framework); everything around the page, from windows and tabs
+to the address bar, bookmarks, history, downloads, password vault, ad blocking, Tor, VPN control
+and settings, is Xenon's own and written in Rust.
+
+Made by Tramis, Gvnx and Claude.
+
+---
+
+## Install
+
+* **Installer:** run `Xenon-Setup.exe`. It installs for your Windows account only, without administrator
+  rights, into `%LOCALAPPDATA%\Programs\Xenon`. It creates Start-menu and desktop shortcuts and registers
+  Xenon as a browser that Windows can make default. You can uninstall from *Settings › Apps*;
+  the uninstaller asks whether to keep your data.
+* **Portable:** unzip `Xenon-Windows.zip` anywhere and run `Xenon\Xenon.exe`.
+* Requires Windows 10 or 11 (64-bit). No other runtime is needed (the C runtime is linked statically).
+
+Your data lives in `%LOCALAPPDATA%\Xenon\Profiles\<profile>`.
+
+## The interface
+
+* **Tabs on top or on the side.** You choose on first launch, and can switch any time in Settings,
+  with the side-bar icon or with Alt+Shift+V. The switch applies live to open windows.
+* **The address capsule** shows the site name with a security dot when idle and the full address when
+  you click it. It also holds the bookmark star, the Shields counter and the zoom level. Typing shows
+  suggestions from open tabs, bookmarks, history and (optionally) your search engine.
+* **Dark pages** renders websites without a dark mode in dark colours (Chromium's auto-dark renderer),
+  and darkens Xenon's own bars too. Use the quick tile in Settings or Alt+Shift+D, and exclude sites in
+  *Settings › Appearance*.
+* **Settings** has quick tiles (Shields, Dark pages, Tabs, Theme), a category rail and search.
+* **Private windows** (Ctrl+Shift+N) and **Tor windows** (Alt+Shift+N) are coloured differently and
+  labelled *Private* / *Tor*.
+
+## What works, honestly
+
+### Implemented and tested
+
+These run on the Linux development build, which is the same Rust code as Windows, driven with real
+input and inspected through the DevTools protocol:
+
+| Area | What |
+|---|---|
+| Engine | Chromium 158 rendering, JavaScript, WebAssembly, HTTPS, media (Chromium Embedded Framework 158.0.7) |
+| Windows & tabs | Frameless Xenon windows; new/close/duplicate/pin/mute tabs; drag to reorder; reopen closed tab; move tab to new window; popups and `target=_blank` become tabs (opener kept); background tabs unload after inactivity (configurable); restored tabs load lazily |
+| Address bar | URL-vs-search detection (unit-tested), suggestions popup (tabs, bookmarks, history, search engine), keyboard navigation, security indicator, loading progress |
+| Navigation | Back/forward/reload/stop, find in page with match count, per-tab zoom, full screen, view source, print, save page, developer tools |
+| Bookmarks | Folders (nested), add/edit/delete/move/reorder (drag), search, duplicate detection, bookmarks bar with folder menus, import from Chrome/Edge/Brave/Vivaldi/Opera bookmark files and any HTML bookmark export, export to HTML |
+| History | Date-grouped, searchable, select-and-delete, per-site filter, configurable retention, clear by time range |
+| Downloads | Real progress, speed and time left, pause/resume/cancel/retry, open, show in folder, delete file (with confirmation), download list, completion/failure notice in the toolbar, default/custom folder, **ask where to save each file** (operating-system Save dialog) |
+| Password vault | Argon2id + XChaCha20-Poly1305 encrypted vault, master password, auto-lock, save prompt on sign-in, autofill on matching sites, generator, strength meter, reuse detection, search, edit, delete, secure notes, CSV import, encrypted backup, master-password change, re-authentication before revealing a password |
+| Shields | Brave's Rust `adblock` engine with EasyList, EasyPrivacy, URLhaus (malware) and phishing lists bundled; network blocking; cosmetic filtering (site-specific and generic); custom rules; per-site toggle; real per-page and total counters |
+| Privacy | Private windows (in-memory profile, no history, no top sites); third-party cookie blocking; WebRTC IP protection; clear browsing data (history, downloads, cookies and site data, cache, passwords, permissions; hour / day / week / 4 weeks / all time) |
+| Permissions | Xenon prompts for camera, microphone, location, notifications and others; remembered per site; reset in Settings |
+| Tor | Tor windows run through Arti (the Tor Project's Rust Tor client), started on demand. Verified: Arti starts with Xenon's config, Xenon shows Arti's bootstrap progress, and Tor-window traffic goes to Arti's SOCKS port with no direct fallback. If Tor stops, pages fail rather than connecting directly. New identity closes Tor windows and restarts Tor |
+| Shortcuts | Every default from the brief (Ctrl+T/N/Shift+N/W/Shift+T/L/D/H/J/R, Ctrl+Tab, Ctrl+1…9, Ctrl+Shift+Delete, F11, …) plus more, all remappable or disableable in Settings |
+| Start page & startup | Minimal start page (clock, frequent sites, bookmarks; each optional); startup: start page / continue where I left off / specific pages / blank; home page; new-tab page |
+| First run | Tab position, theme, dark pages, search engine, download prompt, bookmark and password import, default browser |
+| Profiles | Separate profiles (each its own data and settings), opened side by side |
+
+### Built for Windows but not run on Windows in this delivery
+
+The build machine is Linux, and Wine in that environment is broken. The Windows binaries were
+cross-compiled and statically verified (valid x64 PE files, `RunWinMain` exported, only system DLLs
+and `libcef.dll` imported, icon and version info present), but they were **not launched on Windows**
+before delivery. The same Rust code was tested on Linux.
+
+Windows-only code that was compiled but not executed:
+
+* Registering as a browser (HKCU registry, `--register-browser`), detecting the default browser and
+  opening Windows *Default apps*.
+* The clipboard, UAC elevation and Explorer *Show in folder*.
+* The NSIS installer and uninstaller.
+
+### Needs external infrastructure
+
+* **VPN:** Xenon controls the official *WireGuard for Windows* tunnel service. You install WireGuard and
+  import `.conf` files from your provider or your own server; Xenon connects and disconnects them (with a
+  UAC prompt) and shows the state Windows reports. With an all-traffic configuration, WireGuard itself
+  provides the kill switch and blocks DNS and IPv6 leaks. The tunnel is system-wide. Latency display and
+  automatic server selection are not implemented. Not tested: there is no WireGuard server here.
+* **Tor network access:** tested up to bootstrap. This build environment cannot reach Tor relays, so
+  loading a page over Tor end to end was not observed.
+
+### Not implemented
+
+* **Chrome extensions.** CEF only supports extensions in Chromium's own browser windows, which Xenon
+  replaces with its own interface, so the Chrome Web Store cannot be supported in this architecture.
+* **Sync.** There is no sync server. Move data by exporting bookmarks and making an encrypted vault backup.
+* **Address and payment-card autofill** (login autofill works). **Passkey management** is not
+  implemented; websites can still use Windows Hello passkeys through Chromium's own WebAuthn support,
+  but this is untested.
+* **Tab groups**, automatic updates (install a newer `Xenon-Setup.exe` over the old one; data is kept),
+  importing history or passwords directly from other browsers (use bookmark import and password CSV
+  import), and translation.
+* **Google Safe Browsing** needs Google API keys; Shields' malware and phishing lists are used instead.
+* **Tor Browser's anti-fingerprinting.** Xenon's Tor windows give network anonymity via Tor, but do not
+  include Tor Browser's anti-fingerprinting protections. Use Tor Browser for high-risk situations.
+* **Incognito is not anonymity.** It does not hide you from websites, your network or your provider.
+  Downloads and bookmarks made in a private window are kept.
+
+## Performance (measured, not estimated)
+
+Same Linux machine, virtual display, software rendering; summed proportional memory (PSS) of all processes.
+The reference is *Chrome for Testing 158*, the same Chromium major version.
+
+| | Xenon | Chrome for Testing 158 |
+|---|---|---|
+| Memory, 1 tab, idle | **254 MB** (8 processes) | 475 MB (14 processes) |
+| Memory, 5 tabs | **288 MB** (9 processes) | 553 MB (23 processes) |
+| Warm start to first page | 286–364 ms | 271–316 ms |
+| Shields filter engines (4 lists) | 121 ms to load (background), ~20 MB, 2 µs per request | — |
+
+Windows numbers, and comparisons with Edge, Firefox and Brave, were **not** measured. See
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the method.
+
+Sizes: `Xenon.dll` 3.8 MB (all Xenon code). The distribution is about 442 MB, of which Chromium
+(`libcef.dll`) is 302 MB.
+
+## Documentation
+
+* [docs/FEATURES.md](docs/FEATURES.md): every feature and where to find it
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how Xenon is built, and why some parts are not Rust
+* [docs/BUILD.md](docs/BUILD.md): build every deliverable from source
+* [docs/SECURITY.md](docs/SECURITY.md): security model, encryption and network isolation
+* [docs/PERFORMANCE.md](docs/PERFORMANCE.md): measurements and lightweight design
+* [docs/TESTING.md](docs/TESTING.md): unit tests and the browser test harness
+* [docs/TOOLS.md](docs/TOOLS.md): languages, toolchain and dependency inventory with versions
+* [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
+* [CHANGELOG.md](CHANGELOG.md)
+* Licenses: `LICENSE.txt` (Xenon, MIT), `THIRD-PARTY-NOTICES.md`, `THIRD-PARTY-NOTICES-CHROMIUM.html`, `LICENSE-CEF.txt`

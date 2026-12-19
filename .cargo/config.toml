@@ -1,0 +1,4 @@
+# Static C runtime: Xenon must run on a clean Windows without the VC++ Redistributable
+# (CEF's libcef_dll_wrapper is also built with the static runtime, /MT).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

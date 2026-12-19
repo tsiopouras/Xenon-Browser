@@ -1,0 +1,262 @@
+//! Windows shell integration: browser registration (per user, no admin needed),
+//! default-browser detection, the Windows "Default apps" page and UAC elevation.
+//! Windows 10/11 forbid programs from silently making themselves the default browser,
+//! so Xenon registers itself as a candidate and opens the Windows settings page.
+
+#[cfg(windows)]
+use std::path::Path;
+
+pub const PROG_ID: &str = "XenonHTML";
+pub const APP_KEY: &str = "Software\\Clients\\StartMenuInternet\\Xenon";
+const FILE_TYPES: &[&str] = &[".htm", ".html", ".shtml", ".xht", ".xhtml", ".svg", ".webp", ".pdf"];
+
+/// Registry writes as (subkey under HKCU, value name or "" for default, data).
+pub fn registration_entries(exe: &str) -> Vec<(String, String, String)> {
+    let open = format!("\"{exe}\" --single-argument %1");
+    let icon = format!("{exe},0");
+    let mut v: Vec<(String, String, String)> = vec![];
+    let mut put = |k: &str, n: &str, d: &str| v.push((k.to_string(), n.to_string(), d.to_string()));
+    let pc = format!("Software\\Classes\\{PROG_ID}");
+    put(&pc, "", "Xenon HTML Document");
+    put(&pc, "FriendlyTypeName", "Xenon HTML Document");
+    put(&format!("{pc}\\Application"), "ApplicationName", "Xenon");
+    put(&format!("{pc}\\Application"), "ApplicationIcon", &icon);
+    put(&format!("{pc}\\Application"), "AppUserModelId", "Xenon.Browser");
+    put(&format!("{pc}\\DefaultIcon"), "", &icon);
+    put(&format!("{pc}\\shell\\open\\command"), "", &open);
+    put(APP_KEY, "", "Xenon");
+    put(&format!("{APP_KEY}\\DefaultIcon"), "", &icon);
+    put(&format!("{APP_KEY}\\shell\\open\\command"), "", &format!("\"{exe}\""));
+    let cap = format!("{APP_KEY}\\Capabilities");
+    put(&cap, "ApplicationName", "Xenon");
+    put(&cap, "ApplicationDescription", "Everything you need in a browser. Nothing you don't.");
+    put(&cap, "ApplicationIcon", &icon);
+    put(&format!("{cap}\\StartMenu"), "StartMenuInternet", "Xenon");
+    for scheme in ["http", "https"] {
+        put(&format!("{cap}\\URLAssociations"), scheme, PROG_ID);
+    }
+    for ext in FILE_TYPES {
+        put(&format!("{cap}\\FileAssociations"), ext, PROG_ID);
+        put(&format!("Software\\Classes\\{ext}\\OpenWithProgids"), PROG_ID, "");
+    }
+    put("Software\\RegisteredApplications", "Xenon", &cap);
+    v
+}
+
+#[cfg(windows)]
+mod imp {
+    use windows_sys::Win32::System::Registry::*;
+    use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ShellExecuteW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    fn w(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    pub fn set(key: &str, name: &str, data: &str) -> bool {
+        let d = w(data);
+        let n = w(name);
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                w(key).as_ptr(),
+                if name.is_empty() { std::ptr::null() } else { n.as_ptr() },
+                REG_SZ,
+                d.as_ptr().cast(),
+                (d.len() * 2) as u32,
+            ) == 0
+        }
+    }
+
+    pub fn get(key: &str, name: &str) -> Option<String> {
+        let mut buf = vec![0u16; 512];
+        let mut len = (buf.len() * 2) as u32;
+        let n = w(name);
+        let r = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                w(key).as_ptr(),
+                if name.is_empty() { std::ptr::null() } else { n.as_ptr() },
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        (r == 0).then(|| String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1)]))
+    }
+
+    pub fn delete_tree(key: &str) {
+        unsafe {
+            RegDeleteTreeW(HKEY_CURRENT_USER, w(key).as_ptr());
+        }
+    }
+
+    pub fn delete_value(key: &str, name: &str) {
+        unsafe {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, w(key).as_ptr(), w(name).as_ptr());
+        }
+    }
+
+    pub fn notify() {
+        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) }
+    }
+
+    pub fn shell(verb: &str, file: &str, args: &str) -> Result<(), String> {
+        let r = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                w(verb).as_ptr(),
+                w(file).as_ptr(),
+                if args.is_empty() { std::ptr::null() } else { w(args).as_ptr() },
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if r as isize > 32 { Ok(()) } else { Err(format!("Windows refused the request (code {})", r as isize)) }
+    }
+}
+
+/// Put text on the clipboard (Win32 clipboard API).
+#[cfg(windows)]
+pub fn set_clipboard(text: &str) {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    let w: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return;
+        }
+        EmptyClipboard();
+        let h = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2);
+        if !h.is_null() {
+            let p = GlobalLock(h) as *mut u16;
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
+                GlobalUnlock(h);
+                SetClipboardData(CF_UNICODETEXT, h as _); // ownership passes to the system
+            }
+        }
+        CloseClipboard();
+    }
+}
+
+#[cfg(windows)]
+pub fn register() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe.to_string_lossy();
+    for (k, n, d) in registration_entries(&exe) {
+        if !imp::set(&k, &n, &d) {
+            return Err(format!("Could not write HKCU\\{k}"));
+        }
+    }
+    imp::notify();
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn unregister() {
+    imp::delete_tree(&format!("Software\\Classes\\{PROG_ID}"));
+    imp::delete_tree(APP_KEY);
+    imp::delete_value("Software\\RegisteredApplications", "Xenon");
+    for ext in FILE_TYPES {
+        imp::delete_value(&format!("Software\\Classes\\{ext}\\OpenWithProgids"), PROG_ID);
+    }
+    imp::notify();
+}
+
+#[cfg(windows)]
+pub fn is_default() -> bool {
+    ["http", "https"].iter().all(|s| {
+        imp::get(&format!("Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\{s}\\UserChoice"), "ProgId")
+            .is_some_and(|p| p == PROG_ID)
+    })
+}
+
+#[cfg(windows)]
+pub fn is_registered() -> bool {
+    imp::get("Software\\RegisteredApplications", "Xenon").is_some()
+}
+
+/// Opens Windows Settings > Default apps on Xenon's page, where the user confirms.
+#[cfg(windows)]
+pub fn open_default_apps() -> Result<(), String> {
+    let _ = register();
+    imp::shell("open", "ms-settings:defaultapps?registeredAppUser=Xenon", "")
+}
+
+#[cfg(windows)]
+pub fn run_elevated(exe: &Path, args: &str) -> Result<(), String> {
+    imp::shell("runas", &exe.to_string_lossy(), args)
+}
+
+#[cfg(windows)]
+pub fn open_path(p: &Path) -> Result<(), String> {
+    imp::shell("open", &p.to_string_lossy(), "")
+}
+
+/// Open Explorer with the file selected.
+#[cfg(windows)]
+pub fn show_in_folder(p: &Path) -> Result<(), String> {
+    imp::shell("open", "explorer.exe", &format!("/select,\"{}\"", p.display()))
+}
+
+#[cfg(not(windows))]
+pub fn show_in_folder(p: &std::path::Path) -> Result<(), String> {
+    open_path(p.parent().unwrap_or(p))
+}
+
+#[cfg(not(windows))]
+mod stub {
+    use std::path::Path;
+    pub fn register() -> Result<(), String> {
+        Err("Default-browser registration is implemented for Windows".into())
+    }
+    pub fn unregister() {}
+    pub fn is_default() -> bool {
+        false
+    }
+    pub fn is_registered() -> bool {
+        false
+    }
+    pub fn open_default_apps() -> Result<(), String> {
+        register()
+    }
+    pub fn run_elevated(_: &Path, _: &str) -> Result<(), String> {
+        Err("Windows only".into())
+    }
+    pub fn set_clipboard(text: &str) {
+        // Linux is only a development harness; use xclip when present.
+        if let Ok(mut c) = std::process::Command::new("xclip").args(["-selection", "clipboard"]).stdin(std::process::Stdio::piped()).spawn() {
+            use std::io::Write;
+            if let Some(i) = c.stdin.as_mut() {
+                let _ = i.write_all(text.as_bytes());
+            }
+            let _ = c.wait();
+        }
+    }
+    pub fn open_path(p: &Path) -> Result<(), String> {
+        std::process::Command::new("xdg-open").arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+#[cfg(not(windows))]
+pub use stub::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registration_covers_http_https_and_quotes_path() {
+        let e = registration_entries("C:\\Users\\A B\\Xenon\\Xenon.exe");
+        let find = |k: &str, n: &str| e.iter().find(|x| x.0.ends_with(k) && x.1 == n).map(|x| x.2.clone());
+        assert_eq!(find("URLAssociations", "http").as_deref(), Some(PROG_ID));
+        assert_eq!(find("URLAssociations", "https").as_deref(), Some(PROG_ID));
+        assert_eq!(
+            find("XenonHTML\\shell\\open\\command", "").as_deref(),
+            Some("\"C:\\Users\\A B\\Xenon\\Xenon.exe\" --single-argument %1")
+        );
+        assert!(find("RegisteredApplications", "Xenon").unwrap().ends_with("Capabilities"));
+    }
+}

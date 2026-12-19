@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+html{scroll-padding-top:70px}
+body{min-height:100vh}
+.shell{max-width:860px;margin:0 auto;padding:34px 28px 120px}
+.hero{display:flex;align-items:center;gap:16px;margin-bottom:22px}
+.hero img{width:36px;height:36px}
+.hero h1{font-size:26px;font-weight:650;letter-spacing:-.02em;flex:1}
+.hero h1 small{display:block;font-size:13px;font-weight:400;color:var(--muted);letter-spacing:0;margin-top:2px}
+#search{width:260px;border-radius:18px;padding:8px 14px}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+.tile{position:relative;border-radius:16px;padding:14px 16px 16px;background:var(--card);box-shadow:0 0 0 1px var(--line);display:flex;flex-direction:column;gap:10px;min-height:104px}
+.tile .k{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.tile .k svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tile .v{font-size:22px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tile .switch{position:absolute;top:14px;right:14px}
+.tile.on{box-shadow:0 0 0 1.5px var(--accent)}
+.seg{display:flex;padding:3px;border-radius:12px;background:var(--hover);gap:2px;margin-top:auto}
+.seg button{flex:1;border:0;background:none;border-radius:9px;padding:6px 0;font-size:12.5px;color:var(--muted)}
+.seg button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.rail{position:sticky;top:0;z-index:5;display:flex;gap:6px;overflow-x:auto;padding:10px 0;margin-bottom:8px;background:var(--bg);scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+.rail a{flex:none;padding:6px 12px;border-radius:16px;color:var(--muted);font-size:13px;box-shadow:inset 0 0 0 1px var(--line)}
+.rail a:hover{text-decoration:none;color:var(--fg)}
+.rail a.on{background:var(--fg);color:var(--bg);box-shadow:none}
+section{border-radius:16px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:6px 20px 6px;margin-bottom:14px}
+section h2{font-size:15px;font-weight:650;padding:14px 0 6px;display:flex;align-items:center;gap:8px}
+section h2::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:12px 0;border-top:1px solid var(--line)}
+.row .t{display:flex;flex-direction:column}
+.row .d{font-size:12.5px;color:var(--muted)}
+.row.col{flex-direction:column;align-items:stretch;gap:8px}
+details{border-top:1px solid var(--line)}
+details summary{cursor:pointer;color:var(--muted);font-size:13px;padding:12px 0;list-style:none}
+details summary::before{content:"+ ";}
+details[open] summary::before{content:"− ";}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 10px}
+.stat{border-radius:12px;background:var(--hover);padding:12px 14px}
+.stat b{display:block;font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--muted)}
+.pill{font-size:12px;padding:2px 9px;border-radius:10px;background:var(--hover);color:var(--muted)}
+.pill.ok{color:#22a06b}.pill.bad{color:#e5484d}
+.list{display:flex;flex-direction:column}
+.item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;gap:10px;border-top:1px solid var(--line)}
+.item:first-child{border-top:none}
+.kbd{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--hover);padding:3px 8px;border-radius:7px}
+.inline{display:flex;gap:8px;align-items:center}
+input[type=text],select{border-radius:10px}
+button{border-radius:10px}
+[hidden]{display:none!important}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+@media (max-width:760px){.quick{grid-template-columns:repeat(2,1fr)}#search{width:160px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="hero"><img src="/assets/logo.svg" alt=""><h1>Settings<small id="sub">Xenon</small></h1><input id="search" type="search" placeholder="Search settings" aria-label="Search settings"></header>
+  <div class="quick" id="quick"></div>
+  <nav class="rail" id="nav" aria-label="Settings sections"></nav>
+  <main id="root"></main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+let st;
+const toast = m => { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); };
+const set = (k, v) => api('settings', {[k]: v}).then(r => { if (r.error) toast(r.error); else { st.settings[k] = v; applyTheme(); } });
+const act = (name, arg = {}) => api('action/' + name, arg).then(r => { if (r.error) toast(r.error); return r; });
+const open = url => act('open', {url, new_tab: true});
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; }
+function applyTheme() {
+  const s = st.settings;
+  document.documentElement.dataset.theme = s.force_dark_pages ? "dark" : s.theme;
+  document.documentElement.style.setProperty('--accent', s.accent || '#5b6cff');
+}
+
+// Row builders ---------------------------------------------------------------
+const label = (t, d) => el('div', {className: 't'}, el('span', {textContent: t}), d ? el('span', {className: 'd', textContent: d}) : null);
+const row = (t, d, ctl) => el('div', {className: 'row'}, label(t, d), ctl);
+function toggle(key, t, d) {
+  const c = el('input', {type: 'checkbox', className: 'switch', checked: !!st.settings[key], ariaLabel: t});
+  c.onchange = () => set(key, c.checked);
+  return row(t, d, c);
+}
+function select(key, t, opts, d, numeric) {
+  const s = el('select', {ariaLabel: t});
+  opts.forEach(([v, l]) => s.append(new Option(l, v, false, String(st.settings[key]) === String(v))));
+  s.onchange = () => set(key, numeric ? +s.value : s.value);
+  return row(t, d, s);
+}
+function text(key, t, ph, d, list) {
+  const i = el('input', {type: 'text', placeholder: ph || '', ariaLabel: t, value: list ? st.settings[key].join(', ') : st.settings[key]});
+  i.onchange = () => set(key, list ? i.value.split(',').map(x => x.trim()).filter(Boolean) : i.value.trim());
+  return row(t, d, i);
+}
+const openRow = (t, url, d) => row(t, d, el('button', {textContent: 'Open', onclick: () => open(url)}));
+const btnRow = (t, b, fn, d) => row(t, d, el('button', {textContent: b, onclick: fn}));
+const note = t => el('div', {className: 'row'}, el('span', {className: 'd', textContent: t}));
+const adv = (t, ...rows) => el('details', {}, el('summary', {textContent: t}), ...rows);
+
+// Sections ------------------------------------------------------------------
+const xen = (t, url, d) => row(t, d, el('button', {textContent: 'Open', onclick: () => open(url)}));
+const sections = [
+  ['general', 'General', () => [
+    select('startup', 'On startup', [['start', 'Open the Xenon start page'], ['restore', 'Continue where I left off'], ['urls', 'Open specific pages'], ['blank', 'Open a blank page']]),
+    text('startup_urls', 'Startup pages', 'https://example.com, https://…', 'Used with “Open specific pages”. Separate with commas.', true),
+    text('homepage', 'Home page', 'xenon://start', 'Opened by the Home shortcut (Alt+Home).'),
+    select('new_tab', 'New tab page', [['start', 'Xenon start page'], ['blank', 'Blank page']]),
+    defaultBrowserRow(),
+  ]],
+  ['appearance', 'Appearance', () => [
+    select('theme', 'Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
+    accentRow(),
+    row('Tab position', 'On top, or in a side bar with the address bar.', seg('vertical_tabs', [[false, 'Top'], [true, 'Side']])),
+    toggle('force_dark_pages', 'Dark pages', 'Renders websites that have no dark mode in dark colours. Alt+Shift+D toggles it.'),
+    text('dark_exceptions', 'Keep these sites light', 'example.com', 'Sites excluded from dark pages. Separate with commas.', true),
+    toggle('compact', 'Compact mode', 'Tabs and address bar share one row.'),
+    toggle('show_bookmarks_bar', 'Show bookmarks bar'),
+    toggle('reduced_motion', 'Reduce motion'),
+    toggle('start_clock', 'Clock on start page'),
+    toggle('start_top_sites', 'Frequently visited sites on start page'),
+    toggle('start_bookmarks', 'Bookmarks on start page'),
+    note('Interface scaling follows the Windows display scale; page zoom is per tab (Ctrl + / Ctrl −).'),
+  ]],
+  ['privacy', 'Privacy', () => [
+    clearRow(),
+    toggle('block_third_party_cookies', 'Block third-party cookies'),
+    toggle('webrtc_protect', 'Protect local IP addresses from WebRTC'),
+    toggle('do_not_track', 'Send “Do Not Track”', 'Most sites ignore it.'),
+    permissionsRows(),
+    note('Xenon sends no telemetry and no crash reports.'),
+  ]],
+  ['security', 'Security', () => [
+    note('Chromium’s sandbox and site isolation are always on, and certificate errors are never bypassed silently. Malware and phishing domains are blocked by Shields (URLhaus and phishing filter lists).'),
+    note('Google Safe Browsing is not available in Chromium builds without Google API keys.'),
+  ]],
+  ['shields', 'Shields (ad and tracker blocking)', () => [
+    shieldsStats(),
+    toggle('shields', 'Shields', 'Block ads, trackers, malware and phishing.'),
+    toggle('list_ads', 'EasyList (ads)'),
+    toggle('list_trackers', 'EasyPrivacy (trackers)'),
+    toggle('list_malware', 'Malware and phishing domains'),
+    text('allowlist', 'Sites with Shields off', 'example.com', 'Also toggled from the shield button.', true),
+    adv('Advanced',
+      el('div', {className: 'row col'}, label('Custom filter rules', 'Adblock Plus / uBlock Origin syntax, one per line.'), customRules()),
+      btnRow('Filter lists', 'Update now', () => act('update_lists').then(() => toast('Updating filter lists…')), 'Lists update automatically every 4 days.'),
+      btnRow('Statistics', 'Reset', () => act('reset_stats').then(reload)),
+    ),
+  ]],
+  ['vpn', 'VPN', vpnRows],
+  ['tor', 'Tor', () => [
+    row('Tor window', torStatus(), el('button', {textContent: 'New Tor window', onclick: () => act('window', {kind: 'tor'})})),
+    btnRow('New identity', 'New identity', () => act('tor_new_identity'), 'Closes Tor windows, discards their data and builds new circuits.'),
+    note('Tor windows use Arti (the Tor Project’s Rust Tor client), an in-memory profile and a fixed proxy with no direct fallback. They do not provide Tor Browser’s anti-fingerprinting protections.'),
+  ]],
+  ['passwords', 'Passwords', () => [
+    xen('Password manager', 'xenon://passwords', st.vault.exists ? (st.vault.unlocked ? 'Unlocked.' : 'Locked.') + ' Encrypted with your master password.' : 'Not set up yet.'),
+    select('vault_lock_minutes', 'Lock automatically after', [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour']].map(([v, l]) => [v, l]), null, true),
+  ]],
+  ['autofill', 'Autofill', () => [
+    note('Xenon fills saved logins on matching sites and offers to save new ones. Address and payment-card autofill are not implemented yet.'),
+  ]],
+  ['downloads', 'Downloads', () => [
+    toggle('ask_download', 'Ask where to save each file before downloading', 'Shows the Windows “Save as” dialog for every download.'),
+    text('download_dir', 'Download folder', 'Default: your Downloads folder', 'Paste a folder path. Leave empty for the default.'),
+    row('Folder', null, el('div', {className: 'inline'}, el('button', {textContent: 'Open folder', onclick: () => act('open_folder', {which: 'downloads'})}), el('button', {textContent: 'Restore default', onclick: () => set('download_dir', '').then(reload)}))),
+    xen('Downloads', 'xenon://downloads'),
+  ]],
+  ['bookmarks', 'Bookmarks', () => [
+    xen('Bookmark manager', 'xenon://bookmarks', 'Folders, editing, search, drag to reorder, import and export (HTML).'),
+    toggle('show_bookmarks_bar', 'Show bookmarks bar'),
+  ]],
+  ['history', 'History', () => [
+    xen('History', 'xenon://history', 'Search, grouped by date; delete single or multiple entries.'),
+    select('history_days', 'Keep history for', [[7, '1 week'], [30, '1 month'], [90, '3 months'], [365, '1 year'], [3650, 'Always']], null, true),
+    clearRow(),
+  ]],
+  ['search', 'Search', () => [
+    select('search_engine', 'Search engine', st.engines.map(e => [e.id, e.name]).concat([['custom', 'Custom…']]), 'Used by the address bar and the start page.'),
+    text('custom_search_url', 'Custom search URL', 'https://example.com/search?q=%s', 'Use %s for the search terms.'),
+    toggle('search_suggestions', 'Search suggestions', 'Sends what you type to your search engine. Never in incognito or Tor windows.'),
+  ]],
+  ['tabs', 'Tabs', () => [
+    toggle('memory_saver', 'Unload inactive tabs', 'Frees memory; a tab reloads when you return to it.'),
+    select('unload_after_minutes', 'Unload after', [[10, '10 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours']], null, true),
+    row('Tab position', null, seg('vertical_tabs', [[false, 'Top'], [true, 'Side']])),
+    note('Right-click a tab to pin, mute, duplicate, move or close others. Drag tabs to reorder. Type in the address bar to search open tabs.'),
+  ]],
+  ['extensions', 'Extensions', () => [
+    note('Not available. Chrome extensions need Chromium’s own browser windows, which Xenon replaces with its own interface. Shields covers ad and tracker blocking; the password vault covers password management.'),
+  ]],
+  ['profiles', 'Profiles', profileRows],
+  ['sync', 'Synchronization', () => [
+    note('Not available yet: Xenon has no sync server. To move data, export bookmarks (Bookmark manager) and make an encrypted vault backup (Passwords), then import them in the other Xenon.'),
+  ]],
+  ['performance', 'Performance', () => [
+    toggle('memory_saver', 'Unload inactive tabs'),
+    toggle('hardware_acceleration', 'Use hardware acceleration', 'Takes effect after restarting Xenon.'),
+  ]],
+  ['shortcuts', 'Keyboard shortcuts', shortcutRows],
+  ['accessibility', 'Accessibility', () => [
+    toggle('reduced_motion', 'Reduce motion'),
+    note('Xenon follows Windows high contrast and text-size settings. Every part of the interface works with the keyboard: Ctrl+L address bar, Ctrl+Tab tabs, F6 to move focus.'),
+  ]],
+  ['about', 'About Xenon', aboutRows],
+];
+
+function clearRow() {
+  return el('div', {className: 'row col', id: 'clear'},
+    label('Clear browsing data', 'Choose what to remove and from when. This cannot be undone.'),
+    el('div', {className: 'inline', style: 'flex-wrap:wrap;gap:12px'},
+      ...[['history', 'History'], ['downloads', 'Download list'], ['cookies', 'Cookies and site data'], ['cache', 'Cached files'], ['passwords', 'Saved passwords'], ['permissions', 'Site permissions']].map(([k, l]) =>
+        el('label', {className: 'inline'}, el('input', {type: 'checkbox', className: 'clr', value: k, checked: ['history', 'cookies', 'cache'].includes(k)}), l))),
+    el('div', {className: 'inline'},
+      Object.assign(el('select', {id: 'clrrange', ariaLabel: 'Time range'}), {innerHTML: '<option value="hour">Last hour</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option><option value="month">Last 4 weeks</option><option value="all" selected>All time</option>'}),
+      el('button', {textContent: 'Clear data', className: 'primary', onclick: () => {
+        const kinds = [...document.querySelectorAll('.clr:checked')].map(c => c.value);
+        if (!kinds.length) return;
+        const range = document.getElementById('clrrange').value;
+        if (confirm(`Remove ${kinds.join(', ')} (${document.getElementById('clrrange').selectedOptions[0].text.toLowerCase()})? This cannot be undone.`)) act('clear_data', {kinds, range}).then(r => toast(r.error || 'Cleared'));
+      }})));
+}
+function permissionsRows() {
+  const p = st.settings.site_permissions || {}, origins = Object.keys(p);
+  const list = el('div', {className: 'list'});
+  if (!origins.length) list.append(el('div', {className: 'd', textContent: 'No site permissions yet. Sites ask when they need your camera, microphone, location or notifications.'}));
+  origins.forEach(o => list.append(el('div', {className: 'item'}, label(o, p[o].map(([bits, ok]) => `${ok ? 'Allowed' : 'Blocked'}: ${permName(bits)}`).join(' · ')), el('button', {className: 'link', textContent: 'Reset', onclick: () => act('remove_permission', {origin: o}).then(reload)}))));
+  return el('div', {className: 'row col'}, label('Site permissions'), list);
+}
+function permName(bits) {
+  if (bits >= (1 << 24)) { const m = bits >> 24; return [m & 2 && 'camera', m & 1 && 'microphone', m & 12 && 'screen'].filter(Boolean).join(', '); }
+  return [[1 << 2, 'camera'], [1 << 12, 'microphone'], [1 << 8, 'location'], [1 << 15, 'notifications'], [1 << 4, 'clipboard'], [1 << 13, 'MIDI'], [1 << 14, 'multiple downloads'], [1 << 24, 'files']].filter(([b]) => bits & b).map(x => x[1]).join(', ') || 'other';
+}
+
+function defaultBrowserRow() {
+  const d = st.default_browser;
+  if (!d.supported) return note('Default-browser registration is available on Windows.');
+  return row('Default browser', d.is_default ? 'Xenon is your default browser.' : 'Windows asks you to confirm in Default apps.',
+    d.is_default ? el('span', {className: 'pill ok', textContent: 'Default'}) : el('button', {textContent: 'Make default', onclick: () => act('default_browser')}));
+}
+function accentRow() {
+  const wrap = el('div', {className: 'inline'});
+  ['', '#5b6cff', '#0a84ff', '#2e9e6b', '#e05d44', '#c2409f', '#8e6cf0'].forEach(c => {
+    const b = el('button', {title: c || 'Default', ariaLabel: 'Accent ' + (c || 'default'), style: `width:22px;height:22px;padding:0;border-radius:50%;background:${c || 'var(--line)'};${(st.settings.accent || '') === c ? 'outline:2px solid var(--fg);outline-offset:2px' : ''}`});
+    b.onclick = () => set('accent', c).then(reload);
+    wrap.append(b);
+  });
+  return row('Accent color', null, wrap);
+}
+function shieldsStats() {
+  const s = st.shields, n = x => x.toLocaleString();
+  return el('div', {},
+    el('div', {className: 'stats'},
+      el('div', {className: 'stat'}, el('b', {textContent: n(s.ads)}), el('span', {textContent: 'Ads blocked'})),
+      el('div', {className: 'stat'}, el('b', {textContent: n(s.trackers)}), el('span', {textContent: 'Trackers blocked'})),
+      el('div', {className: 'stat'}, el('b', {textContent: n(s.malware)}), el('span', {textContent: 'Malicious requests blocked'}))),
+    el('div', {className: 'd', textContent: !st.settings.shields ? 'Protection is off.' : s.ready ? `Protection is on. ${n(s.ads + s.trackers + s.malware)} requests blocked in total.` : 'Loading filter lists…'}));
+}
+function customRules() {
+  const t = el('textarea', {value: st.settings.custom_rules, spellcheck: false, ariaLabel: 'Custom filter rules', placeholder: '||ads.example.com^\nexample.com##.banner'});
+  t.onchange = () => set('custom_rules', t.value);
+  return t;
+}
+function torStatus() {
+  if (!st.tor.available) return 'The Tor component is not installed.';
+  const t = st.tor.status;
+  return {off: 'Off', starting: 'Connecting…', ready: 'Connected', failed: 'Failed: ' + (t.message || '')}[t.state];
+}
+function vpnRows() {
+  const v = st.vpn, rows = [];
+  if (!v.windows) return [note('The VPN uses WireGuard for Windows and is available on Windows.')];
+  rows.push(row('WireGuard', 'Xenon controls the official WireGuard for Windows tunnel service. The tunnel protects all apps, not only Xenon.',
+    v.wireguard ? el('span', {className: 'pill ok', textContent: 'Installed'}) : el('button', {textContent: 'Get WireGuard', onclick: () => open('https://www.wireguard.com/install/')})));
+  const list = el('div', {className: 'list'});
+  if (!v.configs.length) list.append(el('div', {className: 'd', textContent: 'No servers yet. Import a WireGuard configuration (.conf) from your VPN provider or your own server.'}));
+  v.configs.forEach(c => {
+    const on = c.state === 'running';
+    list.append(el('div', {className: 'item'},
+      label(c.name, `${c.endpoint}${c.full_tunnel ? ' · all traffic (kill switch)' : ' · split tunnel'}${c.dns ? ' · tunnel DNS' : ''}`),
+      el('div', {className: 'inline'},
+        el('span', {className: 'pill ' + (on ? 'ok' : ''), textContent: on ? 'Connected' : c.state}),
+        el('button', {textContent: on ? 'Disconnect' : 'Connect', disabled: !v.wireguard, onclick: () => act(on ? 'vpn_disconnect' : 'vpn_connect', {name: c.name}).then(() => setTimeout(reload, 2500))}),
+        el('button', {className: 'link', textContent: 'Remove', onclick: () => act('vpn_remove', {name: c.name}).then(reload)}))));
+  });
+  rows.push(el('div', {className: 'row col'}, label('Servers', 'Connecting asks Windows for administrator permission.'), list));
+  const file = el('input', {type: 'file', accept: '.conf', hidden: true});
+  file.onchange = async () => { const f = file.files[0]; if (!f) return; const r = await act('vpn_import', {name: f.name, text: await f.text()}); if (!r.error) { toast('Imported ' + r.name); reload(); } };
+  rows.push(btnRow('Add server', 'Import .conf…', () => file.click()), file);
+  rows.push(note('With an “all traffic” configuration WireGuard blocks traffic outside the tunnel (kill switch) and prevents DNS and IPv6 leaks. Xenon shows the state reported by Windows and never claims protection while disconnected.'));
+  return rows;
+}
+function profileRows() {
+  const list = el('div', {className: 'list'});
+  st.profiles.forEach(p => list.append(el('div', {className: 'item'}, el('span', {textContent: p + (p === st.profile ? ' (this window)' : '')}),
+    p === st.profile ? null : el('button', {textContent: 'Open', onclick: () => act('open_profile', {name: p})}))));
+  const name = el('input', {type: 'text', placeholder: 'Profile name', ariaLabel: 'New profile name'});
+  return [
+    el('div', {className: 'row col'}, label('Profiles', 'Each profile has separate bookmarks, history, cookies, passwords, extensions, settings and sessions.'), list),
+    row('New profile', null, el('div', {className: 'inline'}, name, el('button', {textContent: 'Create and open', onclick: () => act('open_profile', {name: name.value}).then(() => setTimeout(reload, 800))}))),
+  ];
+}
+function shortcutRows() {
+  const list = el('div', {className: 'list'});
+  st.shortcuts.forEach(sc => list.append(el('div', {className: 'item'}, el('span', {textContent: sc.label}),
+    el('div', {className: 'inline'}, el('span', {className: 'kbd', textContent: sc.keys}),
+      el('button', {className: 'link', textContent: 'Disable', onclick: () => set('shortcuts', {...st.settings.shortcuts, [sc.keys]: 'none'}).then(reload)})))));
+  const overridden = Object.keys(st.settings.shortcuts);
+  const keys = el('input', {type: 'text', placeholder: 'Press keys…', ariaLabel: 'Keys'});
+  const action = el('select', {ariaLabel: 'Action'});
+  action.append(new Option('Disable this shortcut', 'none'));
+  st.actions.forEach(a => action.append(new Option(a.label, a.id)));
+  keys.onkeydown = e => { if (['Control', 'Shift', 'Alt', 'Meta', 'Tab'].includes(e.key)) return; e.preventDefault(); const k = e.key.length === 1 ? e.key.toUpperCase() : ({ArrowLeft: 'Left', ArrowRight: 'Right'}[e.key] || e.key); keys.value = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', k].filter(Boolean).join('+'); };
+  return [
+    el('div', {className: 'row col'}, label('Shortcuts', 'Every shortcut can be changed or disabled. They work everywhere in Xenon windows.'), list),
+    row('Assign', null, el('div', {className: 'inline'}, keys, action, el('button', {textContent: 'Save', onclick: () => { if (!keys.value) return; set('shortcuts', {...st.settings.shortcuts, [keys.value]: action.value}).then(reload); }}))),
+    overridden.length ? btnRow('Custom shortcuts', 'Reset all', () => set('shortcuts', {}).then(reload), `${overridden.length} changed`) : null,
+  ].filter(Boolean);
+}
+function aboutRows() {
+  const a = st.about;
+  return [
+    row('Xenon', 'Everything you need in a browser. Nothing you don’t.', el('span', {className: 'kbd', textContent: a.version})),
+    row('Chromium', 'Rendering engine, via the Chromium Embedded Framework ' + a.cef, el('span', {className: 'kbd', textContent: a.chromium})),
+    row('Profile data', a.data_dir, el('button', {textContent: 'Open', onclick: () => act('open_folder', {which: 'profile'})})),
+    note('Updates: install the newest Xenon-Setup.exe over the current installation; your data is kept. There is no automatic update service yet.'),
+    note('Open-source licenses: see LICENSES and THIRD-PARTY-NOTICES in the Xenon folder.'),
+    note('Made by Tramis, Gvnx and Claude.'),
+  ];
+}
+
+// Quick controls --------------------------------------------------------------
+const I = {
+  shield: '<svg viewBox="0 0 16 16"><path d="M8 1.8l5 1.9v4c0 3.2-2.2 5.6-5 6.5-2.8-.9-5-3.3-5-6.5v-4z"/></svg>',
+  moon: '<svg viewBox="0 0 16 16"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z"/></svg>',
+  tabs: '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6.5h11"/></svg>',
+  sun: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>',
+};
+function seg(key, opts) {
+  const box = el('div', {className: 'seg'});
+  opts.forEach(([v, l]) => box.append(el('button', {textContent: l, className: st.settings[key] === v ? 'on' : '', onclick: () => set(key, v).then(reload)})));
+  return box;
+}
+function tile(icon, label, value, ctl, on) {
+  const t = el('div', {className: 'tile' + (on ? ' on' : '')});
+  t.innerHTML = `<div class="k">${icon}<span>${label}</span></div>`;
+  if (value != null) t.append(el('div', {className: 'v', textContent: value}));
+  t.append(ctl);
+  return t;
+}
+function quickControls() {
+  const s = st.settings, sh = st.shields;
+  const sw = (key) => { const c = el('input', {type: 'checkbox', className: 'switch', checked: !!s[key], ariaLabel: key}); c.onchange = () => set(key, c.checked).then(reload); return c; };
+  const q = document.getElementById('quick');
+  q.textContent = '';
+  q.append(
+    tile(I.shield, 'Shields', (sh.ads + sh.trackers + sh.malware).toLocaleString(), sw('shields'), s.shields),
+    tile(I.moon, 'Dark pages', s.force_dark_pages ? 'On' : 'Off', sw('force_dark_pages'), s.force_dark_pages),
+    tile(I.tabs, 'Tabs', null, seg('vertical_tabs', [[false, 'Top'], [true, 'Side']])),
+    tile(I.sun, 'Theme', null, seg('theme', [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])),
+  );
+  document.getElementById('sub').textContent = `Xenon ${st.about.version} · profile ${st.profile}`;
+}
+
+// Render ----------------------------------------------------------------------
+function render() {
+  const root = document.getElementById('root'), nav = document.getElementById('nav');
+  root.textContent = ''; nav.textContent = '';
+  quickControls();
+  for (const [id, title, build] of sections) {
+    nav.append(el('a', {href: '#' + id, textContent: title.replace(/ \(.*\)/, ''), id: 'nav-' + id}));
+    root.append(el('section', {id}, el('h2', {textContent: title}), ...build().flat()));
+  }
+  filter();
+  watch();
+}
+function filter() {
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  document.getElementById('quick').hidden = !!q;
+  document.querySelectorAll('section').forEach(sec => {
+    let any = false;
+    sec.querySelectorAll('.row, details').forEach(r => { const hit = !q || r.textContent.toLowerCase().includes(q) || sec.querySelector('h2').textContent.toLowerCase().includes(q); r.hidden = !hit; any ||= hit; });
+    sec.hidden = !any;
+    document.getElementById('nav-' + sec.id).hidden = !any;
+  });
+}
+let observer;
+function watch() {
+  observer && observer.disconnect();
+  observer = new IntersectionObserver(entries => {
+    const top = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+    if (!top) return;
+    document.querySelectorAll('.rail a').forEach(a => a.classList.toggle('on', a.id === 'nav-' + top.target.id));
+    const chip = document.getElementById('nav-' + top.target.id);
+    if (chip) chip.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }, {rootMargin: '-70px 0px -60% 0px'});
+  document.querySelectorAll('section').forEach(s => observer.observe(s));
+}
+function reload() { const y = scrollY; return api('state').then(s => { st = s; applyTheme(); render(); scrollTo(0, y); }); }
+document.getElementById('search').oninput = filter;
+api('state').then(s => { st = s; applyTheme(); render(); if (location.hash) { const t = document.querySelector(location.hash); if (t) t.scrollIntoView(); } });
+</script>
+</body>
+</html>

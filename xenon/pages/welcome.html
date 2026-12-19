@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Welcome to Xenon</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+main{width:min(640px,92vw);margin:8vh auto 60px;display:flex;flex-direction:column;gap:18px}
+header{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+header img{width:48px;height:48px;margin-bottom:10px}
+h1{font-size:30px;font-weight:650;letter-spacing:-.025em}
+.card{border-radius:18px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:18px 20px}
+.card h2{font-size:15px;font-weight:650;margin-bottom:12px}
+.layouts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.layout{border:0;border-radius:14px;padding:12px;background:var(--hover);text-align:left;display:flex;flex-direction:column;gap:10px;box-shadow:inset 0 0 0 1.5px transparent;cursor:pointer}
+.layout.on{box-shadow:inset 0 0 0 2px var(--accent);background:var(--card)}
+.layout b{font-size:13.5px}.layout span{font-size:12px;color:var(--muted)}
+.mini{height:96px;border-radius:10px;background:var(--bg);box-shadow:0 0 0 1px var(--line);overflow:hidden;display:flex}
+.mini .bar{display:flex;gap:4px;align-items:center;padding:6px}
+.mini i{display:block;height:8px;border-radius:4px;background:var(--line)}
+.mini i.a{background:var(--accent)}
+.mini.top{flex-direction:column}.mini.top .bar{height:22px}.mini.top .bar i{width:34px}
+.mini.top .cap{height:12px;margin:0 30px 6px;border-radius:6px;background:var(--hover);box-shadow:0 0 0 1px var(--line)}
+.mini.side .bar{flex-direction:column;align-items:stretch;width:58px;padding:6px;gap:5px;box-shadow:1px 0 var(--line)}
+.mini.side .bar i{height:7px}
+.mini .page{flex:1;margin:6px;border-radius:6px;background:var(--hover)}
+.step{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--line)}
+.step:first-of-type{border-top:0;padding-top:2px}
+.seg{display:flex;padding:3px;border-radius:12px;background:var(--hover);gap:2px}
+.seg button{border:0;background:none;border-radius:9px;padding:6px 14px;font-size:12.5px;color:var(--muted)}
+.seg button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.sub{font-size:12.5px;color:var(--muted);display:block;margin-top:2px}
+.actions{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+.actions .primary{padding:10px 22px;border-radius:14px;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/assets/logo.svg" alt="">
+    <h1>Welcome to Xenon</h1>
+    <div class="muted">Everything you need in a browser. Nothing you don't. Pick a few things, or skip.</div>
+  </header>
+  <section class="card">
+    <h2>Where should your tabs live?</h2>
+    <div class="layouts" role="radiogroup" aria-label="Tab position">
+      <button class="layout" data-v="false" role="radio"><div class="mini top"><div class="bar"><i class="a"></i><i></i><i></i></div><div class="cap"></div><div class="page"></div></div><b>On top</b><span>Classic and compact</span></button>
+      <button class="layout" data-v="true" role="radio"><div class="mini side"><div class="bar"><i></i><i class="a"></i><i></i><i></i></div><div class="page"></div></div><b>On the side</b><span>A side bar with room for many tabs</span></button>
+    </div>
+  </section>
+  <section class="card">
+    <div class="step"><span>Appearance</span><div class="seg" id="theme"><button data-v="system">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+    <div class="step"><span>Dark pages<span class="sub">Render websites without a dark mode in dark colours</span></span><input id="dark" class="switch" type="checkbox"></div>
+    <div class="step"><label for="engine">Search engine</label><select id="engine"></select></div>
+    <div class="step"><span>Ask where to save each download</span><input id="ask" class="switch" type="checkbox"></div>
+  </section>
+  <section class="card">
+    <div class="step"><span>Bring your bookmarks<span class="sub" id="impres">From an installed browser or an exported bookmarks file</span></span><div class="inline"><select id="impb" aria-label="Import bookmarks from"><option value="">Choose…</option></select><button id="impfile">File…</button><input id="impf" type="file" accept=".html,.htm,.json" hidden></div></div>
+    <div class="step"><span>Saved passwords<span class="sub">Export a CSV from your old browser, then import it</span></span><button id="imppw">Import CSV…</button></div>
+    <div class="step" id="defrow"><span>Make Xenon your default browser<span class="sub">Windows asks you to confirm</span></span><button id="def">Set as default</button></div>
+  </section>
+  <div class="actions"><button class="link" id="skip">Skip</button><button class="primary" id="go">Start browsing</button></div>
+</main>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+const set = o => api('settings', o);
+const $ = id => document.getElementById(id);
+function paint(s) {
+  document.documentElement.dataset.theme = s.force_dark_pages ? "dark" : s.theme;
+  document.querySelectorAll('.layout').forEach(b => { const on = String(s.vertical_tabs) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === s.theme));
+}
+let S;
+api('state').then(st => {
+  S = st.settings;
+  paint(S);
+  st.engines.forEach(e => $('engine').append(new Option(e.name, e.id, false, e.id === S.search_engine)));
+  $('engine').onchange = () => set({search_engine: $('engine').value});
+  $('ask').checked = S.ask_download;
+  $('dark').checked = S.force_dark_pages;
+  st.browsers.forEach(b => $('impb').append(new Option(b, b)));
+  if (!st.browsers.length) $('impb').hidden = true;
+  if (!st.default_browser.supported) $('defrow').hidden = true;
+  if (st.default_browser.is_default) { $('def').textContent = 'Xenon is default'; $('def').disabled = true; }
+});
+document.querySelectorAll('.layout').forEach(b => b.onclick = () => { S.vertical_tabs = b.dataset.v === 'true'; paint(S); set({vertical_tabs: S.vertical_tabs}); });
+document.querySelectorAll('#theme button').forEach(b => b.onclick = () => { S.theme = b.dataset.v; paint(S); set({theme: S.theme}); });
+$('ask').onchange = e => set({ask_download: e.target.checked});
+$('dark').onchange = e => { S.force_dark_pages = e.target.checked; paint(S); set({force_dark_pages: S.force_dark_pages}); };
+const res = t => $('impres').textContent = t;
+$('impb').onchange = e => { const b = e.target.value; if (b) api('action/bookmark_import_browser', {browser: b}).then(r => res(r.error || `Imported ${r.count} bookmarks from ${b}`)); };
+$('impfile').onclick = () => $('impf').click();
+$('impf').onchange = async e => { const f = e.target.files[0]; if (f) { const r = await api('action/bookmark_import', {text: await f.text()}); res(r.error || `Imported ${r.count} bookmarks`); } };
+$('imppw').onclick = () => api('action/open', {url: 'xenon://passwords', new_tab: true});
+$('def').onclick = () => api('action/default_browser', {});
+const done = () => set({first_run_done: true}).then(() => location.href = 'xenon://start');
+$('go').onclick = done;
+$('skip').onclick = done;
+</script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Tor window</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+:root{--accent:#9b7bf0}
+main{width:min(600px,92vw);margin:16vh auto 0;display:flex;flex-direction:column;gap:22px}
+.status{display:flex;align-items:center;gap:10px;font-size:15px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+.ready .dot{background:#3ecf8e}.failed .dot{background:#ef5350}.starting .dot{background:#f0b429;animation:p 1s infinite alternate}
+@keyframes p{to{opacity:.3}}
+#q{width:100%;padding:13px 18px;border-radius:24px;font-size:16px}
+.note{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+.row{display:flex;gap:8px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Tor window</h1>
+  <div id="status" class="status" role="status" aria-live="polite"><span class="dot"></span><span id="msg">Checking Tor…</span></div>
+  <form id="f"><input id="q" type="search" placeholder="Search with DuckDuckGo over Tor, or enter an address" aria-label="Search or address" autofocus></form>
+  <div class="row"><button id="nid">New identity</button><button id="stop">Disconnect Tor</button></div>
+  <p class="note">
+    Everything in this window goes through the Tor network via Arti, the Tor Project's Rust Tor client, with an in-memory profile
+    that is deleted when Tor windows close. If Tor is not connected, pages fail to load — Xenon never falls back to a direct connection.
+    <br><br>
+    Xenon is not Tor Browser: it does not include Tor Browser's anti-fingerprinting protections, so sites may still be able to
+    recognise this browser. For high-risk situations use the official Tor Browser.
+  </p>
+</main>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+const ddg = 'https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q=';
+const err = new URLSearchParams(location.search).get('error');
+document.getElementById('f').onsubmit = e => {
+  e.preventDefault();
+  const q = document.getElementById('q').value.trim();
+  if (!q) return;
+  location.href = /^[a-z]+:\/\//i.test(q) ? q : (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(q) ? 'https://' + q : ddg + encodeURIComponent(q));
+};
+document.getElementById('nid').onclick = () => api('action/tor_new_identity', {});
+document.getElementById('stop').onclick = () => api('action/tor_stop', {}).then(poll);
+function poll() {
+  api('state').then(st => {
+    const t = st.tor.status, box = document.getElementById('status'), msg = document.getElementById('msg');
+    box.className = 'status ' + t.state;
+    if (!st.tor.available) { box.className = 'status failed'; msg.textContent = 'The Tor component (tor/arti.exe) is missing from this installation.'; return; }
+    msg.textContent = err ? err : t.state === 'ready' ? 'Connected to the Tor network' : t.state === 'starting' ? (t.message || 'Connecting…') : t.state === 'failed' ? 'Tor failed: ' + t.message : 'Tor is off. Open a new Tor window to connect.';
+    if (t.state === 'starting') setTimeout(poll, 1000);
+  });
+}
+poll();
+</script>
+</body>
+</html>

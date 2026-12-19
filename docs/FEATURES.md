@@ -1,0 +1,26 @@
+# Features and where to find them
+
+| Feature | Where |
+|---|---|
+| Tabs on top / on the side | First-run screen, Settings quick tile, side-bar icon, Alt+Shift+V |
+| Dark pages (+ exceptions) | Settings tile / Appearance, side-bar moon icon, main menu, Alt+Shift+D |
+| Theme, accent colour, compact mode, reduce motion | Settings › Appearance |
+| New / private / Tor window | Main menu, Ctrl+N / Ctrl+Shift+N / Alt+Shift+N |
+| Tab actions (pin, mute, duplicate, move, close others/right, reopen) | Right-click a tab |
+| Search tabs | Type in the address capsule; open tabs appear as "Switch to tab" |
+| Bookmarks | Star in the capsule (Ctrl+D), bar (Ctrl+Shift+B), main menu, xenon://bookmarks (Ctrl+Shift+O) |
+| History | xenon://history (Ctrl+H) |
+| Downloads | Toolbar button, xenon://downloads (Ctrl+J); Settings › Downloads for folder / ask-where-to-save |
+| Passwords | xenon://passwords; save prompt appears after you sign in |
+| Shields | Shield button in the capsule (count + per-site toggle), Settings › Shields |
+| Clear browsing data | Settings › Privacy (Ctrl+Shift+Delete) |
+| Site permissions | Prompt bar; Settings › Privacy › Site permissions |
+| Find / zoom / print / save / source / dev tools | Main menu and the usual shortcuts |
+| Startup, home page, new tab | Settings › General |
+| Search engine (Google, Bing, DuckDuckGo, Brave, Startpage, custom) | Settings › Search, first-run screen |
+| Shortcuts | Settings › Keyboard shortcuts (remap or disable any) |
+| VPN | Settings › VPN (WireGuard for Windows required) |
+| Tor | Settings › Tor, Tor windows |
+| Profiles | Settings › Profiles |
+| Default browser | First-run screen, Settings › General |
+| Import | First-run screen, xenon://bookmarks (browsers / HTML / JSON), xenon://passwords (CSV) |

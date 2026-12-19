@@ -1,0 +1,920 @@
+//! CEF application and the browser client: process setup and every page hook.
+//! Window/tab logic lives in `shell`; this file translates CEF callbacks into it.
+
+use crate::shell::{self, InfobarData, Kind};
+use crate::{settings, shields, shortcuts, store, tor, vault};
+use cef::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+macro_rules! debug {
+    ($($t:tt)*) => { if std::env::var_os("XENON_DEBUG").is_some() { eprintln!("[xenon] {}", format!($($t)*)); } };
+}
+
+pub fn cs(s: &str) -> CefString {
+    CefString::from(s)
+}
+
+pub fn us(s: &CefStringUserfree) -> String {
+    CefString::from(s).to_string()
+}
+
+// ---------------------------------------------------------------- UI-thread tasks
+
+type Job = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+
+wrap_task! {
+    struct FnTask {
+        job: Job,
+    }
+    impl Task {
+        fn execute(&self) {
+            if let Some(f) = self.job.lock().unwrap().take() {
+                f();
+            }
+        }
+    }
+}
+
+/// Run `f` on the browser UI thread (where CEF requires window, view and pref calls).
+pub fn on_ui(f: impl FnOnce() + Send + 'static) {
+    let mut task = FnTask::new(Arc::new(Mutex::new(Some(Box::new(f)))));
+    post_task(ThreadId::UI, Some(&mut task));
+}
+
+pub fn on_ui_delayed(ms: i64, f: impl FnOnce() + Send + 'static) {
+    let mut task = FnTask::new(Arc::new(Mutex::new(Some(Box::new(f)))));
+    post_delayed_task(ThreadId::UI, Some(&mut task), ms);
+}
+
+/// Run `f` on the UI thread and wait for its result (used by the xenon:// API worker threads).
+pub fn on_ui_sync<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    on_ui(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(10)).ok()
+}
+
+thread_local! {
+    static CLIENT: RefCell<Option<Client>> = const { RefCell::new(None) };
+    static DOWNLOAD_STARTED: RefCell<HashMap<u32, u64>> = RefCell::new(HashMap::new());
+}
+
+/// One shared client for every browser (UI pages, tabs, popups).
+pub fn client() -> Client {
+    CLIENT.with(|c| c.borrow_mut().get_or_insert_with(new_client).clone())
+}
+
+// ---------------------------------------------------------------- Preferences
+
+pub fn set_pref(ctx: &impl ImplPreferenceManager, name: &str, value: serde_json::Value) {
+    let Some(mut v) = parse_json(Some(&cs(&value.to_string())), JsonParserOptions::default()) else { return };
+    let mut err = cs(""); // must be non-null: CEF rejects a null out-param
+    if ctx.set_preference(Some(&cs(name)), Some(&mut v), Some(&mut err)) == 0 {
+        debug!("pref {name}: {err}");
+    }
+}
+
+fn parse_color(hex: &str) -> u32 {
+    u32::from_str_radix(hex.trim_start_matches('#'), 16).map(|rgb| 0xFF00_0000 | rgb).unwrap_or(0)
+}
+
+/// Settings that Chromium itself enforces for web content.
+pub fn apply_prefs(ctx: &RequestContext) {
+    use serde_json::json;
+    let s = settings::get();
+    set_pref(ctx, "profile.cookie_controls_mode", json!(if s.block_third_party_cookies { 1 } else { 0 }));
+    set_pref(ctx, "webrtc.ip_handling_policy", json!(if s.webrtc_protect { "default_public_interface_only" } else { "default" }));
+    set_pref(ctx, "enable_do_not_track", json!(s.do_not_track));
+    let mode = match s.theme.as_str() {
+        "light" => ColorVariant::LIGHT,
+        "dark" => ColorVariant::DARK,
+        _ => ColorVariant::SYSTEM,
+    };
+    ctx.set_chrome_color_scheme(mode, parse_color(&s.accent));
+    vault::set_timeout_minutes(s.vault_lock_minutes);
+}
+
+pub fn toggle_shields(browser: &Browser) {
+    let Some(frame) = browser.main_frame() else { return };
+    let Some(host) = settings::host_of(&us(&frame.url())) else { return };
+    settings::update(|s| {
+        if s.is_allowlisted(&host) {
+            s.allowlist.retain(|a| !(host == *a || host.ends_with(&format!(".{a}"))));
+        } else {
+            s.allowlist.push(host.clone());
+        }
+    });
+    browser.reload();
+}
+
+/// New Tor identity: close all Tor windows (their in-memory data and circuits go with them), then open a fresh one.
+pub fn tor_new_identity() {
+    for id in shell::window_ids() {
+        if shell::window_kind(id) == Some(Kind::Tor) {
+            shell::run_action(id, "close_window");
+        }
+    }
+    on_ui_delayed(1200, || {
+        let _ = tor::restart();
+        shell::new_window(Kind::Tor, vec![], 0);
+    });
+}
+
+// ---------------------------------------------------------------- App
+
+wrap_app! {
+    pub struct XenonApp {
+        initial_url: Option<String>,
+    }
+
+    impl App {
+        fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
+            let is_browser = process_type.is_none_or(|p| p.to_string().is_empty());
+            let Some(cl) = command_line else { return };
+            if is_browser {
+                if !settings::get().hardware_acceleration {
+                    cl.append_switch(Some(&cs("disable-gpu")));
+                }
+                cl.append_switch(Some(&cs("no-first-run")));
+                cl.append_switch(Some(&cs("no-default-browser-check")));
+                #[cfg(target_os = "linux")]
+                if std::env::var_os("XENON_NO_SANDBOX").is_some() {
+                    cl.append_switch(Some(&cs("no-sandbox")));
+                }
+            }
+        }
+
+        fn on_register_custom_schemes(&self, registrar: Option<&mut SchemeRegistrar>) {
+            if let Some(r) = registrar {
+                let opts = SchemeOptions::STANDARD.get_raw() as i32
+                    | SchemeOptions::SECURE.get_raw() as i32
+                    | SchemeOptions::CORS_ENABLED.get_raw() as i32
+                    | SchemeOptions::FETCH_ENABLED.get_raw() as i32;
+                r.add_custom_scheme(Some(&cs("xenon")), opts);
+            }
+        }
+
+        fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
+            Some(XenonBrowserProcess::new(self.initial_url.clone()))
+        }
+    }
+}
+
+pub fn new_app(initial_url: Option<String>) -> App {
+    XenonApp::new(initial_url)
+}
+
+wrap_browser_process_handler! {
+    struct XenonBrowserProcess {
+        initial_url: Option<String>,
+    }
+
+    impl BrowserProcessHandler {
+        fn on_context_initialized(&self) {
+            let Some(global) = request_context_get_global_context() else { return };
+            crate::pages::register_on(&global);
+            apply_prefs(&global);
+            let s = settings::get();
+            match (&self.initial_url, s.first_run_done) {
+                (Some(u), _) => {
+                    shell::new_window(Kind::Normal, vec![u.clone()], 0);
+                }
+                (None, false) => {
+                    shell::new_window(Kind::Normal, vec!["xenon://welcome".into()], 0);
+                }
+                (None, true) => match s.startup.as_str() {
+                    "restore" => {
+                        if !shell::restore_session() {
+                            shell::new_window(Kind::Normal, vec![], 0);
+                        }
+                    }
+                    "urls" if !s.startup_urls.is_empty() => {
+                        shell::new_window(Kind::Normal, s.startup_urls.clone(), 0);
+                    }
+                    "blank" => {
+                        shell::new_window(Kind::Normal, vec!["about:blank".into()], 0);
+                    }
+                    _ => {
+                        shell::new_window(Kind::Normal, vec![], 0);
+                    }
+                },
+            }
+            on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
+            on_ui_delayed(60_000, shell::unload_idle_tabs);
+            schedule_stats_flush();
+        }
+
+        fn default_client(&self) -> Option<Client> {
+            Some(client())
+        }
+
+        fn on_already_running_app_relaunch(&self, command_line: Option<&mut CommandLine>, _current_directory: Option<&CefString>) -> ::std::os::raw::c_int {
+            // A second Xenon.exe was started (e.g. a link clicked in another app): open it here.
+            let mut args = CefStringList::new();
+            if let Some(cl) = command_line {
+                cl.arguments(Some(&mut args));
+            }
+            let mut argv = vec![String::new()];
+            argv.extend(args);
+            match crate::url_from_args(&argv) {
+                Some(u) => shell::open_url(&u),
+                None => {
+                    shell::new_window(Kind::Normal, vec![], 0);
+                }
+            }
+            1
+        }
+    }
+}
+
+fn schedule_stats_flush() {
+    on_ui_delayed(60_000, || {
+        shields::persist_totals();
+        settings::flush();
+        schedule_stats_flush();
+    });
+}
+
+// ---------------------------------------------------------------- Client
+
+fn new_client() -> Client {
+    XenonClient::new(
+        XenonRequestHandler::new(XenonResourceHandler::new()),
+        XenonKeyboardHandler::new(),
+        XenonContextMenu::new(),
+        XenonLoadHandler::new(),
+        XenonLifeSpan::new(),
+        XenonDisplay::new(),
+        XenonDownloads::new(),
+        XenonPermissions::new(),
+        XenonFind::new(),
+        XenonDrag::new(),
+    )
+}
+
+wrap_client! {
+    struct XenonClient {
+        request: RequestHandler,
+        keyboard: KeyboardHandler,
+        menu: ContextMenuHandler,
+        load: LoadHandler,
+        life: LifeSpanHandler,
+        display: DisplayHandler,
+        downloads: DownloadHandler,
+        permissions: PermissionHandler,
+        find: FindHandler,
+        drag: DragHandler,
+    }
+
+    impl Client {
+        fn request_handler(&self) -> Option<RequestHandler> { Some(self.request.clone()) }
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(self.keyboard.clone()) }
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> { Some(self.menu.clone()) }
+        fn load_handler(&self) -> Option<LoadHandler> { Some(self.load.clone()) }
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
+        fn display_handler(&self) -> Option<DisplayHandler> { Some(self.display.clone()) }
+        fn download_handler(&self) -> Option<DownloadHandler> { Some(self.downloads.clone()) }
+        fn permission_handler(&self) -> Option<PermissionHandler> { Some(self.permissions.clone()) }
+        fn find_handler(&self) -> Option<FindHandler> { Some(self.find.clone()) }
+        fn drag_handler(&self) -> Option<DragHandler> { Some(self.drag.clone()) }
+    }
+}
+
+fn is_ui_browser(b: &Browser) -> bool {
+    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup)))
+}
+
+wrap_request_handler! {
+    struct XenonRequestHandler {
+        resources: ResourceRequestHandler,
+    }
+
+    impl RequestHandler {
+        fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, _user_gesture: ::std::os::raw::c_int, _is_redirect: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+            let (Some(browser), Some(frame), Some(request)) = (browser, frame, request) else { return 0 };
+            let target = us(&request.url());
+            let current = us(&frame.url());
+            // The browser UI pages never navigate away.
+            if is_ui_browser(browser) && !target.starts_with("xenon://ui") {
+                return 1;
+            }
+            // Websites may not link into xenon:// pages (typed addresses and Xenon's own pages may).
+            let link = (request.transition_type().get_raw() as u32 & 0xFF) == 0;
+            if target.starts_with("xenon://") && link && (current.starts_with("http") || current.starts_with("file")) {
+                return 1;
+            }
+            if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_)))) {
+                return 1;
+            }
+            0
+        }
+
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut Request>,
+            _is_navigation: ::std::os::raw::c_int,
+            _is_download: ::std::os::raw::c_int,
+            _request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
+        ) -> Option<ResourceRequestHandler> {
+            // No per-request hook at all while Shields are off: zero filtering overhead.
+            settings::get().shields.then(|| self.resources.clone())
+        }
+
+        fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _error_code: ::std::os::raw::c_int, _error_string: Option<&CefString>) {
+            // Crash recovery for the browser UI itself: reload it. Crashed tabs show Chromium's error page and reload on demand.
+            if let Some(b) = browser {
+                if is_ui_browser(b) {
+                    b.reload();
+                }
+            }
+        }
+    }
+}
+
+wrap_resource_request_handler! {
+    struct XenonResourceHandler;
+
+    impl ResourceRequestHandler {
+        fn on_before_resource_load(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _callback: Option<&mut Callback>) -> ReturnValue {
+            let (Some(browser), Some(request)) = (browser, request) else { return ReturnValue::CONTINUE };
+            let url = us(&request.url());
+            let rtype = request.resource_type().get_raw() as u32;
+            let site = if rtype == 0 { url.clone() } else { browser.main_frame().map(|f| us(&f.url())).unwrap_or_default() };
+            match shields::check(&url, &site, rtype, browser.identifier()) {
+                Some(_) => ReturnValue::CANCEL,
+                None => ReturnValue::CONTINUE,
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+type OsEvent = cef::sys::MSG;
+#[cfg(not(windows))]
+type OsEvent = cef::sys::XEvent;
+
+wrap_keyboard_handler! {
+    struct XenonKeyboardHandler;
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(&self, browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut OsEvent>, _is_keyboard_shortcut: Option<&mut ::std::os::raw::c_int>) -> ::std::os::raw::c_int {
+            let (Some(browser), Some(event)) = (browser, event) else { return 0 };
+            if event.type_ != KeyEventType::RAWKEYDOWN {
+                return 0;
+            }
+            let Some(acc) = shortcuts::accelerator(event.modifiers, event.windows_key_code) else { return 0 };
+            let map = shortcuts::effective(&settings::get().shortcuts);
+            let Some(action) = map.get(&acc) else { return 0 };
+            let Some((win, _)) = shell::find_browser(browser.identifier()) else { return 0 };
+            let action = action.clone();
+            // Run after the key event returns (actions may close this browser).
+            on_ui(move || {
+                shell::run_action(win, &action);
+            });
+            1
+        }
+    }
+}
+
+const M_NEW_TAB: i32 = 26501;
+const M_NEW_WINDOW: i32 = 26502;
+const M_INCOGNITO: i32 = 26503;
+const M_TOR: i32 = 26504;
+const M_COPY_LINK: i32 = 26505;
+const M_IMAGE_TAB: i32 = 26510;
+const M_IMAGE_SAVE: i32 = 26511;
+const M_IMAGE_COPY: i32 = 26512;
+const M_SEARCH: i32 = 26520;
+const M_GENERATE: i32 = 26530;
+const M_SHIELDS: i32 = 26540;
+const M_INSPECT: i32 = 26550;
+
+wrap_context_menu_handler! {
+    struct XenonContextMenu;
+
+    impl ContextMenuHandler {
+        fn on_before_context_menu(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
+            let (Some(browser), Some(params), Some(model)) = (browser, params, model) else { return };
+            if is_ui_browser(browser) {
+                // The address bar keeps cut/copy/paste; everything else in the UI is Xenon's own.
+                if params.is_editable() == 0 {
+                    model.clear();
+                }
+                return;
+            }
+            let link = us(&params.link_url());
+            let src = us(&params.source_url());
+            let sel = us(&params.selection_text());
+            let mut at = 0usize;
+            let mut add = |id: i32, label: &str| {
+                model.insert_item_at(at, id, Some(&cs(label)));
+                at += 1;
+            };
+            if !link.is_empty() {
+                add(M_NEW_TAB, "Open link in new tab");
+                add(M_NEW_WINDOW, "Open link in new window");
+                add(M_INCOGNITO, "Open link in incognito window");
+                if tor::available() {
+                    add(M_TOR, "Open link in Tor window");
+                }
+                add(M_COPY_LINK, "Copy link address");
+            }
+            if params.media_type() == ContextMenuMediaType::IMAGE && !src.is_empty() {
+                add(M_IMAGE_TAB, "Open image in new tab");
+                add(M_IMAGE_SAVE, "Save image as…");
+                add(M_IMAGE_COPY, "Copy image address");
+            }
+            if !sel.trim().is_empty() && link.is_empty() {
+                let short: String = sel.trim().chars().take(24).collect();
+                let s = settings::get();
+                let engine = settings::SEARCH_ENGINES.iter().find(|e| e.0 == s.search_engine).map(|e| e.1).unwrap_or("the web");
+                add(M_SEARCH, &format!("Search {engine} for “{short}”"));
+            }
+            if params.is_editable() == 1 {
+                add(M_GENERATE, "Generate strong password");
+            }
+            if at > 0 {
+                model.insert_separator_at(at);
+            }
+            let page = us(&params.page_url());
+            model.add_separator();
+            if page.starts_with("http") && settings::get().shields {
+                if let Some(host) = settings::host_of(&page) {
+                    let on = !settings::get().is_allowlisted(&host);
+                    model.add_check_item(M_SHIELDS, Some(&cs(&format!("Shields for {host}"))));
+                    model.set_checked(M_SHIELDS, on as i32);
+                }
+            }
+            model.add_item(M_INSPECT, Some(&cs("Inspect")));
+        }
+
+        fn on_context_menu_command(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, command_id: ::std::os::raw::c_int, _event_flags: EventFlags) -> ::std::os::raw::c_int {
+            let (Some(browser), Some(params)) = (browser, params) else { return 0 };
+            let link = us(&params.link_url());
+            let src = us(&params.source_url());
+            match command_id {
+                M_NEW_TAB => shell::open_in_new_tab_of(browser, &link, false),
+                M_NEW_WINDOW => {
+                    shell::new_window(shell::kind_of_browser(browser), vec![link], 0);
+                }
+                M_INCOGNITO => {
+                    shell::new_window(Kind::Incognito, vec![link], 0);
+                }
+                M_TOR => {
+                    shell::new_window(Kind::Tor, vec![link], 0);
+                }
+                M_COPY_LINK => crate::winintegration::set_clipboard(&link),
+                M_IMAGE_TAB => shell::open_in_new_tab_of(browser, &src, true),
+                M_IMAGE_SAVE => {
+                    if let Some(h) = browser.host() {
+                        h.start_download(Some(&cs(&src)));
+                    }
+                }
+                M_IMAGE_COPY => crate::winintegration::set_clipboard(&src),
+                M_SEARCH => {
+                    let q = us(&params.selection_text());
+                    let url = settings::get().search_url().replace("%s", &crate::pages::url_encode(q.trim()));
+                    shell::open_in_new_tab_of(browser, &url, true);
+                }
+                M_GENERATE => {
+                    let pw = vault::generate(20, true, true, true);
+                    crate::winintegration::set_clipboard(&pw);
+                    if let Some(f) = frame {
+                        let js = format!("(function(v){{var e=document.activeElement;if(!e)return;var s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;s.call(e,v);e.dispatchEvent(new Event('input',{{bubbles:true}}));e.dispatchEvent(new Event('change',{{bubbles:true}}));}})({})", serde_json::Value::from(pw));
+                        f.execute_java_script(Some(&cs(&js)), None, 0);
+                    }
+                }
+                M_SHIELDS => toggle_shields(browser),
+                M_INSPECT => {
+                    if let Some(h) = browser.host() {
+                        let p = Point { x: params.xcoord(), y: params.ycoord() };
+                        h.show_dev_tools(Some(&WindowInfo::default()), None, Some(&BrowserSettings::default()), Some(&p));
+                    }
+                }
+                _ => return 0,
+            }
+            1
+        }
+    }
+}
+
+const COSMETIC_JS: &str = r#"(function(css, script, generic){
+  try {
+    var id = 'xenon-shields-css', el = document.getElementById(id);
+    if (css) { if (!el) { el = document.createElement('style'); el.id = id; (document.head || document.documentElement).appendChild(el); } el.textContent = css; }
+    if (script && !window.__xenonScriptlets) { window.__xenonScriptlets = 1; (new Function(script))(); }
+    if (generic && !window.__xenonGeneric) {
+      window.__xenonGeneric = 1;
+      var seen = new Set();
+      var scan = function(){
+        var c = [], i = [];
+        document.querySelectorAll('[class],[id]').forEach(function(n){
+          if (n.id && !seen.has('#'+n.id)) { seen.add('#'+n.id); i.push(n.id); }
+          if (typeof n.className === 'string') n.className.split(/\s+/).forEach(function(k){ if (k && !seen.has('.'+k)) { seen.add('.'+k); c.push(k); } });
+        });
+        if (c.length || i.length) console.debug('__xenon_cg__' + JSON.stringify({c: c.slice(0, 4000), i: i.slice(0, 4000)}));
+      };
+      scan(); setTimeout(scan, 2500);
+    }
+  } catch (e) {}
+})"#;
+
+/// Password capture: reports a submitted username/password to the browser process.
+const PW_CAPTURE_JS: &str = r#"(function(){
+  if (window.__xenonPw) return; window.__xenonPw = 1;
+  function grab(root){
+    try {
+      root = root || document;
+      var p = root.querySelector('input[type=password]');
+      if (!p || !p.value) return;
+      var inputs = [].slice.call((p.form || root).querySelectorAll('input')), i = inputs.indexOf(p), u = '';
+      for (var j = i - 1; j >= 0; j--) { var t = (inputs[j].type || 'text').toLowerCase(); if ((t === 'text' || t === 'email' || t === 'tel') && inputs[j].value) { u = inputs[j].value; break; } }
+      console.debug('__xenon_pw__' + JSON.stringify({u: u, p: p.value}));
+    } catch (e) {}
+  }
+  document.addEventListener('submit', function(e){ grab(e.target); }, true);
+  document.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('button,input[type=submit]'); if (b) grab(b.form || b.closest('form') || document); }, true);
+  document.addEventListener('keydown', function(e){ if (e.key === 'Enter' && e.target && e.target.type === 'password') grab(e.target.form || document); }, true);
+})();"#;
+
+const PW_FILL_JS: &str = r#"(function(user, pass){
+  var p = document.querySelector('input[type=password]');
+  if (!p || p.value) return;
+  var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  function fill(el, v){ set.call(el, v); el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); }
+  var inputs = [].slice.call((p.form || document).querySelectorAll('input')), i = inputs.indexOf(p);
+  for (var j = i - 1; j >= 0; j--) { var t = (inputs[j].type || 'text').toLowerCase(); if (t === 'text' || t === 'email' || t === 'tel') { if (!inputs[j].value) fill(inputs[j], user); break; } }
+  fill(p, pass);
+})"#;
+
+fn inject_cosmetics(frame: &Frame, url: &str) {
+    if let Some((css, script, _, generic)) = shields::cosmetic(url) {
+        let js = format!("{COSMETIC_JS}({},{},{});", serde_json::Value::from(css), serde_json::Value::from(script), generic && frame.is_main() == 1);
+        frame.execute_java_script(Some(&cs(&js)), Some(&cs("xenon://shields")), 0);
+    }
+}
+
+wrap_load_handler! {
+    struct XenonLoadHandler;
+
+    impl LoadHandler {
+        fn on_loading_state_change(&self, browser: Option<&mut Browser>, is_loading: ::std::os::raw::c_int, can_go_back: ::std::os::raw::c_int, can_go_forward: ::std::os::raw::c_int) {
+            if let Some(b) = browser {
+                shell::on_loading(b, is_loading == 1, can_go_back == 1, can_go_forward == 1);
+            }
+        }
+
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            let (Some(browser), Some(frame)) = (browser, frame) else { return };
+            if frame.is_main() == 1 {
+                shields::reset_tab(browser.identifier());
+            }
+            let url = us(&frame.url());
+            if url.starts_with("http") {
+                inject_cosmetics(frame, &url);
+            }
+        }
+
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _http_status_code: ::std::os::raw::c_int) {
+            let (Some(browser), Some(frame)) = (browser, frame) else { return };
+            let url = us(&frame.url());
+            if !url.starts_with("http") {
+                return;
+            }
+            inject_cosmetics(frame, &url);
+            if frame.is_main() != 1 {
+                return;
+            }
+            let kind = shell::kind_of_browser(browser);
+            if kind == Kind::Normal {
+                store::history_add(&url, "");
+                settings::update_quiet(|s| s.record_visit(&url, ""));
+            }
+            if kind != Kind::Tor {
+                frame.execute_java_script(Some(&cs(PW_CAPTURE_JS)), Some(&cs("xenon://passwords")), 0);
+                if let Some(l) = vault::logins_for(&url).into_iter().next() {
+                    let js = format!("{PW_FILL_JS}({},{});", serde_json::Value::from(l.username), serde_json::Value::from(l.password));
+                    frame.execute_java_script(Some(&cs(&js)), Some(&cs("xenon://passwords")), 0);
+                }
+            }
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct XenonLifeSpan;
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: ::std::os::raw::c_int,
+            _target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            target_disposition: WindowOpenDisposition,
+            _user_gesture: ::std::os::raw::c_int,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
+        ) -> ::std::os::raw::c_int {
+            if browser.as_ref().is_some_and(|b| is_ui_browser(b)) {
+                return 1;
+            }
+            // The popup becomes a tab (see PageViewDelegate); Ctrl/middle-click opens it in the background.
+            shell::set_background_popup(target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB);
+            0
+        }
+
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            if let Some(b) = browser {
+                shields::reset_tab(b.identifier());
+                shell::on_before_close(b);
+            }
+        }
+    }
+}
+
+wrap_display_handler! {
+    struct XenonDisplay;
+
+    impl DisplayHandler {
+        fn on_address_change(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
+            if let (Some(b), Some(f), Some(u)) = (browser, frame, url) {
+                if f.is_main() == 1 {
+                    shell::on_address(b, &u.to_string());
+                }
+            }
+        }
+
+        fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
+            let (Some(b), Some(title)) = (browser, title) else { return };
+            let title = title.to_string();
+            shell::on_title(b, &title);
+            if shell::kind_of_browser(b) == Kind::Normal {
+                let url = b.main_frame().map(|f| us(&f.url())).unwrap_or_default();
+                if let Some(host) = settings::host_of(&url) {
+                    settings::update_quiet(|s| {
+                        if let Some(t) = s.top_sites.iter_mut().find(|t| t.host == host) {
+                            t.title = title.clone();
+                        }
+                    });
+                }
+            }
+        }
+
+        fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
+            let (Some(b), Some(list)) = (browser, icon_urls) else { return };
+            let urls: Vec<String> = list.clone().into_iter().collect();
+            if let Some(u) = urls.into_iter().find(|u| u.starts_with("http") || u.starts_with("data:")) {
+                shell::on_favicon(b, &u);
+            }
+        }
+
+        fn on_loading_progress_change(&self, browser: Option<&mut Browser>, progress: f64) {
+            if let Some(b) = browser {
+                shell::on_progress(b, progress);
+            }
+        }
+
+        fn on_fullscreen_mode_change(&self, browser: Option<&mut Browser>, fullscreen: ::std::os::raw::c_int) {
+            if let Some(b) = browser {
+                shell::on_fullscreen(b, fullscreen == 1);
+            }
+        }
+
+        fn on_console_message(&self, browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, _source: Option<&CefString>, _line: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+            let (Some(b), Some(msg)) = (browser, message) else { return 0 };
+            let msg = msg.to_string();
+            if let Some(json) = msg.strip_prefix("__xenon_cg__") {
+                generic_cosmetics(b, json);
+                return 1;
+            }
+            if let Some(json) = msg.strip_prefix("__xenon_pw__") {
+                password_submitted(b, json);
+                return 1;
+            }
+            0
+        }
+    }
+}
+
+fn generic_cosmetics(b: &Browser, json: &str) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return };
+    let list = |k: &str| -> Vec<String> { v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+    let Some(frame) = b.main_frame() else { return };
+    let url = us(&frame.url());
+    let Some((_, _, exceptions, true)) = shields::cosmetic(&url) else { return };
+    let css = shields::generic_selectors(&list("c"), &list("i"), &exceptions);
+    if !css.is_empty() {
+        let js = format!("(function(c){{var e=document.createElement('style');e.textContent=c;(document.head||document.documentElement).appendChild(e);}})({});", serde_json::Value::from(css));
+        frame.execute_java_script(Some(&cs(&js)), Some(&cs("xenon://shields")), 0);
+    }
+}
+
+/// A page submitted a password: offer to save it (normal windows only; never in Tor/incognito).
+fn password_submitted(b: &Browser, json: &str) {
+    if shell::kind_of_browser(b) != Kind::Normal {
+        return;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return };
+    let user = zeroize::Zeroizing::new(v["u"].as_str().unwrap_or("").to_string());
+    let pass = zeroize::Zeroizing::new(v["p"].as_str().unwrap_or("").to_string());
+    let url = b.main_frame().map(|f| us(&f.url())).unwrap_or_default();
+    if pass.is_empty() || !url.starts_with("http") || !vault::needs_save(&url, &user, &pass) {
+        return;
+    }
+    let Some((win, tab)) = shell::tab_of(b) else { return };
+    let host = settings::host_of(&url).unwrap_or_default();
+    let who = if user.is_empty() { String::new() } else { format!(" for {}", &*user) };
+    let text = if vault::is_unlocked() {
+        format!("Save password{who} on {host}?")
+    } else if vault::exists() {
+        format!("Save password{who} on {host}? Unlock your vault first.")
+    } else {
+        format!("Save password{who} on {host}? Set up the Xenon password vault first.")
+    };
+    shell::add_infobar(
+        win,
+        tab,
+        text,
+        vec![("save", "Save".into()), ("never", "Never for this site".into()), ("close", "✕".into())],
+        InfobarData::Password { origin: url, user, pass },
+    );
+}
+
+wrap_download_handler! {
+    struct XenonDownloads;
+
+    impl DownloadHandler {
+        fn can_download(&self, _browser: Option<&mut Browser>, _url: Option<&CefString>, _request_method: Option<&CefString>) -> ::std::os::raw::c_int {
+            1
+        }
+
+        fn on_before_download(&self, _browser: Option<&mut Browser>, _download_item: Option<&mut DownloadItem>, suggested_name: Option<&CefString>, callback: Option<&mut BeforeDownloadCallback>) -> ::std::os::raw::c_int {
+            let Some(cb) = callback else { return 0 };
+            let s = settings::get();
+            let dir = if s.download_dir.is_empty() { crate::default_downloads() } else { s.download_dir.clone().into() };
+            let _ = std::fs::create_dir_all(&dir);
+            let name = suggested_name.map(|n| n.to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "download".into());
+            let path = unique_path(&dir, &sanitize_file_name(&name));
+            // show_dialog = the operating system's "Save as" dialog (folder + file name, or cancel).
+            cb.cont(Some(&cs(&path.to_string_lossy())), s.ask_download as i32);
+            1
+        }
+
+        fn on_download_updated(&self, browser: Option<&mut Browser>, download_item: Option<&mut DownloadItem>, callback: Option<&mut DownloadItemCallback>) {
+            let Some(item) = download_item else { return };
+            let id = item.id();
+            if let Some(cb) = callback {
+                shell::store_download_callback(id, cb.clone());
+            }
+            let started = DOWNLOAD_STARTED.with(|m| *m.borrow_mut().entry(id).or_insert_with(store::now));
+            let path = us(&item.full_path());
+            let state = if item.is_complete() == 1 {
+                "complete"
+            } else if item.is_canceled() == 1 {
+                "canceled"
+            } else if item.is_interrupted() == 1 {
+                "interrupted"
+            } else if item.is_paused() == 1 {
+                "paused"
+            } else {
+                "in_progress"
+            };
+            let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| us(&item.suggested_file_name()));
+            let prev = store::downloads().into_iter().find(|d| d.id == id && d.started == started).map(|d| d.state);
+            store::download_update(store::Download {
+                id,
+                url: us(&item.url()),
+                name: name.clone(),
+                path: path.clone(),
+                total: item.total_bytes(),
+                received: item.received_bytes(),
+                speed: item.current_speed(),
+                state: state.into(),
+                started,
+            });
+            if path.is_empty() && state == "in_progress" {
+                return; // still waiting for the Save-as dialog
+            }
+            let finished = matches!(state, "complete" | "interrupted" | "canceled");
+            if finished {
+                shell::forget_download_callback(id);
+            }
+            let win = browser.and_then(|b| shell::find_browser(b.identifier()).map(|x| x.0)).or_else(shell::focused_window);
+            if prev.as_deref() != Some(state) {
+                if let Some(w) = win {
+                    match state {
+                        "complete" => shell::set_toast(w, serde_json::json!({"text": format!("{name} downloaded"), "path": path, "ok": true})),
+                        "interrupted" => shell::set_toast(w, serde_json::json!({"text": format!("{name} failed"), "ok": false})),
+                        _ => {}
+                    }
+                }
+            }
+            for w in shell::window_ids() {
+                shell::mark_dirty(w);
+            }
+        }
+    }
+}
+
+pub fn sanitize_file_name(name: &str) -> String {
+    let n: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect();
+    let n = n.trim().trim_matches('.').to_string();
+    if n.is_empty() { "download".into() } else { n }
+}
+
+pub fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let p = dir.join(name);
+    if !p.exists() {
+        return p;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.to_string(), String::new()),
+    };
+    (1..10_000).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !p.exists()).unwrap_or(p)
+}
+
+wrap_permission_handler! {
+    struct XenonPermissions;
+
+    impl PermissionHandler {
+        fn on_request_media_access_permission(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, requesting_origin: Option<&CefString>, requested_permissions: u32, callback: Option<&mut MediaAccessCallback>) -> ::std::os::raw::c_int {
+            let (Some(b), Some(cb)) = (browser, callback) else { return 0 };
+            let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
+            if requested_permissions == 0 {
+                return 0;
+            }
+            if let Some(allow) = shell::remembered_permission(&origin, requested_permissions << 24) {
+                if allow { cb.cont(requested_permissions) } else { cb.cancel() }
+                return 1;
+            }
+            let Some((win, tab)) = shell::tab_of(b) else { return 0 };
+            let host = settings::host_of(&origin).unwrap_or(origin.clone());
+            shell::add_infobar(
+                win,
+                tab,
+                format!("{host} wants to {}", shell::media_label(requested_permissions)),
+                vec![("allow", "Allow".into()), ("block", "Block".into())],
+                InfobarData::Media(cb.clone(), origin, requested_permissions),
+            );
+            1
+        }
+
+        fn on_show_permission_prompt(&self, browser: Option<&mut Browser>, _prompt_id: u64, requesting_origin: Option<&CefString>, requested_permissions: u32, callback: Option<&mut PermissionPromptCallback>) -> ::std::os::raw::c_int {
+            let (Some(b), Some(cb)) = (browser, callback) else { return 0 };
+            let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
+            if let Some(allow) = shell::remembered_permission(&origin, requested_permissions) {
+                cb.cont(if allow { PermissionRequestResult::ACCEPT } else { PermissionRequestResult::DENY });
+                return 1;
+            }
+            let Some((win, tab)) = shell::tab_of(b) else { return 0 };
+            let host = settings::host_of(&origin).unwrap_or(origin.clone());
+            shell::add_infobar(
+                win,
+                tab,
+                format!("{host} wants to {}", shell::permission_label(requested_permissions)),
+                vec![("allow", "Allow".into()), ("block", "Block".into())],
+                InfobarData::Permission(cb.clone(), origin, requested_permissions),
+            );
+            1
+        }
+    }
+}
+
+wrap_find_handler! {
+    struct XenonFind;
+
+    impl FindHandler {
+        fn on_find_result(&self, browser: Option<&mut Browser>, _identifier: ::std::os::raw::c_int, count: ::std::os::raw::c_int, _selection_rect: Option<&Rect>, active_match_ordinal: ::std::os::raw::c_int, _final_update: ::std::os::raw::c_int) {
+            if let Some(b) = browser {
+                shell::on_find_result(b, count, active_match_ordinal);
+            }
+        }
+    }
+}
+
+wrap_drag_handler! {
+    struct XenonDrag;
+
+    impl DragHandler {
+        fn on_draggable_regions_changed(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, regions: Option<&[DraggableRegion]>) {
+            // Frameless window: the UI page marks its empty bar areas as window-drag regions.
+            let (Some(b), Some(regions)) = (browser, regions) else { return };
+            if let Some((win, shell::Role::Ui)) = shell::find_browser(b.identifier()) {
+                shell::set_drag_regions(win, regions);
+            }
+        }
+    }
+}

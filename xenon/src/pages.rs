@@ -1,0 +1,717 @@
+//! `xenon://` pages and their JSON API, served from memory by a Rust scheme handler.
+//! The API only answers requests from Xenon's own pages (the requesting frame must be
+//! a xenon:// page and no foreign Origin), so websites cannot call it; navigation from
+//! websites into xenon:// is refused in app.rs.
+
+use crate::app::{self, cs, on_ui_sync, us};
+use crate::{settings, shell, shields, shortcuts, store, tor, vault, vpn, winintegration};
+use cef::*;
+use serde_json::{Value as J, json};
+use std::sync::{Arc, Mutex};
+
+const STYLE: &str = include_str!("../pages/style.css");
+const LOGO: &str = include_str!("../pages/logo.svg");
+const UI: &str = include_str!("../pages/ui.html");
+const POPUP: &str = include_str!("../pages/popup.html");
+const START: &str = include_str!("../pages/start.html");
+const SETTINGS: &str = include_str!("../pages/settings.html");
+const WELCOME: &str = include_str!("../pages/welcome.html");
+const TOR: &str = include_str!("../pages/tor.html");
+const HISTORY: &str = include_str!("../pages/history.html");
+const BOOKMARKS: &str = include_str!("../pages/bookmarks.html");
+const DOWNLOADS: &str = include_str!("../pages/downloads.html");
+const PASSWORDS: &str = include_str!("../pages/passwords.html");
+
+pub fn register_on(ctx: &RequestContext) {
+    let mut factory = XenonSchemeFactory::new();
+    ctx.register_scheme_handler_factory(Some(&cs("xenon")), None, Some(&mut factory));
+}
+
+pub fn url_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Split "xenon://host/path?query" into (host, path).
+pub fn route(url: &str) -> (String, String) {
+    let rest = url.strip_prefix("xenon://").unwrap_or("");
+    let rest = rest.split(['?', '#']).next().unwrap_or("");
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    (host.to_ascii_lowercase(), path.to_string())
+}
+
+struct Reply {
+    status: i32,
+    mime: &'static str,
+    body: Vec<u8>,
+    /// UI pages may show site favicons; content pages only load Xenon's own resources.
+    favicons: bool,
+}
+
+fn page(html: &str) -> Reply {
+    Reply { status: 200, mime: "text/html", body: html.as_bytes().to_vec(), favicons: false }
+}
+
+fn json_reply(v: J) -> Reply {
+    Reply { status: 200, mime: "application/json", body: v.to_string().into_bytes(), favicons: false }
+}
+
+fn error(status: i32, msg: &str) -> Reply {
+    Reply { status, mime: "application/json", body: json!({ "error": msg }).to_string().into_bytes(), favicons: false }
+}
+
+/// Assets and the API live under every page's own host (same origin, so no CORS needed).
+fn static_route(host: &str, path: &str) -> Option<Reply> {
+    Some(match (host, path) {
+        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: STYLE.as_bytes().to_vec(), favicons: false },
+        (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false },
+        ("ui", "") => Reply { favicons: true, ..page(UI) },
+        ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
+        ("start" | "newtab", "") => page(START),
+        ("settings", "") => page(SETTINGS),
+        ("welcome", "") => page(WELCOME),
+        ("tor", "") => page(TOR),
+        ("history", "") => Reply { favicons: true, ..page(HISTORY) },
+        ("bookmarks", "") => Reply { favicons: true, ..page(BOOKMARKS) },
+        ("downloads", "") => page(DOWNLOADS),
+        ("passwords", "") => page(PASSWORDS),
+        _ => return None,
+    })
+}
+
+/// Bookmarks files of Chromium-family browsers installed for this user.
+fn browser_bookmark_files() -> Vec<(&'static str, std::path::PathBuf)> {
+    let mut out = vec![];
+    #[cfg(windows)]
+    {
+        let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default();
+        let roaming = std::env::var_os("APPDATA").map(std::path::PathBuf::from).unwrap_or_default();
+        for (name, p) in [
+            ("Google Chrome", local.join("Google/Chrome/User Data/Default/Bookmarks")),
+            ("Microsoft Edge", local.join("Microsoft/Edge/User Data/Default/Bookmarks")),
+            ("Brave", local.join("BraveSoftware/Brave-Browser/User Data/Default/Bookmarks")),
+            ("Vivaldi", local.join("Vivaldi/User Data/Default/Bookmarks")),
+            ("Opera", roaming.join("Opera Software/Opera Stable/Default/Bookmarks")),
+            ("Opera", roaming.join("Opera Software/Opera Stable/Bookmarks")),
+            ("Chromium", local.join("Chromium/User Data/Default/Bookmarks")),
+        ] {
+            if p.exists() && !out.iter().any(|(n, _): &(&str, _)| *n == name) {
+                out.push((name, p));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+        for (name, p) in [("Google Chrome", home.join(".config/google-chrome/Default/Bookmarks")), ("Chromium", home.join(".config/chromium/Default/Bookmarks"))] {
+            if p.exists() {
+                out.push((name, p));
+            }
+        }
+    }
+    out
+}
+
+fn profiles() -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(crate::data_root().join("Profiles"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+fn state(browser_id: i32) -> J {
+    let kind = on_ui_sync(move || shell::find_browser(browser_id).and_then(|(w, _)| shell::window_kind(w))).flatten().unwrap_or(shell::Kind::Normal);
+    let private = kind != shell::Kind::Normal;
+    let mut s = settings::get();
+    if private {
+        // Private windows never show what was browsed in normal windows.
+        s.top_sites.clear();
+    }
+    let (ads, trackers, malware) = shields::totals();
+    let tor_status = match tor::status() {
+        tor::Status::Off => json!({ "state": "off" }),
+        tor::Status::Starting(m) => json!({ "state": "starting", "message": m }),
+        tor::Status::Ready => json!({ "state": "ready" }),
+        tor::Status::Failed(m) => json!({ "state": "failed", "message": m }),
+    };
+    let vpn_configs: Vec<J> = vpn::list()
+        .into_iter()
+        .map(|c| json!({ "name": c.name, "endpoint": c.endpoint, "full_tunnel": c.full_tunnel, "dns": c.dns, "state": vpn::state(&c.name) }))
+        .collect();
+    let shortcut_rows: Vec<J> = shortcuts::effective(&s.shortcuts).into_iter().map(|(k, a)| json!({ "keys": k, "action": a, "label": shortcuts::label(&a) })).collect();
+    let actions: Vec<J> = shortcuts::ACTIONS.iter().map(|(id, l)| json!({ "id": id, "label": l })).collect();
+    let bar: Vec<J> = if private { vec![] } else { store::bookmarks_read(|b| b.roots[0].children.iter().filter(|c| c.url.is_some()).take(12).map(|c| json!({"name": c.title, "url": c.url})).collect()) };
+    json!({
+        "private": private,
+        "settings": s,
+        "engines": settings::SEARCH_ENGINES.iter().map(|e| json!({"id": e.0, "name": e.1})).collect::<Vec<_>>(),
+        "search_url": s.search_url(),
+        "shields": { "ads": ads, "trackers": trackers, "malware": malware, "ready": shields::is_ready() },
+        "tor": { "available": tor::available(), "status": tor_status },
+        "vpn": { "wireguard": vpn::wireguard_installed(), "configs": vpn_configs, "windows": cfg!(windows) },
+        "default_browser": { "supported": cfg!(windows), "is_default": winintegration::is_default(), "registered": winintegration::is_registered() },
+        "shortcuts": shortcut_rows,
+        "actions": actions,
+        "bookmarks": bar,
+        "browsers": browser_bookmark_files().into_iter().map(|b| b.0).collect::<Vec<_>>(),
+        "profiles": profiles(),
+        "profile": crate::profile_name(),
+        "vault": { "exists": vault::exists(), "unlocked": vault::is_unlocked() },
+        "about": {
+            "version": env!("CARGO_PKG_VERSION"),
+            "chromium": format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR, sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH),
+            "cef": format!("{}.{}.{}", sys::CEF_VERSION_MAJOR, sys::CEF_VERSION_MINOR, sys::CEF_VERSION_PATCH),
+            "data_dir": crate::profile_root().to_string_lossy(),
+        }
+    })
+}
+
+fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
+    if (old.list_ads, old.list_trackers, old.list_malware, &old.custom_rules) != (new.list_ads, new.list_trackers, new.list_malware, &new.custom_rules) {
+        shields::reload();
+    }
+    let _ = on_ui_sync(move || {
+        if let Some(ctx) = request_context_get_global_context() {
+            app::apply_prefs(&ctx);
+        }
+        shell::refresh_all();
+    });
+}
+
+/// Clear browsing data. `since` = unix seconds (0 = all time).
+fn clear_data(kinds: &[String], since: u64) -> J {
+    let has = |k: &str| kinds.iter().any(|x| x == k);
+    let origins: Vec<String> = store::history_search("", 100_000)
+        .into_iter()
+        .filter(|v| v.ts >= since)
+        .filter_map(|v| v.url.split_once("://").map(|(s, r)| format!("{s}://{}", r.split('/').next().unwrap_or(""))))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if has("history") {
+        store::history_clear_since(since);
+        settings::update(|s| s.top_sites.clear());
+    }
+    if has("downloads") {
+        store::downloads_clear_since(since);
+    }
+    if has("permissions") {
+        settings::update(|s| s.site_permissions.clear());
+    }
+    if has("passwords") && vault::is_unlocked() {
+        if let Ok(list) = vault::list("") {
+            for (l, _) in list.into_iter().filter(|(l, _)| l.updated >= since) {
+                let _ = vault::delete_login(l.id);
+            }
+        }
+    }
+    let cookies = has("cookies");
+    let cache = has("cache");
+    let _ = on_ui_sync(move || {
+        if cookies {
+            if let Some(cm) = cookie_manager_get_global_manager(None) {
+                if since == 0 {
+                    cm.delete_cookies(None, None, None);
+                } else {
+                    for o in &origins {
+                        cm.delete_cookies(Some(&cs(o)), None, None);
+                    }
+                }
+            }
+        }
+        // Cache and site storage are cleared through Chromium's DevTools protocol on a normal tab.
+        if let Some(h) = shell::any_normal_browser().and_then(|b| b.host()) {
+            if cache {
+                h.execute_dev_tools_method(0, Some(&cs("Network.clearBrowserCache")), None);
+            }
+            if cookies {
+                for o in &origins {
+                    if let Some(d) = dictionary_value_create() {
+                        d.set_string(Some(&cs("origin")), Some(&cs(o)));
+                        d.set_string(Some(&cs("storageTypes")), Some(&cs("all")));
+                        h.execute_dev_tools_method(0, Some(&cs("Storage.clearDataForOrigin")), Some(&mut d.clone()));
+                    }
+                }
+            }
+        }
+    });
+    json!({ "ok": true })
+}
+
+fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
+    let s = |k: &str| arg[k].as_str().unwrap_or("").to_string();
+    let id = |k: &str| arg[k].as_u64().unwrap_or(0);
+    match name {
+        "open" => {
+            let url = s("url");
+            if url.starts_with("javascript:") || url.starts_with("data:") {
+                return Err("unsupported url".into());
+            }
+            let new_tab = arg["new_tab"].as_bool().unwrap_or(true);
+            let _ = on_ui_sync(move || {
+                let w = shell::find_browser(browser_id).map(|x| x.0).or_else(shell::focused_window);
+                match (w, new_tab) {
+                    (Some(w), true) => {
+                        shell::new_tab(w, &url, true);
+                    }
+                    (Some(w), false) => shell::navigate(w, &url),
+                    (None, _) => shell::open_url(&url),
+                }
+            });
+        }
+        "window" => {
+            let kind = match s("kind").as_str() {
+                "incognito" => shell::Kind::Incognito,
+                "tor" => shell::Kind::Tor,
+                _ => shell::Kind::Normal,
+            };
+            let _ = on_ui_sync(move || shell::new_window(kind, vec![], 0));
+        }
+        "tor_new_identity" => {
+            let _ = on_ui_sync(app::tor_new_identity);
+        }
+        "tor_stop" => tor::stop(),
+        "vpn_import" => return vpn::import(&s("name"), &s("text")).map(|n| json!({ "name": n })),
+        "vpn_remove" => vpn::remove(&s("name"))?,
+        "vpn_connect" => {
+            vpn::connect(&s("name"))?;
+            settings::update(|st| st.vpn_config = s("name"));
+        }
+        "vpn_disconnect" => vpn::disconnect(&s("name"))?,
+        "default_browser" => winintegration::open_default_apps()?,
+        "update_lists" => {
+            let _ = on_ui_sync(|| update_filter_lists(true));
+        }
+        "reset_stats" => {
+            for c in [&shields::BLOCKED_ADS, &shields::BLOCKED_TRACKERS, &shields::BLOCKED_MALWARE] {
+                c.store(0, std::sync::atomic::Ordering::Relaxed);
+            }
+            shields::persist_totals();
+        }
+        "remove_top_site" => {
+            let host = s("host");
+            settings::update(|st| st.top_sites.retain(|t| t.host != host));
+        }
+        "remove_permission" => {
+            let origin = s("origin");
+            settings::update(|st| {
+                st.site_permissions.remove(&origin);
+            });
+        }
+        "clear_data" => {
+            let kinds: Vec<String> = arg["kinds"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            let since = match s("range").as_str() {
+                "hour" => store::now().saturating_sub(3600),
+                "day" => store::now().saturating_sub(86400),
+                "week" => store::now().saturating_sub(7 * 86400),
+                "month" => store::now().saturating_sub(28 * 86400),
+                _ => 0,
+            };
+            return Ok(clear_data(&kinds, since));
+        }
+        "open_profile" => {
+            let name: String = s("name").chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').take(40).collect();
+            if name.trim().is_empty() {
+                return Err("invalid profile name".into());
+            }
+            std::fs::create_dir_all(crate::data_root().join("Profiles").join(name.trim())).map_err(|e| e.to_string())?;
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            std::process::Command::new(exe).arg(format!("--xenon-profile={}", name.trim())).spawn().map_err(|e| e.to_string())?;
+        }
+        "open_folder" => {
+            let p = match s("which").as_str() {
+                "profile" => crate::profile_root(),
+                _ => {
+                    let d = settings::get().download_dir;
+                    if d.is_empty() { crate::default_downloads() } else { d.into() }
+                }
+            };
+            winintegration::open_path(&p)?;
+        }
+        // ---- history
+        "history" => {
+            let list = store::history_search(&s("q"), arg["limit"].as_u64().unwrap_or(300) as usize);
+            return Ok(json!(list));
+        }
+        "history_delete" => {
+            let items: Vec<(String, u64)> = arg["items"].as_array().into_iter().flatten().map(|i| (i["url"].as_str().unwrap_or("").to_string(), i["ts"].as_u64().unwrap_or(0))).collect();
+            store::history_delete(&items);
+        }
+        // ---- bookmarks
+        "bookmarks" => return Ok(store::bookmarks_read(|b| json!(b.roots))),
+        "bookmark_add" => {
+            let parent = arg["parent"].as_u64().unwrap_or(store::OTHER);
+            let url = arg["url"].as_str().filter(|u| !u.is_empty());
+            let r = store::bookmarks(|b| b.add(parent, &s("title"), url))?;
+            refresh_ui();
+            return Ok(json!({ "id": r }));
+        }
+        "bookmark_update" => {
+            store::bookmarks(|b| b.update(id("id"), arg["title"].as_str(), arg["url"].as_str()))?;
+            refresh_ui();
+        }
+        "bookmark_delete" => {
+            store::bookmarks(|b| b.delete(id("id")));
+            refresh_ui();
+        }
+        "bookmark_move" => {
+            store::bookmarks(|b| b.move_to(id("id"), id("parent"), arg["index"].as_u64().unwrap_or(u64::MAX) as usize))?;
+            refresh_ui();
+        }
+        "bookmark_import" => {
+            let text = s("text");
+            let n = store::bookmarks(|b| if text.trim_start().starts_with('{') { b.import_chromium(&text, "Imported") } else { b.import_html(&text, "Imported") });
+            refresh_ui();
+            return Ok(json!({ "count": n }));
+        }
+        "bookmark_import_browser" => {
+            let want = s("browser");
+            let (name, path) = browser_bookmark_files().into_iter().find(|b| b.0 == want).ok_or("browser not found")?;
+            let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            let n = store::bookmarks(|b| b.import_chromium(&text, &format!("From {name}")));
+            refresh_ui();
+            return Ok(json!({ "count": n }));
+        }
+        "bookmark_export" => {
+            let html = store::bookmarks_read(|b| b.export_html());
+            let path = app::unique_path(&crate::default_downloads(), "xenon-bookmarks.html");
+            std::fs::write(&path, html).map_err(|e| e.to_string())?;
+            return Ok(json!({ "path": path.to_string_lossy() }));
+        }
+        // ---- downloads
+        "downloads" => return Ok(json!(store::downloads())),
+        "download_control" => {
+            let did = id("id") as u32;
+            let act = s("action");
+            let ok = on_ui_sync(move || shell::download_control(did, &act)).unwrap_or(false);
+            if !ok {
+                return Err("This download can no longer be controlled".into());
+            }
+        }
+        "download_retry" => {
+            let url = s("url");
+            let _ = on_ui_sync(move || {
+                if let Some(h) = shell::any_normal_browser().and_then(|b| b.host()) {
+                    h.start_download(Some(&cs(&url)));
+                }
+            });
+        }
+        "download_open" => winintegration::open_path(std::path::Path::new(&s("path")))?,
+        "download_show" => winintegration::show_in_folder(std::path::Path::new(&s("path")))?,
+        "download_remove" => store::download_remove(id("id") as u32, arg["started"].as_u64().unwrap_or(0)),
+        "download_delete_file" => {
+            let path = s("path");
+            let known = store::downloads().iter().any(|d| d.path == path && d.state == "complete");
+            if !known {
+                return Err("Only completed downloads can be deleted".into());
+            }
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+            store::download_remove(id("id") as u32, arg["started"].as_u64().unwrap_or(0));
+        }
+        // ---- password vault
+        "vault_create" => vault::create(&s("master"))?,
+        "vault_unlock" => vault::unlock(&s("master"))?,
+        "vault_lock" => vault::lock(),
+        "vault_list" => {
+            let list = vault::list(&s("q"))?;
+            // Passwords are never sent to the page in lists; only strength and reuse.
+            return Ok(json!(list.into_iter().map(|(l, dup)| json!({"id": l.id, "origin": l.origin, "username": l.username, "note": l.note, "updated": l.updated, "reused": dup, "strength": vault::strength(&l.password)})).collect::<Vec<_>>()));
+        }
+        "vault_reveal" => {
+            // Authentication before revealing: the master password is checked again.
+            vault::unlock(&s("master")).map_err(|_| "Wrong master password".to_string())?;
+            let l = vault::list("")?.into_iter().find(|(l, _)| l.id == id("id")).ok_or("not found")?.0;
+            return Ok(json!({ "password": l.password }));
+        }
+        "vault_copy" => {
+            let l = vault::list("")?.into_iter().find(|(l, _)| l.id == id("id")).ok_or("not found")?.0;
+            winintegration::set_clipboard(&l.password);
+            std::thread::spawn(|| {
+                // Clear the clipboard after 30 seconds.
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                winintegration::set_clipboard("");
+            });
+        }
+        "vault_save" => {
+            let url = s("origin");
+            if !url.starts_with("http") {
+                return Err("Use a full address, e.g. https://example.com".into());
+            }
+            if id("id") > 0 {
+                vault::update_login(id("id"), &url, &s("username"), &s("password"), &s("note"))?;
+            } else {
+                vault::save_login(&url, &s("username"), &s("password"))?;
+            }
+        }
+        "vault_delete" => vault::delete_login(id("id"))?,
+        "vault_generate" => {
+            let pw = vault::generate(arg["length"].as_u64().unwrap_or(20) as usize, arg["upper"].as_bool().unwrap_or(true), arg["digits"].as_bool().unwrap_or(true), arg["symbols"].as_bool().unwrap_or(true));
+            return Ok(json!({ "password": pw, "strength": vault::strength(&pw) }));
+        }
+        "vault_strength" => return Ok(json!({ "strength": vault::strength(&s("password")) })),
+        "vault_notes" => return Ok(json!(vault::notes()?)),
+        "vault_note_save" => return Ok(json!({ "id": vault::save_note(arg["id"].as_u64().filter(|i| *i > 0), &s("title"), &s("body"))? })),
+        "vault_note_delete" => vault::delete_note(id("id"))?,
+        "vault_import_csv" => return Ok(json!({ "count": vault::import_csv(&s("text"))? })),
+        "vault_backup" => {
+            let path = app::unique_path(&crate::default_downloads(), "xenon-vault-backup.json");
+            vault::backup_to(&path)?;
+            return Ok(json!({ "path": path.to_string_lossy() }));
+        }
+        "vault_change_master" => vault::change_master(&s("old"), &s("new"))?,
+        _ => return Err(format!("unknown action {name}")),
+    }
+    Ok(json!({ "ok": true }))
+}
+
+fn refresh_ui() {
+    let _ = on_ui_sync(shell::refresh_all);
+}
+
+fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
+    let arg: J = serde_json::from_slice(body).unwrap_or(J::Null);
+    if path != "state" && method != "POST" {
+        return error(405, "POST required");
+    }
+    match path {
+        "state" => json_reply(state(browser_id)),
+        "ui" => {
+            // Only the window UI pages may drive windows.
+            let role = on_ui_sync(move || shell::find_browser(browser_id).map(|x| x.1)).flatten();
+            match role {
+                Some(shell::Role::Ui | shell::Role::Popup) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
+                _ => error(403, "forbidden"),
+            }
+        }
+        "settings" => {
+            let old = settings::get();
+            match settings::patch(&arg) {
+                Ok(new) => {
+                    after_settings_change(&old, &new);
+                    json_reply(json!({ "ok": true }))
+                }
+                Err(e) => error(400, &e),
+            }
+        }
+        a => match action(a.strip_prefix("action/").unwrap_or(a), &arg, browser_id) {
+            Ok(v) => json_reply(v),
+            Err(e) => error(400, &e),
+        },
+    }
+}
+
+fn post_body(request: &Request) -> Vec<u8> {
+    let mut out = vec![];
+    if let Some(pd) = request.post_data() {
+        // The binding uses the vector's length as the element capacity.
+        let mut elements = vec![None; pd.element_count()];
+        pd.elements(Some(&mut elements));
+        for e in elements.into_iter().flatten() {
+            let n = e.bytes_count();
+            let mut buf = vec![0u8; n];
+            e.bytes(n, buf.as_mut_ptr());
+            out.extend(buf);
+        }
+    }
+    out
+}
+
+wrap_scheme_handler_factory! {
+    struct XenonSchemeFactory;
+
+    impl SchemeHandlerFactory {
+        fn create(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _scheme_name: Option<&CefString>, request: Option<&mut Request>) -> Option<ResourceHandler> {
+            let request = request?;
+            let url = us(&request.url());
+            let (host, path) = route(&url);
+            let reply = if let Some(path) = path.strip_prefix("api/").map(String::from) {
+                let origin = us(&request.header_by_name(Some(&cs("Origin"))));
+                let from_xenon = frame.as_ref().is_some_and(|f| us(&f.url()).starts_with("xenon://")) && (origin.is_empty() || origin.starts_with("xenon://"));
+                if !from_xenon || request.resource_type().get_raw() as u32 == 0 {
+                    error(403, "forbidden")
+                } else {
+                    let method = us(&request.method());
+                    let body = post_body(request);
+                    let id = browser.map(|b| b.identifier()).unwrap_or(-1);
+                    // Work happens off the IO thread (some calls wait for the UI thread or spawn sc.exe).
+                    return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((path, method, body, id))))));
+                }
+            } else {
+                static_route(&host, &path).unwrap_or_else(|| Reply { status: 404, mime: "text/html", body: b"<h1>Not found</h1>".to_vec(), favicons: false })
+            };
+            Some(XenonResource::new(Arc::new(Mutex::new(Some(reply))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))))
+        }
+    }
+}
+
+type Pending = Option<(String, String, Vec<u8>, i32)>;
+
+struct SendCallback(Callback);
+// SAFETY: CEF callbacks are reference counted and documented as callable from any thread.
+unsafe impl Send for SendCallback {}
+
+wrap_resource_handler! {
+    struct XenonResource {
+        reply: Arc<Mutex<Option<Reply>>>,
+        offset: Arc<Mutex<usize>>,
+        pending: Arc<Mutex<Pending>>,
+    }
+
+    impl ResourceHandler {
+        fn open(&self, _request: Option<&mut Request>, handle_request: Option<&mut ::std::os::raw::c_int>, callback: Option<&mut Callback>) -> ::std::os::raw::c_int {
+            let Some(handle) = handle_request else { return 0 };
+            match self.pending.lock().unwrap().take() {
+                None => *handle = 1,
+                Some((path, method, body, id)) => {
+                    *handle = 0;
+                    let Some(cb) = callback.map(|c| SendCallback(c.clone())) else { return 0 };
+                    let slot = self.reply.clone();
+                    std::thread::spawn(move || {
+                        let cb = cb;
+                        *slot.lock().unwrap() = Some(api(&path, &method, &body, id));
+                        cb.0.cont();
+                    });
+                }
+            }
+            1
+        }
+
+        fn response_headers(&self, response: Option<&mut Response>, response_length: Option<&mut i64>, _redirect_url: Option<&mut CefString>) {
+            let guard = self.reply.lock().unwrap();
+            let Some(reply) = guard.as_ref() else { return };
+            if let Some(r) = response {
+                r.set_status(reply.status);
+                r.set_mime_type(Some(&cs(reply.mime)));
+                r.set_charset(Some(&cs("utf-8")));
+                r.set_header_by_name(Some(&cs("Cache-Control")), Some(&cs("no-store")), 1);
+                r.set_header_by_name(Some(&cs("X-Content-Type-Options")), Some(&cs("nosniff")), 1);
+                if reply.mime == "text/html" {
+                    let img = if reply.favicons { "img-src 'self' data: https: http:" } else { "img-src 'self' data:" };
+                    r.set_header_by_name(
+                        Some(&cs("Content-Security-Policy")),
+                        Some(&cs(&format!("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; {img}; connect-src 'self'; frame-ancestors 'none'"))),
+                        1,
+                    );
+                }
+            }
+            if let Some(len) = response_length {
+                *len = reply.body.len() as i64;
+            }
+        }
+
+        fn read(&self, data_out: *mut u8, bytes_to_read: ::std::os::raw::c_int, bytes_read: Option<&mut ::std::os::raw::c_int>, _callback: Option<&mut ResourceReadCallback>) -> ::std::os::raw::c_int {
+            let guard = self.reply.lock().unwrap();
+            let Some(reply) = guard.as_ref() else { return 0 };
+            let mut off = self.offset.lock().unwrap();
+            let n = (reply.body.len() - *off).min(bytes_to_read.max(0) as usize);
+            if n == 0 {
+                if let Some(b) = bytes_read { *b = 0; }
+                return 0;
+            }
+            // SAFETY: CEF guarantees data_out has room for bytes_to_read bytes.
+            unsafe { std::ptr::copy_nonoverlapping(reply.body[*off..].as_ptr(), data_out, n) };
+            *off += n;
+            if let Some(b) = bytes_read { *b = n as i32; }
+            1
+        }
+
+        fn cancel(&self) {}
+    }
+}
+
+// ---------------------------------------------------------------- HTTP via Chromium's network stack
+
+type Done = Arc<Mutex<Option<Box<dyn FnOnce(Vec<u8>) + Send>>>>;
+
+/// GET `url` with Chromium's network stack (global profile); `done` gets the body on HTTP 200.
+pub fn http_get(url: &str, done: impl FnOnce(Vec<u8>) + Send + 'static) {
+    let Some(mut req) = request_create() else { return };
+    req.set_url(Some(&cs(url)));
+    req.set_method(Some(&cs("GET")));
+    let mut client = HttpGet::new(Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Some(Box::new(done)))));
+    let _ = urlrequest_create(Some(&mut req), Some(&mut client), None);
+}
+
+wrap_urlrequest_client! {
+    struct HttpGet {
+        buf: Arc<Mutex<Vec<u8>>>,
+        done: Done,
+    }
+
+    impl UrlrequestClient {
+        fn on_download_data(&self, _request: Option<&mut Urlrequest>, data: *const u8, data_length: usize) {
+            // SAFETY: CEF passes a valid buffer of data_length bytes.
+            let chunk = unsafe { std::slice::from_raw_parts(data, data_length) };
+            let mut b = self.buf.lock().unwrap();
+            if b.len() < 64 * 1024 * 1024 {
+                b.extend_from_slice(chunk);
+            }
+        }
+
+        fn on_request_complete(&self, request: Option<&mut Urlrequest>) {
+            let ok = request.and_then(|r| r.response()).is_some_and(|resp| resp.status() == 200);
+            if ok {
+                if let Some(f) = self.done.lock().unwrap().take() {
+                    f(std::mem::take(&mut *self.buf.lock().unwrap()));
+                }
+            }
+        }
+    }
+}
+
+/// Refresh filter lists older than 4 days (or all, if forced).
+pub fn update_filter_lists(force: bool) {
+    let dir = crate::profile_root().join("lists");
+    for (_, name, url) in shields::LISTS {
+        let fresh = std::fs::metadata(dir.join(name))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age.as_secs() < 4 * 24 * 3600);
+        if fresh && !force {
+            continue;
+        }
+        let name = name.to_string();
+        http_get(url, move |body| {
+            if shields::store_downloaded_list(&name, &String::from_utf8_lossy(&body)) {
+                shields::reload();
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_and_encoding() {
+        assert_eq!(route("xenon://settings/#shields"), ("settings".into(), "".into()));
+        assert_eq!(route("xenon://ui/api/ui"), ("ui".into(), "api/ui".into()));
+        assert_eq!(route("xenon://Start?x=1"), ("start".into(), "".into()));
+        assert_eq!(url_encode("a b&c"), "a%20b%26c");
+        assert!(static_route("start", "assets/style.css").is_some());
+        assert!(static_route("ui", "popup").is_some_and(|r| r.favicons));
+        assert!(static_route("passwords", "").is_some_and(|r| !r.favicons));
+        assert!(static_route("nope", "").is_none());
+    }
+
+    #[test]
+    fn api_rejects_bad_requests() {
+        settings::test_init();
+        assert_eq!(api("settings", "GET", b"{}", 1).status, 405);
+        assert_eq!(api("action/nope", "POST", b"{}", 1).status, 400);
+        assert_eq!(api("action/open", "POST", br#"{"url":"javascript:alert(1)"}"#, 1).status, 400);
+        assert_eq!(api("action/download_delete_file", "POST", br#"{"path":"/etc/passwd"}"#, 1).status, 400);
+        assert_eq!(api("action/vault_list", "POST", b"{}", 1).status, 400, "locked vault");
+    }
+}

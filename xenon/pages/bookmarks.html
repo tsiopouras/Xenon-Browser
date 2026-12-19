@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Bookmarks</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css">
+<style>
+.wrap{display:grid;grid-template-columns:220px 1fr;gap:24px}
+.tree a{display:block;padding:5px 10px;border-radius:7px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree a:hover{background:var(--hover);text-decoration:none}
+.tree a.on{background:var(--hover);color:var(--accent);font-weight:600}
+.tree a.drop,.li.drop{outline:2px solid var(--accent)}
+.li[draggable]{cursor:grab}
+</style></head>
+<body>
+<div class="page" style="max-width:1000px">
+  <div class="head"><h1>Bookmarks</h1><input id="q" type="search" placeholder="Search bookmarks" aria-label="Search bookmarks"></div>
+  <div class="tools">
+    <button id="add">Add bookmark</button><button id="addf">New folder</button>
+    <span style="flex:1"></span>
+    <select id="importb" aria-label="Import from browser"><option value="">Import from browser…</option></select>
+    <button id="importf">Import file…</button><button id="export">Export</button>
+    <input id="file" type="file" accept=".html,.htm,.json,Bookmarks" hidden>
+  </div>
+  <div class="wrap"><nav class="tree" id="tree" aria-label="Folders"></nav><div id="list"></div></div>
+</div>
+<dialog id="dlg"><h3 id="dlgt">Edit bookmark</h3>
+  <label for="ft">Name</label><input id="ft" type="text">
+  <div id="urlrow"><label for="fu">Address</label><input id="fu" type="url"></div>
+  <label for="ff">Folder</label><select id="ff"></select>
+  <div class="row-end"><button id="cancel">Cancel</button><button class="primary" id="save">Save</button></div>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const toast = m => { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2600); };
+let roots = [], folder = 1, editing = null, dragId = null;
+api('state').then(s => {
+  document.documentElement.dataset.theme = s.settings.force_dark_pages ? "dark" : s.settings.theme;
+  if (s.settings.accent) document.documentElement.style.setProperty('--accent', s.settings.accent);
+  s.browsers.forEach(b => document.getElementById('importb').append(new Option(b, b)));
+});
+const folders = () => { const out = []; const walk = (n, d) => { if (n.url == null) { out.push({id: n.id, title: n.title, d}); (n.children || []).forEach(c => walk(c, d + 1)); } }; roots.forEach(r => walk(r, 0)); return out; };
+const find = id => { let f = null; const walk = n => { if (n.id === id) f = n; (n.children || []).forEach(walk); }; roots.forEach(walk); return f; };
+const parentOf = id => { let p = null; const walk = n => { (n.children || []).forEach(c => { if (c.id === id) p = n; walk(c); }); }; roots.forEach(walk); return p; };
+const favicon = u => { try { const x = new URL(u); return x.protocol.startsWith('http') ? x.origin + '/favicon.ico' : ''; } catch (e) { return ''; } };
+function render() {
+  document.getElementById('tree').innerHTML = folders().map(f => `<a href="#" data-f="${f.id}" class="${f.id === folder ? 'on' : ''}" style="padding-left:${10 + f.d * 14}px">${esc(f.title)}</a>`).join('');
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  let items;
+  if (q) { items = []; const walk = n => { if (n.url != null && (n.title.toLowerCase().includes(q) || n.url.toLowerCase().includes(q))) items.push(n); (n.children || []).forEach(walk); }; roots.forEach(walk); }
+  else items = (find(folder) || {children: []}).children || [];
+  document.getElementById('list').innerHTML = items.length ? items.map(n => `<div class="li" draggable="true" data-id="${n.id}">${n.url == null ? '<span class="mono">▸</span>' : `<img class="ic" src="${esc(favicon(n.url))}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'mono',textContent:${JSON.stringify((n.title || '?')[0])}}))">`}<div class="main">${n.url == null ? `<a href="#" data-open-folder="${n.id}">${esc(n.title)}</a><span class="sub">${(n.children || []).length} items</span>` : `<a href="${esc(n.url)}">${esc(n.title)}</a><span class="sub">${esc(n.url)}</span>`}</div><div class="acts"><button class="btn-ghost" data-edit="${n.id}">Edit</button><button class="btn-ghost" data-del="${n.id}" aria-label="Delete">✕</button></div></div>`).join('') : '<div class="empty">Empty folder</div>';
+}
+function load() { return api('action/bookmarks', {}).then(r => { roots = r; render(); }); }
+function openDialog(node, isFolder) {
+  editing = node;
+  document.getElementById('dlgt').textContent = node ? (node.url == null ? 'Edit folder' : 'Edit bookmark') : (isFolder ? 'New folder' : 'Add bookmark');
+  document.getElementById('urlrow').hidden = node ? node.url == null : isFolder;
+  document.getElementById('ft').value = node ? node.title : '';
+  document.getElementById('fu').value = node && node.url ? node.url : '';
+  const ff = document.getElementById('ff');
+  ff.innerHTML = folders().filter(f => !node || f.id !== node.id).map(f => `<option value="${f.id}">${'\u2003'.repeat(f.d)}${esc(f.title)}</option>`).join('');
+  ff.value = node ? (parentOf(node.id) || {id: folder}).id : folder;
+  document.getElementById('dlg').dataset.folder = isFolder ? '1' : '';
+  document.getElementById('dlg').showModal();
+}
+document.getElementById('save').onclick = async () => {
+  const title = document.getElementById('ft').value.trim(), url = document.getElementById('fu').value.trim(), parent = +document.getElementById('ff').value;
+  const isFolder = editing ? editing.url == null : !!document.getElementById('dlg').dataset.folder;
+  if (!isFolder && !/^[a-z]+:/i.test(url)) return toast('Enter a full address, e.g. https://example.com');
+  let r;
+  if (editing) {
+    r = await api('action/bookmark_update', {id: editing.id, title, url: isFolder ? null : url});
+    if (!r.error && (parentOf(editing.id) || {}).id !== parent) r = await api('action/bookmark_move', {id: editing.id, parent});
+  } else r = await api('action/bookmark_add', {parent, title: title || url, url: isFolder ? '' : url});
+  if (r.error) return toast(r.error);
+  document.getElementById('dlg').close(); load();
+};
+document.getElementById('cancel').onclick = () => document.getElementById('dlg').close();
+document.getElementById('add').onclick = () => openDialog(null, false);
+document.getElementById('addf').onclick = () => openDialog(null, true);
+document.getElementById('tree').addEventListener('click', e => { const f = e.target.dataset.f; if (f) { e.preventDefault(); folder = +f; document.getElementById('q').value = ''; render(); } });
+document.getElementById('list').addEventListener('click', e => {
+  const t = e.target;
+  if (t.dataset.openFolder) { e.preventDefault(); folder = +t.dataset.openFolder; render(); }
+  if (t.dataset.edit) openDialog(find(+t.dataset.edit));
+  if (t.dataset.del) { const n = find(+t.dataset.del); if (n.url != null || confirm(`Delete folder “${n.title}” and everything in it?`)) api('action/bookmark_delete', {id: n.id}).then(load); }
+});
+// Drag to reorder within the list, or onto a folder in the tree to move.
+document.addEventListener('dragstart', e => { const li = e.target.closest('.li'); if (li) dragId = +li.dataset.id; });
+document.addEventListener('dragover', e => { const t = e.target.closest('.tree a,.li'); if (t && dragId) { e.preventDefault(); document.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); t.classList.add('drop'); } });
+document.addEventListener('drop', e => {
+  const t = e.target.closest('.tree a,.li'); document.querySelectorAll('.drop').forEach(x => x.classList.remove('drop'));
+  if (!t || !dragId) return; e.preventDefault();
+  if (t.dataset.f) api('action/bookmark_move', {id: dragId, parent: +t.dataset.f}).then(load);
+  else { const target = find(+t.dataset.id), p = parentOf(target.id); if (target.url == null && target.id !== dragId) api('action/bookmark_move', {id: dragId, parent: target.id}).then(load); else if (p) api('action/bookmark_move', {id: dragId, parent: p.id, index: p.children.findIndex(c => c.id === target.id)}).then(load); }
+  dragId = null;
+});
+document.getElementById('importb').onchange = e => { const b = e.target.value; if (!b) return; api('action/bookmark_import_browser', {browser: b}).then(r => { toast(r.error || `Imported ${r.count} bookmarks from ${b}`); e.target.value = ''; load(); }); };
+document.getElementById('importf').onclick = () => document.getElementById('file').click();
+document.getElementById('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; const r = await api('action/bookmark_import', {text: await f.text()}); toast(r.error || `Imported ${r.count} bookmarks`); load(); };
+document.getElementById('export').onclick = () => api('action/bookmark_export', {}).then(r => toast(r.error || `Saved to ${r.path}`));
+document.getElementById('q').oninput = render;
+load();
+</script>
+</body>
+</html>

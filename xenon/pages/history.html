@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>History</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css"></head>
+<body>
+<div class="page">
+  <div class="head"><h1>History</h1><input id="q" type="search" placeholder="Search history" aria-label="Search history"></div>
+  <div class="tools">
+    <button id="del" disabled>Delete selected</button>
+    <button id="clear">Clear browsing data…</button>
+    <span class="muted" id="count" style="margin-left:auto;font-size:12.5px"></span>
+  </div>
+  <div id="list"></div>
+  <div style="text-align:center;margin-top:16px"><button id="more" hidden>Show more</button></div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+let limit = 300, items = [];
+api('state').then(s => { document.documentElement.dataset.theme = s.settings.force_dark_pages ? "dark" : s.settings.theme; if (s.settings.accent) document.documentElement.style.setProperty('--accent', s.settings.accent); });
+function day(ts) {
+  const d = new Date(ts * 1000), t = new Date(); t.setHours(0, 0, 0, 0);
+  const diff = Math.round((t - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric'});
+}
+function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
+function load() {
+  api('action/history', {q: document.getElementById('q').value, limit}).then(list => {
+    items = list;
+    const box = document.getElementById('list');
+    if (!list.length) { box.innerHTML = '<div class="empty">No history</div>'; document.getElementById('more').hidden = true; return; }
+    let html = '', last = '';
+    list.forEach((v, i) => {
+      const g = day(v.ts);
+      if (g !== last) { html += `<div class="group">${esc(g)}</div>`; last = g; }
+      const time = new Date(v.ts * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+      html += `<div class="li"><input type="checkbox" data-i="${i}" aria-label="Select"><span class="sub" style="width:52px">${time}</span><span class="mono">${esc(host(v.url)[0] || '?')}</span><div class="main"><a href="${esc(v.url)}" title="${esc(v.url)}">${esc(v.title || v.url)}</a><span class="sub">${esc(host(v.url))}</span></div><div class="acts"><button class="btn-ghost" data-site="${esc(host(v.url))}" title="More from this site">Site</button><button class="btn-ghost" data-rm="${i}" aria-label="Remove">✕</button></div></div>`;
+    });
+    box.innerHTML = html;
+    document.getElementById('more').hidden = list.length < limit;
+    document.getElementById('count').textContent = `${list.length} visits`;
+    sel();
+  });
+}
+function sel() { document.getElementById('del').disabled = !document.querySelector('#list input:checked'); }
+document.getElementById('list').addEventListener('change', sel);
+document.getElementById('list').addEventListener('click', e => {
+  const rm = e.target.dataset.rm, site = e.target.dataset.site;
+  if (rm !== undefined) { const v = items[+rm]; api('action/history_delete', {items: [{url: v.url, ts: v.ts}]}).then(load); }
+  if (site) { document.getElementById('q').value = site; load(); }
+});
+document.getElementById('del').onclick = () => {
+  const picked = [...document.querySelectorAll('#list input:checked')].map(c => items[+c.dataset.i]).map(v => ({url: v.url, ts: v.ts}));
+  if (picked.length && confirm(`Delete ${picked.length} entries from history?`)) api('action/history_delete', {items: picked}).then(load);
+};
+document.getElementById('clear').onclick = () => location.href = 'xenon://settings/#clear';
+document.getElementById('more').onclick = () => { limit += 300; load(); };
+let t; document.getElementById('q').oninput = () => { clearTimeout(t); t = setTimeout(load, 150); };
+load();
+</script>
+</body>
+</html>

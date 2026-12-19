@@ -75,8 +75,8 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("settings", "") => page(SETTINGS),
         ("welcome", "") => page(WELCOME),
         ("tor", "") => page(TOR),
-        ("history", "") => Reply { favicons: true, ..page(HISTORY) },
-        ("bookmarks", "") => Reply { favicons: true, ..page(BOOKMARKS) },
+        ("history", "") => page(HISTORY),
+        ("bookmarks", "") => page(BOOKMARKS),
         ("downloads", "") => page(DOWNLOADS),
         ("passwords", "") => page(PASSWORDS),
         _ => return None,
@@ -670,13 +670,16 @@ wrap_urlrequest_client! {
 
 /// Refresh filter lists older than 4 days (or all, if forced).
 pub fn update_filter_lists(force: bool) {
-    let dir = crate::profile_root().join("lists");
+    let dirs = [crate::profile_root().join("lists"), crate::install_dir().join("lists")];
     for (_, name, url) in shields::LISTS {
-        let fresh = std::fs::metadata(dir.join(name))
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.elapsed().ok())
-            .is_some_and(|age| age.as_secs() < 4 * 24 * 3600);
+        // Fresh if the downloaded or the bundled copy is younger than 4 days.
+        let fresh = dirs.iter().any(|d| {
+            std::fs::metadata(d.join(name))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age.as_secs() < 4 * 24 * 3600)
+        });
         if fresh && !force {
             continue;
         }

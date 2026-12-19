@@ -260,11 +260,10 @@ function renderAddress() {
   pr.style.width = (p.loading ? Math.max(6, p.progress * 100) : 100) + '%';
 }
 
-const faviconFor = url => { try { const u = new URL(url); return u.protocol.startsWith('http') ? u.origin + '/favicon.ico' : ''; } catch (e) { return ''; } };
 
 function renderBars() {
   $('bm').hidden = !S.bookmarks_bar.length;
-  $('bm').innerHTML = S.bookmarks_bar.map(b => `<button data-id="${b.id}" data-url="${esc(b.url || '')}" ${b.folder ? 'data-folder="1"' : ''} title="${esc(b.title)}${b.url ? '\n' + esc(b.url) : ''}">${b.folder ? ICON.folder : `<img src="${esc(faviconFor(b.url))}" alt="" onerror="this.remove()">`}<span>${esc(b.title)}</span></button>`).join('');
+  $('bm').innerHTML = S.bookmarks_bar.map(b => `<button data-id="${b.id}" data-url="${esc(b.url || '')}" ${b.folder ? 'data-folder="1"' : ''} title="${esc(b.title)}${b.url ? '\n' + esc(b.url) : ''}">${b.folder ? ICON.folder : `<span class="fav">${esc((b.title || '?')[0])}</span>`}<span>${esc(b.title)}</span></button>`).join('');
   $('infos').innerHTML = S.infobars.map(b => `<div class="info row" data-id="${b.id}"><span class="txt">${esc(b.text)}</span>${b.actions.map((a, i) => `<button data-action="${a.id}" class="${i === 0 ? 'primary' : ''}${a.id === 'close' ? ' x' : ''}" ${a.id === 'close' ? 'aria-label="Dismiss"' : ''}>${esc(a.label)}</button>`).join('')}</div>`).join('');
   $('find').hidden = !S.find_open;
   const f = S.page.find;

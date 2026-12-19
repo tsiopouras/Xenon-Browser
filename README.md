@@ -54,7 +54,7 @@ input and inspected through the DevTools protocol:
 | Downloads | Real progress, speed and time left, pause/resume/cancel/retry, open, show in folder, delete file (with confirmation), download list, completion/failure notice in the toolbar, default/custom folder, **ask where to save each file** (operating-system Save dialog) |
 | Password vault | Argon2id + XChaCha20-Poly1305 encrypted vault, master password, auto-lock, save prompt on sign-in, autofill on matching sites, generator, strength meter, reuse detection, search, edit, delete, secure notes, CSV import, encrypted backup, master-password change, re-authentication before revealing a password |
 | Shields | Brave's Rust `adblock` engine with EasyList, EasyPrivacy, URLhaus (malware) and phishing lists bundled; network blocking; cosmetic filtering (site-specific and generic); custom rules; per-site toggle; real per-page and total counters |
-| Privacy | Private windows (in-memory profile, no history, no top sites); third-party cookie blocking; WebRTC IP protection; clear browsing data (history, downloads, cookies and site data, cache, passwords, permissions; hour / day / week / 4 weeks / all time) |
+| Privacy | No background traffic to Google while idle (measured, see [docs/PRIVACY.md](docs/PRIVACY.md)); click-tracking parameters (`utm_*`, `fbclid`, `gclid`…) stripped from every navigation; no link prefetching; private windows (in-memory profile, no history, no top sites); third-party cookie blocking; WebRTC IP protection; clear browsing data (history, downloads, cookies and site data, cache, passwords, permissions; hour / day / week / 4 weeks / all time) |
 | Permissions | Xenon prompts for camera, microphone, location, notifications and others; remembered per site; reset in Settings |
 | Tor | Tor windows run through Arti (the Tor Project's Rust Tor client), started on demand. Verified: Arti starts with Xenon's config, Xenon shows Arti's bootstrap progress, and Tor-window traffic goes to Arti's SOCKS port with no direct fallback. If Tor stops, pages fail rather than connecting directly. New identity closes Tor windows and restarts Tor |
 | Shortcuts | Every default from the brief (Ctrl+T/N/Shift+N/W/Shift+T/L/D/H/J/R, Ctrl+Tab, Ctrl+1…9, Ctrl+Shift+Delete, F11, …) plus more, all remappable or disableable in Settings |
@@ -98,6 +98,9 @@ Windows-only code that was compiled but not executed:
   importing history or passwords directly from other browsers (use bookmark import and password CSV
   import), and translation.
 * **Google Safe Browsing** needs Google API keys; Shields' malware and phishing lists are used instead.
+* **DRM video (Widevine)** needs Chromium's component downloads from Google, which are off by default for privacy.
+  Turn on *Settings › Privacy › Download Chromium components from Google* for Netflix, Spotify and similar.
+* **Fingerprinting protection** is not implemented yet.
 * **Tor Browser's anti-fingerprinting.** Xenon's Tor windows give network anonymity via Tor, but do not
   include Tor Browser's anti-fingerprinting protections. Use Tor Browser for high-risk situations.
 * **Incognito is not anonymity.** It does not hide you from websites, your network or your provider.
@@ -126,6 +129,7 @@ Sizes: `Xenon.dll` 3.8 MB (all Xenon code). The distribution is about 442 MB, of
 * [docs/FEATURES.md](docs/FEATURES.md): every feature and where to find it
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how Xenon is built, and why some parts are not Rust
 * [docs/BUILD.md](docs/BUILD.md): build every deliverable from source
+* [docs/PRIVACY.md](docs/PRIVACY.md): what Xenon sends, measured, and the remaining gaps
 * [docs/SECURITY.md](docs/SECURITY.md): security model, encryption and network isolation
 * [docs/PERFORMANCE.md](docs/PERFORMANCE.md): measurements and lightweight design
 * [docs/TESTING.md](docs/TESTING.md): unit tests and the browser test harness

@@ -94,6 +94,40 @@ pub fn store_downloaded_list(name: &str, body: &str) -> bool {
     std::fs::write(updated.join(name), body).is_ok()
 }
 
+/// Query parameters that only exist to track clicks across sites.
+const TRACKING_PARAMS: &[&str] = &[
+    "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "ttclid", "li_fat_id",
+    "igshid", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "hsa_acc", "hsa_cam", "hsa_grp", "hsa_ad", "hsa_src", "hsa_tgt",
+    "hsa_kw", "hsa_mt", "hsa_net", "hsa_ver", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv",
+    "rb_clickid", "s_cid", "__s", "_openstat", "srsltid", "epik", "irclickid", "wickedid", "ns_mchannel", "ns_source",
+    "ns_campaign", "ns_linkname", "ns_fee",
+];
+
+/// The URL without tracking parameters, or None if there were none.
+pub fn strip_tracking(url: &str) -> Option<String> {
+    let (base, frag) = url.split_once('#').map_or((url, None), |(b, f)| (b, Some(f)));
+    let (path, query) = base.split_once('?')?;
+    let is_tracker = |k: &str| {
+        let k = k.to_ascii_lowercase();
+        k.starts_with("utm_") || TRACKING_PARAMS.contains(&k.as_str())
+    };
+    let parts: Vec<&str> = query.split('&').filter(|p| !p.is_empty()).collect();
+    let kept: Vec<&str> = parts.iter().copied().filter(|p| !is_tracker(p.split('=').next().unwrap_or(""))).collect();
+    if kept.len() == parts.len() {
+        return None;
+    }
+    let mut out = path.to_string();
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(&kept.join("&"));
+    }
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    Some(out)
+}
+
 /// Map CEF resource types to adblock request types.
 pub fn request_type(cef_type: u32) -> &'static str {
     // cef_resource_type_t order: MAIN_FRAME, SUB_FRAME, STYLESHEET, SCRIPT, IMAGE, FONT_RESOURCE,
@@ -236,6 +270,15 @@ fn css_rule<S: AsRef<str>>(selectors: impl IntoIterator<Item = S>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strips_only_tracking_parameters() {
+        assert_eq!(strip_tracking("https://a.test/p?utm_source=x&id=5&fbclid=abc#top").as_deref(), Some("https://a.test/p?id=5#top"));
+        assert_eq!(strip_tracking("https://a.test/?UTM_Campaign=1&gclid=2").as_deref(), Some("https://a.test/"));
+        assert_eq!(strip_tracking("https://a.test/?q=utm_source&page=2"), None, "values are not keys");
+        assert_eq!(strip_tracking("https://a.test/plain"), None);
+        assert_eq!(strip_tracking("https://a.test/?a=1&&b=2"), None);
+    }
 
     #[test]
     fn blocks_by_category_and_respects_documents() {

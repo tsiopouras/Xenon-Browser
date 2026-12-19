@@ -60,6 +60,10 @@ pub struct Settings {
     pub do_not_track: bool,
     /// Render light-only websites dark (Chromium auto-dark mode), per tab, live.
     pub force_dark_pages: bool,
+    /// Remove tracking parameters (utm_*, fbclid, gclid...) from every navigation.
+    pub strip_tracking_params: bool,
+    /// Let Chromium download components from Google (Widevine DRM, certificate revocation list).
+    pub google_components: bool,
     /// Sites excluded from forced dark mode.
     pub dark_exceptions: Vec<String>,
     /// origin -> [(permission bits, allowed)]; media permissions are stored shifted left by 24.
@@ -118,6 +122,8 @@ impl Default for Settings {
             vault_lock_minutes: 15,
             do_not_track: false,
             force_dark_pages: false,
+            strip_tracking_params: true,
+            google_components: false,
             dark_exceptions: vec![],
             site_permissions: BTreeMap::new(),
         }

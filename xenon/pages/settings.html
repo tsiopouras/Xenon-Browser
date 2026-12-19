@@ -134,6 +134,8 @@ const sections = [
     toggle('block_third_party_cookies', 'Block third-party cookies'),
     toggle('webrtc_protect', 'Protect local IP addresses from WebRTC'),
     toggle('do_not_track', 'Send “Do Not Track”', 'Most sites ignore it.'),
+    toggle('strip_tracking_params', 'Remove tracking from links', 'Strips utm_*, fbclid, gclid, msclkid and similar parameters from every address you open.'),
+    toggle('google_components', 'Download Chromium components from Google', 'Off by default for privacy. Turn on for Netflix/Spotify-style protected video (Widevine) and Chromium’s certificate revocation list. Restart Xenon to apply.'),
     permissionsRows(),
     note('Xenon sends no telemetry and no crash reports.'),
   ]],

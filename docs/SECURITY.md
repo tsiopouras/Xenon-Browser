@@ -2,10 +2,11 @@
 
 * **Chromium security stays on.** The sandbox (via CEF's bootstrap), site isolation and certificate
   verification are all active. Xenon never bypasses TLS errors.
-* **No telemetry.** Xenon sends nothing about you. Chromium crash reporting is not configured.
-  Network requests Xenon itself makes: filter-list updates (easylist.to, malware-filter.gitlab.io)
-  every 4 days, and search suggestions to your chosen engine only if enabled, never from private or Tor windows.
-  Chromium's component updater also tries to fetch security components (for example CRLSets).
+* **No telemetry.** Xenon sends nothing about you, and Chromium crash reporting is not configured.
+  Chromium's background traffic to Google is switched off; [PRIVACY.md](PRIVACY.md) has the measured
+  before/after. The requests Xenon itself makes are filter-list updates (easylist.to,
+  malware-filter.gitlab.io) every 4 days, and search suggestions to your chosen engine only if enabled,
+  never from private or Tor windows. Chromium's component updater (CRLSet, Widevine) is opt-in.
 * **The xenon:// API** answers only Xenon's own pages: the requesting frame must be a `xenon://` page
   and no foreign `Origin` is accepted. Websites cannot link into `xenon://` pages, and `xenon://ui` cannot
   load in a tab. All pages carry a strict CSP (`default-src 'self'`, `frame-ancestors 'none'`).

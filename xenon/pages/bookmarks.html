@@ -41,14 +41,13 @@ api('state').then(s => {
 const folders = () => { const out = []; const walk = (n, d) => { if (n.url == null) { out.push({id: n.id, title: n.title, d}); (n.children || []).forEach(c => walk(c, d + 1)); } }; roots.forEach(r => walk(r, 0)); return out; };
 const find = id => { let f = null; const walk = n => { if (n.id === id) f = n; (n.children || []).forEach(walk); }; roots.forEach(walk); return f; };
 const parentOf = id => { let p = null; const walk = n => { (n.children || []).forEach(c => { if (c.id === id) p = n; walk(c); }); }; roots.forEach(walk); return p; };
-const favicon = u => { try { const x = new URL(u); return x.protocol.startsWith('http') ? x.origin + '/favicon.ico' : ''; } catch (e) { return ''; } };
 function render() {
   document.getElementById('tree').innerHTML = folders().map(f => `<a href="#" data-f="${f.id}" class="${f.id === folder ? 'on' : ''}" style="padding-left:${10 + f.d * 14}px">${esc(f.title)}</a>`).join('');
   const q = document.getElementById('q').value.trim().toLowerCase();
   let items;
   if (q) { items = []; const walk = n => { if (n.url != null && (n.title.toLowerCase().includes(q) || n.url.toLowerCase().includes(q))) items.push(n); (n.children || []).forEach(walk); }; roots.forEach(walk); }
   else items = (find(folder) || {children: []}).children || [];
-  document.getElementById('list').innerHTML = items.length ? items.map(n => `<div class="li" draggable="true" data-id="${n.id}">${n.url == null ? '<span class="mono">▸</span>' : `<img class="ic" src="${esc(favicon(n.url))}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'mono',textContent:${JSON.stringify((n.title || '?')[0])}}))">`}<div class="main">${n.url == null ? `<a href="#" data-open-folder="${n.id}">${esc(n.title)}</a><span class="sub">${(n.children || []).length} items</span>` : `<a href="${esc(n.url)}">${esc(n.title)}</a><span class="sub">${esc(n.url)}</span>`}</div><div class="acts"><button class="btn-ghost" data-edit="${n.id}">Edit</button><button class="btn-ghost" data-del="${n.id}" aria-label="Delete">✕</button></div></div>`).join('') : '<div class="empty">Empty folder</div>';
+  document.getElementById('list').innerHTML = items.length ? items.map(n => `<div class="li" draggable="true" data-id="${n.id}">${n.url == null ? '<span class="mono">▸</span>' : `<span class="mono">${esc((n.title || '?')[0])}</span>`}<div class="main">${n.url == null ? `<a href="#" data-open-folder="${n.id}">${esc(n.title)}</a><span class="sub">${(n.children || []).length} items</span>` : `<a href="${esc(n.url)}">${esc(n.title)}</a><span class="sub">${esc(n.url)}</span>`}</div><div class="acts"><button class="btn-ghost" data-edit="${n.id}">Edit</button><button class="btn-ghost" data-del="${n.id}" aria-label="Delete">✕</button></div></div>`).join('') : '<div class="empty">Empty folder</div>';
 }
 function load() { return api('action/bookmarks', {}).then(r => { roots = r; render(); }); }
 function openDialog(node, isFolder) {

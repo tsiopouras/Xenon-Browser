@@ -88,6 +88,23 @@ pub fn apply_prefs(ctx: &RequestContext) {
     set_pref(ctx, "profile.cookie_controls_mode", json!(if s.block_third_party_cookies { 1 } else { 0 }));
     set_pref(ctx, "webrtc.ip_handling_policy", json!(if s.webrtc_protect { "default_public_interface_only" } else { "default" }));
     set_pref(ctx, "enable_do_not_track", json!(s.do_not_track));
+    // No DNS prefetching or preconnecting to sites you have not opened.
+    set_pref(ctx, "net.network_prediction_options", json!(2));
+    set_pref(ctx, "safebrowsing.enabled", json!(false)); // needs Google API keys; Shields' lists are used instead
+    // Chromium keeps its own default search engine (Google) for background features; mirror Xenon's choice.
+    let url = s.search_url().replace("%s", "{searchTerms}");
+    let (keyword, name) = settings::SEARCH_ENGINES
+        .iter()
+        .find(|e| e.0 == s.search_engine)
+        .map(|e| (format!("{}.xenon", e.0), e.1.to_string()))
+        .unwrap_or(("custom.xenon".into(), "Custom".into()));
+    set_pref(
+        ctx,
+        "default_search_provider_data.template_url_data",
+        json!({"short_name": name, "keyword": keyword, "url": url, "suggestions_url": "", "favicon_url": "",
+               "safe_for_autoreplace": false, "id": "0", "prepopulate_id": 0, "input_encodings": ["UTF-8"],
+               "synced_guid": "xenon-default-search"}),
+    );
     let mode = match s.theme.as_str() {
         "light" => ColorVariant::LIGHT,
         "dark" => ColorVariant::DARK,
@@ -140,6 +157,20 @@ wrap_app! {
                 }
                 cl.append_switch(Some(&cs("no-first-run")));
                 cl.append_switch(Some(&cs("no-default-browser-check")));
+                // Privacy: no hyperlink-auditing pings, no reliability reports to Google, no network-time
+                // queries, no Google search warm-up/prefetch, no optimization hints, no autofill server or
+                // media-router discovery traffic. Measured with --log-net-log (docs/PRIVACY.md).
+                cl.append_switch(Some(&cs("no-pings")));
+                cl.append_switch(Some(&cs("disable-domain-reliability")));
+                cl.append_switch_with_value(
+                    Some(&cs("disable-features")),
+                    Some(&cs("HttpDiskCachePrewarming,NetworkTimeServiceQuerying,PreconnectToSearch,SearchPrefetchServicePrefetching,OptimizationHints,AutofillServerCommunication,MediaRouter")),
+                );
+                if !settings::get().google_components {
+                    // Component updates (Widevine, CRLSet) come from Google servers; opt-in in Settings › Privacy.
+                    cl.append_switch(Some(&cs("disable-component-update")));
+                    cl.append_switch(Some(&cs("disable-background-networking")));
+                }
                 #[cfg(target_os = "linux")]
                 if std::env::var_os("XENON_NO_SANDBOX").is_some() {
                     cl.append_switch(Some(&cs("no-sandbox")));
@@ -323,7 +354,8 @@ wrap_request_handler! {
             _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
         ) -> Option<ResourceRequestHandler> {
             // No per-request hook at all while Shields are off: zero filtering overhead.
-            settings::get().shields.then(|| self.resources.clone())
+            let s = settings::get();
+            (s.shields || s.strip_tracking_params).then(|| self.resources.clone())
         }
 
         fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _error_code: ::std::os::raw::c_int, _error_string: Option<&CefString>) {
@@ -345,6 +377,16 @@ wrap_resource_request_handler! {
             let (Some(browser), Some(request)) = (browser, request) else { return ReturnValue::CONTINUE };
             let url = us(&request.url());
             let rtype = request.resource_type().get_raw() as u32;
+            // Navigations (main frame / sub frame): drop click-tracking parameters before the request leaves.
+            if matches!(rtype, 0 | 1) && settings::get().strip_tracking_params {
+                if let Some(clean) = shields::strip_tracking(&url) {
+                    request.set_url(Some(&cs(&clean)));
+                    return ReturnValue::CONTINUE;
+                }
+            }
+            if !settings::get().shields {
+                return ReturnValue::CONTINUE;
+            }
             let site = if rtype == 0 { url.clone() } else { browser.main_frame().map(|f| us(&f.url())).unwrap_or_default() };
             match shields::check(&url, &site, rtype, browser.identifier()) {
                 Some(_) => ReturnValue::CANCEL,

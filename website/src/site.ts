@@ -1,6 +1,6 @@
 // Everything the page says about Xenon lives here, so numbers and links are edited in one place.
 
-export const VERSION = '1.2.0'
+export const VERSION = '1.3.0'
 
 // Direct download of the installer (GitHub release asset).
 export const DOWNLOAD_URL = 'https://github.com/tsiopouras/xenon-browser/releases/latest/download/Xenon-Setup.exe'

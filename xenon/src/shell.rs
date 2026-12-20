@@ -109,6 +109,9 @@ pub struct Win {
     reveal_gen: u32,
     /// Side tabs on the right edge.
     right: bool,
+    /// Split view: two tabs shown side by side (left, right) while either is active.
+    split: Option<(u32, u32)>,
+    split_shown: bool,
 }
 
 #[derive(Default)]
@@ -501,6 +504,8 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             revealed: false,
             reveal_gen: 0,
             right: vertical && settings::get().tabs_right,
+            split: None,
+            split_shown: false,
         });
         id
     });
@@ -681,17 +686,42 @@ pub fn new_tab(win_id: u32, url: &str, activate: bool) -> u32 {
 
 /// Show only the active tab's view; everything else stays hidden (and may be unloaded).
 fn show_active(win_id: u32) {
-    let Some((views, active, title)) = win(win_id, |w| {
-        let views: Vec<(BrowserView, bool)> = w.tabs.iter().filter_map(|t| t.view.clone().map(|v| (v, t.id == w.active))).collect();
+    let Some((views, active, title, pair, was_split)) = win(win_id, |w| {
+        // In split view both tabs of the pair are visible while either of them is active.
+        let pair = w.split.filter(|(a, b)| w.active == *a || w.active == *b);
+        let views: Vec<(BrowserView, bool, u32)> =
+            w.tabs.iter().filter_map(|t| t.view.clone().map(|v| (v, t.id == w.active || pair.is_some_and(|(a, b)| t.id == a || t.id == b), t.id))).collect();
         let title = w.tabs.iter().find(|t| t.id == w.active).map(|t| t.title.clone()).unwrap_or_default();
-        (views, w.active, title)
+        let was = std::mem::replace(&mut w.split_shown, pair.is_some());
+        (views, w.active, title, pair, was)
     }) else {
         return;
     };
-    for (v, on) in &views {
+    for (v, on, _) in &views {
         v.set_visible(*on as i32);
     }
-    if let Some((v, _)) = views.iter().find(|(_, on)| *on) {
+    if let Some(content) = win(win_id, |w| w.content.clone()).flatten() {
+        match pair {
+            Some((left, right)) => {
+                // Side by side: a horizontal box (hidden tabs take no space), left pane first.
+                let settings = BoxLayoutSettings { horizontal: 1, between_child_spacing: 6, cross_axis_alignment: AxisAlignment::STRETCH, default_flex: 1, ..Default::default() };
+                content.set_to_box_layout(Some(&settings));
+                content.set_background_color(if dark_theme() { 0xFF0E0F12 } else { 0xFFDCDDE3 });
+                for (v, _, id) in &views {
+                    if *id == left {
+                        content.reorder_child_view(Some(&mut View::from(v)), 0);
+                    } else if *id == right {
+                        content.reorder_child_view(Some(&mut View::from(v)), 1);
+                    }
+                }
+            }
+            None if was_split => {
+                content.set_to_fill_layout();
+            }
+            None => {}
+        }
+    }
+    if let Some((v, _, _)) = views.iter().find(|(_, _, id)| *id == active) {
         v.request_focus();
     }
     if let Some(window) = win(win_id, |w| w.window.clone()).flatten() {
@@ -705,6 +735,10 @@ fn show_active(win_id: u32) {
 }
 
 pub fn select_tab(win_id: u32, tab_id: u32) {
+    let partner = win(win_id, |w| w.split.and_then(|(a, b)| if a == tab_id { Some(b) } else if b == tab_id { Some(a) } else { None })).flatten();
+    if let Some(p) = partner {
+        ensure_view(win_id, p);
+    }
     win(win_id, |w| {
         if w.tabs.iter().any(|t| t.id == tab_id) {
             w.active = tab_id;
@@ -763,6 +797,9 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
             return Some((v, w.content.clone(), true, false, w.window.clone()));
         }
         let t = w.tabs.remove(i);
+        if w.split.is_some_and(|(a, b)| a == t.id || b == t.id) {
+            w.split = None;
+        }
         if w.kind == Kind::Normal && t.url.starts_with("http") {
             w.closed.push((t.url.clone(), t.title.clone()));
         }
@@ -1045,6 +1082,7 @@ fn state_json(w: &Win) -> J {
             "favicon": t.favicon,
             "loading": t.loading,
             "pinned": t.pinned,
+            "split": w.split.is_some_and(|(a, b)| a == t.id || b == t.id),
             "muted": t.muted,
             "active": t.id == w.active,
             "unloaded": t.view.is_none(),
@@ -2164,7 +2202,35 @@ pub fn hide_menu(win_id: u32) {
     }
 }
 
+/// Show `left` and `right` side by side (the current tab and another).
+pub fn start_split(win_id: u32, left: u32, right: u32) {
+    if left == right {
+        return;
+    }
+    win(win_id, |w| w.split = Some((left, right)));
+    select_tab(win_id, left);
+}
+
+pub fn end_split(win_id: u32) {
+    win(win_id, |w| w.split = None);
+    show_active(win_id);
+    mark_dirty(win_id);
+}
+
 pub fn on_browser_focus(browser: &Browser) {
+    // Clicking into the other half of a split view makes that tab the current one.
+    if let Some((w, Role::Tab(t))) = find_browser(browser.identifier()) {
+        // Only while the split is on screen (a pane being hidden can still report focus).
+        let switch = win(w, |x| {
+            let in_pair = |id: u32| x.split.is_some_and(|(a, b)| a == id || b == id);
+            x.split_shown && x.active != t && in_pair(t) && in_pair(x.active)
+        })
+        .unwrap_or(false);
+        if switch {
+            win(w, |x| x.active = t);
+            mark_dirty(w);
+        }
+    }
     if let Some((w, role)) = find_browser(browser.identifier()) {
         if role != Role::Menu {
             hide_menu(w);
@@ -2263,6 +2329,18 @@ pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
     let Some(mut b) = MenuBuilder::new() else { return };
     let m = b.model.clone();
     let Some((pinned, muted, kind)) = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| (t.pinned, t.muted, w.kind))).flatten() else { return };
+    let (active, in_split) = win(win_id, |w| (w.active, w.split.is_some_and(|(a, b)| a == tab_id || b == tab_id))).unwrap_or((0, false));
+    if in_split {
+        b.item(&m, "End split view", None, move || end_split(win_id));
+    } else if tab_id != active {
+        b.item(&m, "Split view with current tab", None, move || start_split(win_id, active, tab_id));
+    } else {
+        b.item(&m, "Open new tab in split view", None, move || {
+            let t = push_tab(win_id, &default_new_tab(kind), "");
+            start_split(win_id, tab_id, t);
+        });
+    }
+    m.add_separator();
     b.item(&m, "New tab to the right", None, move || {
         win(win_id, |w| w.active = tab_id);
         let u = default_new_tab(kind);

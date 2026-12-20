@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.3.0 (2026-12-20)
+
+New:
+* Split view: two tabs side by side (tab menu › Split view with current tab / Open new tab in split
+  view / End split view). Clicking into a half makes it the current tab.
+* Tab layouts: Top, Left, Right, or Icons only (a favicon column that opens on hover), chosen in the new
+  setup or Settings › Appearance. Optional *Liquid tab*: the current tab sits under a glass pane that
+  glides between tabs.
+* Step-by-step first-run setup with smooth transitions.
+* Redesigned Settings: side navigation, grouped cards, smooth scrolling.
+* Xenon's own crash page for crashed or out-of-memory tabs.
+* New logo.
+
+Shields (ad blocking) now actually blocks the hard cases:
+* uBlock Origin's lists (filters, quick fixes, unbreak, privacy, badware) next to EasyList/EasyPrivacy.
+* uBlock Origin's scriptlets and redirect resources (built from its source by
+  scripts/build-ubo-resources.py), so `##+js(...)` rules, YouTube's included, work.
+* Scriptlets are inlined so strict page Content Security Policies cannot block them.
+* New Shields panel: per-page count, site switch, totals.
+
+Lighter (measured, docs/PERFORMANCE.md): 1 tab 256 → 248 MB, 5 tabs 296 → 264 MB, 11 → 7 processes:
+no spare renderer, one renderer per site, navigation predictor / prerender / prewarm / AI services off.
+Chrome for Testing 158 in the same scenarios: ~507 / ~503 MB.
+
+Fixes:
+* Ctrl/middle-click opens links in a background tab (Shift-click: new window).
+* Escape leaves full screen (videos and F11).
+* No white flash when opening pages; Xenon pages fade in.
+* Search is Google; Tor windows search with DuckDuckGo's onion service. Chromium's internal engine stays
+  quiet so it no longer pings google.com/async/folae at startup.
+* Bold start-page clock, site icons on start-page tiles, more room around the new-tab button.
+
 ## 1.2.0 (2026-12-19)
 
 Fixes:

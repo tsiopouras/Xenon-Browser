@@ -39,6 +39,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke
 .tab:hover .x{opacity:.7}.tab .x:hover{background:var(--hover);opacity:1}
 .tab.pinned .x,.tab.pinned .t{display:none}
 .tab .m{width:12px;height:12px;opacity:.7}
+.tab .sp{color:var(--accent);opacity:1}
 .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:r .7s linear infinite;flex:none}
 @keyframes r{to{transform:rotate(360deg)}}
 .tab.drop-before::before{content:"";position:absolute;left:-3px;top:5px;bottom:5px;width:2px;border-radius:1px;background:var(--accent)}
@@ -240,7 +241,7 @@ function favicon(t) {
   if ((t.url || '').startsWith('xenon://')) return '<img src="/assets/logo.svg" alt="">';
   return `<span class="fav">${esc((t.title || '?')[0])}</span>`;
 }
-const tabHtml = (t, i) => `<div class="tab${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.unloaded ? ' unloaded' : ''}" role="tab" tabindex="0" aria-selected="${t.active}" draggable="true" data-id="${t.id}" data-i="${i}" title="${esc(t.title)}${t.url ? '\n' + esc(t.url) : ''}">${favicon(t)}<span class="t">${esc(t.title)}</span>${t.muted ? ICON.muted : ''}<button class="x" tabindex="-1" aria-label="Close tab"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
+const tabHtml = (t, i) => `<div class="tab${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.unloaded ? ' unloaded' : ''}" role="tab" tabindex="0" aria-selected="${t.active}" draggable="true" data-id="${t.id}" data-i="${i}" title="${esc(t.title)}${t.url ? '\n' + esc(t.url) : ''}">${favicon(t)}<span class="t">${esc(t.title)}</span>${t.split ? '<svg class="m sp" viewBox="0 0 16 16" aria-label="In split view"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M8 3.5v9"/></svg>' : ''}${t.muted ? ICON.muted : ''}<button class="x" tabindex="-1" aria-label="Close tab"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
 
 // Liquid tab: move the glass pane onto the active tab. The first placement jumps; later ones glide.
 function placeGlass() {

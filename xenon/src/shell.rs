@@ -1987,11 +1987,13 @@ struct MenuBuilder {
     model: Menu,
     actions: Vec<MenuAction>,
     next: i32,
+    /// Optional custom layout for menu.html (e.g. the Shields panel); actions still use item ids.
+    panel: Option<J>,
 }
 
 impl MenuBuilder {
     fn new() -> Option<Self> {
-        Some(MenuBuilder { model: Menu::default(), actions: vec![], next: 1 })
+        Some(MenuBuilder { model: Menu::default(), actions: vec![], next: 1, panel: None })
     }
 
     fn item(&mut self, menu: &Menu, label: &str, accel: Option<&str>, f: impl Fn() + 'static) -> i32 {
@@ -2043,7 +2045,7 @@ fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosi
             (view, ctrl)
         }
     };
-    let items = b.model.to_json();
+    let items = json!({"items": b.model.to_json(), "panel": b.panel});
     let wb = window.bounds();
     let x = if anchor == MenuAnchorPosition::TOPRIGHT { x - MENU_WIDTH } else { x };
     let x = x.clamp(4, (wb.width - MENU_WIDTH - 4).max(4));
@@ -2066,7 +2068,11 @@ fn push_menu(win_id: u32) {
     let (Some(items), Some(view)) = (items, view) else { return };
     let s = settings::get();
     let kind = match kind { Kind::Normal => "normal", Kind::Incognito => "incognito", Kind::Tor => "tor" };
-    let js = format!("window.xenon&&xenon.menu({})", json!({"items": items, "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent, "kind": kind}));
+    let mut p = items;
+    p["theme"] = json!(if s.force_dark_pages { "dark" } else { s.theme.as_str() });
+    p["accent"] = json!(s.accent);
+    p["kind"] = json!(kind);
+    let js = format!("window.xenon&&xenon.menu({p})");
     if let Some(b) = view.browser() {
         if let Some(f) = b.main_frame() {
             f.execute_java_script(Some(&cs(&js)), None, 0);
@@ -2273,17 +2279,13 @@ pub fn shields_menu(win_id: u32, x: i32, y: i32) {
     let host = settings::host_of(&url).unwrap_or_default();
     let n = browser.as_ref().map(|b| shields::tab_count(b.identifier())).unwrap_or(0);
     let s = settings::get();
-    let id = b.item(&m, &format!("{n} blocked on this page"), None, || {});
-    m.set_enabled(id, 0);
-    if url.starts_with("http") && s.shields {
-        b.check(&m, &format!("Shields up for {host}"), !s.is_allowlisted(&host), move || {
-            run_action(win_id, "toggle_shields");
-        });
-    }
-    m.add_separator();
-    b.item(&m, "Privacy dashboard", None, move || {
-        run_action(win_id, "privacy_dashboard");
-    });
+    let site = url.starts_with("http") && s.shields;
+    let on = site && !s.is_allowlisted(&host);
+    let toggle = if site { b.item(&m, "Shields for this site", None, move || { run_action(win_id, "toggle_shields"); }) } else { 0 };
+    let dash = b.item(&m, "Privacy dashboard", None, move || { run_action(win_id, "privacy_dashboard"); });
+    let (ads, trackers, malware) = shields::totals();
+    b.panel = Some(json!({"kind": "shields", "host": host, "site": site, "global": s.shields, "on": on, "page": n,
+        "totals": [ads, trackers, malware], "toggle": toggle, "dashboard": dash}));
     show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
 }
 

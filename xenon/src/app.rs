@@ -91,9 +91,11 @@ pub fn apply_prefs(ctx: &RequestContext) {
     // No DNS prefetching or preconnecting to sites you have not opened.
     set_pref(ctx, "net.network_prediction_options", json!(2));
     set_pref(ctx, "safebrowsing.enabled", json!(false)); // needs Google API keys; Shields' lists are used instead
-    // Chromium keeps its own default search engine (Google) for background features; mirror Xenon's choice.
-    let url = settings::SEARCH_URL.replace("%s", "{searchTerms}");
-    let (keyword, name) = ("google.xenon", "Google");
+    // Chromium's internal default engine only drives its background features; Xenon's address bar
+    // searches with Google itself. With Google here Chromium starts an "AI Mode" eligibility request
+    // (www.google.com/async/folae) at startup, so this stays a quiet engine that triggers nothing.
+    let url = "https://duckduckgo.com/?q={searchTerms}".to_string();
+    let (keyword, name) = ("ddg.xenon", "DuckDuckGo");
     set_pref(
         ctx,
         "default_search_provider_data.template_url_data",
@@ -594,7 +596,7 @@ const COSMETIC_JS: &str = r#"(function(css, script, generic){
   try {
     var id = 'xenon-shields-css', el = document.getElementById(id);
     if (css) { if (!el) { el = document.createElement('style'); el.id = id; (document.head || document.documentElement).appendChild(el); } el.textContent = css; }
-    if (script && !window.__xenonScriptlets) { window.__xenonScriptlets = 1; (new Function(script))(); }
+    // Scriptlets are inlined by inject_cosmetics (new Function would be blocked by strict page CSPs).
     if (generic && !window.__xenonGeneric) {
       window.__xenonGeneric = 1;
       var seen = new Set();
@@ -641,7 +643,9 @@ const PW_FILL_JS: &str = r#"(function(user, pass){
 
 fn inject_cosmetics(frame: &Frame, url: &str) {
     if let Some((css, script, _, generic)) = shields::cosmetic(url) {
-        let js = format!("{COSMETIC_JS}({},{},{});", serde_json::Value::from(css), serde_json::Value::from(script), generic && frame.is_main() == 1);
+        // Scriptlets run first and once per document, inlined so the page's CSP cannot block them.
+        let scriptlets = if script.is_empty() { String::new() } else { format!("if(!window.__xenonScriptlets){{window.__xenonScriptlets=1;try{{\n{script}\n}}catch(e){{}}}}\n") };
+        let js = format!("{scriptlets}{COSMETIC_JS}({},'',{});", serde_json::Value::from(css), generic && frame.is_main() == 1);
         frame.execute_java_script(Some(&cs(&js)), Some(&cs("xenon://shields")), 0);
     }
 }

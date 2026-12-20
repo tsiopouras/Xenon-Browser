@@ -27,6 +27,19 @@ body{border:1px solid var(--line);border-radius:12px;max-height:100vh;overflow-y
 .sw::after{content:'';position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
 .sw.y{background:var(--accent)}
 .sw.y::after{transform:translateX(11px);background:#fff}
+/* Shields panel */
+.sp{padding:14px 12px 8px}
+.sp-host{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-sub{color:var(--muted);font-size:12px;margin-top:2px}
+.sp-big{display:flex;align-items:baseline;gap:8px;margin:14px 0 12px}
+.sp-big b{font-size:38px;font-weight:750;letter-spacing:-.04em;line-height:1;color:var(--accent)}
+.sp-big span{color:var(--muted);font-size:12.5px}
+.sp-big.off b{color:var(--muted)}
+.sp-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0 8px}
+.sp-stats div{background:var(--hover);border-radius:9px;padding:8px 9px}
+.sp-stats b{display:block;font-size:14px;font-weight:650}
+.sp-stats span{color:var(--muted);font-size:11px}
+.sp .it{margin:0 -4px}
 .sep{height:1px;background:var(--line);margin:4px 8px}
 </style>
 </head>
@@ -64,13 +77,31 @@ function activate(el) {
   if (el.dataset.id) { stack = []; send('menu_pick', {id: +el.dataset.id}); }
 }
 
+const fmt = n => new Intl.NumberFormat(undefined, {notation: n >= 10000 ? 'compact' : 'standard'}).format(n);
+
+function renderShields(p) {
+  const head = p.site ? esc(p.host) : 'Shields';
+  const sub = !p.global ? 'Off everywhere (Settings › Shields)' : !p.site ? 'Nothing to block on this page' : p.on ? 'Blocking ads, trackers and malware' : 'Off for this site';
+  m.innerHTML = `<div class="sp">
+    <div class="sp-host">${head}</div><div class="sp-sub">${sub}</div>
+    <div class="sp-big${p.on ? '' : ' off'}"><b>${fmt(p.page)}</b><span>blocked on this page</span></div>
+    ${p.toggle ? `<div class="it" role="menuitemcheckbox" aria-checked="${p.on}" data-id="${p.toggle}"><span class="l">Shields for this site</span><span class="sw${p.on ? ' y' : ''}"></span></div>` : ''}
+    <div class="sp-stats" title="Since you installed Xenon">
+      <div><b>${fmt(p.totals[0])}</b><span>Ads</span></div><div><b>${fmt(p.totals[1])}</b><span>Trackers</span></div><div><b>${fmt(p.totals[2])}</b><span>Malware</span></div>
+    </div>
+    <div class="it" role="menuitem" data-id="${p.dashboard}"><span class="l">Privacy dashboard</span><span class="chev">${CHEV}</span></div>
+  </div>`;
+  cur = -1;
+  send('menu_size', {h: Math.ceil(m.getBoundingClientRect().height) + 2});
+}
+
 window.xenon = {
   menu(p) {
     const r = document.documentElement;
     r.dataset.theme = p.theme; r.dataset.kind = p.kind;
     if (p.accent) r.style.setProperty('--accent', p.accent);
     stack = [{label: '', items: p.items}];
-    render();
+    if (p.panel && p.panel.kind === 'shields') renderShields(p.panel); else render();
     window.focus();
   },
 };

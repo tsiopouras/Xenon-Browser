@@ -1,6 +1,6 @@
 # Third-party Rust components in Xenon.dll
 
-Exact versions are pinned in Cargo.lock. Chromium/CEF notices: THIRD-PARTY-NOTICES-CHROMIUM.html and LICENSE-CEF.txt. Filter lists: EasyList/EasyPrivacy (GPLv3 / CC BY-SA 3.0, https://easylist.to), malware-filter URLhaus and phishing lists (CC0, https://gitlab.com/malware-filter). Tor component: Arti 2.9.0 (MIT OR Apache-2.0, https://gitlab.torproject.org/tpo/core/arti).
+Exact versions are pinned in Cargo.lock. Chromium/CEF notices: THIRD-PARTY-NOTICES-CHROMIUM.html and LICENSE-CEF.txt. Filter lists: EasyList/EasyPrivacy (GPLv3 / CC BY-SA 3.0, https://easylist.to), malware-filter URLhaus and phishing lists (CC0, https://gitlab.com/malware-filter), uBlock Origin filter lists and scriptlet/redirect resources (GPLv3, https://github.com/uBlockOrigin/uAssets and https://github.com/gorhill/uBlock; lists/ubo-resources.json is built from uBlock Origin's source by scripts/build-ubo-resources.py), Brave adblock-resources (MPL-2.0, https://github.com/brave/adblock-resources). These lists and resources are separate data files distributed alongside Xenon under their own licences. Tor component: Arti 2.9.0 (MIT OR Apache-2.0, https://gitlab.torproject.org/tpo/core/arti).
 
 | Crate | Version | License | Source |
 |---|---|---|---|

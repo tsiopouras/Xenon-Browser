@@ -9,7 +9,7 @@ use adblock::request::Request;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::{Mutex, RwLock};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Category {
@@ -18,13 +18,34 @@ pub enum Category {
     Ad,
 }
 
-/// (category, file name, update URL)
+
+/// (category, file name, update URL). uBlock Origin's own lists carry the fixes for sites EasyList
+/// misses (YouTube, anti-adblock walls) and the exceptions that keep sites working.
 pub const LISTS: &[(Category, &str, &str)] = &[
     (Category::Ad, "easylist.txt", "https://easylist.to/easylist/easylist.txt"),
+    (Category::Ad, "ubo-filters.txt", ubo::FILTERS),
+    (Category::Ad, "ubo-quick-fixes.txt", ubo::QUICK),
+    (Category::Ad, "ubo-unbreak.txt", ubo::UNBREAK),
     (Category::Tracker, "easyprivacy.txt", "https://easylist.to/easylist/easyprivacy.txt"),
+    (Category::Tracker, "ubo-privacy.txt", ubo::PRIVACY),
     (Category::Malware, "urlhaus-filter.txt", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt"),
     (Category::Malware, "phishing-filter.txt", "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt"),
+    (Category::Malware, "ubo-badware.txt", ubo::BADWARE),
 ];
+
+mod ubo {
+    pub const FILTERS: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt";
+    pub const QUICK: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt";
+    pub const UNBREAK: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt";
+    pub const PRIVACY: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt";
+    pub const BADWARE: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt";
+}
+
+/// Extra scriptlets from Brave, refreshed like the lists.
+pub const RESOURCES: (&str, &str) = ("resources.json", "https://raw.githubusercontent.com/brave/adblock-resources/master/dist/resources.json");
+/// uBlock Origin's scriptlets and redirect resources, which `##+js(...)` and `$redirect` rules (YouTube's
+/// included) refer to. Built from uBO's source by scripts/build-ubo-resources.py and bundled.
+const UBO_RESOURCES: &str = "ubo-resources.json";
 
 struct Engines {
     by_cat: Vec<(Category, Engine)>,
@@ -32,7 +53,7 @@ struct Engines {
 }
 
 static ENGINES: RwLock<Option<Engines>> = RwLock::new(None);
-static LIST_DIRS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+static LIST_DIRS: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
 pub static BLOCKED_ADS: AtomicU64 = AtomicU64::new(0);
 pub static BLOCKED_TRACKERS: AtomicU64 = AtomicU64::new(0);
 pub static BLOCKED_MALWARE: AtomicU64 = AtomicU64::new(0);
@@ -41,7 +62,7 @@ static PER_TAB: Mutex<Option<HashMap<i32, u32>>> = Mutex::new(None);
 
 /// `bundled` = lists shipped with Xenon, `updated` = newer copies downloaded into the profile.
 pub fn init(bundled: &Path, updated: &Path) {
-    let _ = LIST_DIRS.set((bundled.to_path_buf(), updated.to_path_buf()));
+    *LIST_DIRS.lock().unwrap() = Some((bundled.to_path_buf(), updated.to_path_buf()));
     let s = settings::get();
     BLOCKED_ADS.store(s.blocked_ads, Ordering::Relaxed);
     BLOCKED_TRACKERS.store(s.blocked_trackers, Ordering::Relaxed);
@@ -50,16 +71,28 @@ pub fn init(bundled: &Path, updated: &Path) {
 }
 
 fn list_text(name: &str) -> Option<String> {
-    let (bundled, updated) = LIST_DIRS.get()?;
+    let (bundled, updated) = LIST_DIRS.lock().unwrap().clone()?;
     std::fs::read_to_string(updated.join(name))
         .or_else(|_| std::fs::read_to_string(bundled.join(name)))
         .ok()
 }
 
-fn engine_from(text: &str) -> Engine {
+/// `trusted` lists (uBlock Origin's own) may use trusted scriptlets such as trusted-replace-xhr-response.
+fn engine_from<'a>(texts: impl IntoIterator<Item = (&'a str, bool)>) -> Engine {
     let mut set = FilterSet::new(false);
-    set.add_filter_list(text.to_string(), ParseOptions::default());
+    for (t, trusted) in texts {
+        let permissions = adblock::resources::PermissionMask::from_bits(trusted as u8);
+        set.add_filter_list(t.to_string(), ParseOptions { permissions, ..Default::default() });
+    }
     Engine::new_with_filter_set(set)
+}
+
+fn resources() -> Vec<adblock::resources::Resource> {
+    let load = |name: &str| list_text(name).and_then(|t| serde_json::from_str::<Vec<adblock::resources::Resource>>(&t).ok()).unwrap_or_default();
+    let mut all = load(UBO_RESOURCES);
+    let brave: Vec<_> = load(RESOURCES.0).into_iter().filter(|r| !all.iter().any(|u| u.name == r.name)).collect();
+    all.extend(brave);
+    all
 }
 
 /// (Re)build engines off the UI thread. Until the first build finishes requests pass through.
@@ -67,19 +100,24 @@ pub fn reload() {
     std::thread::spawn(|| {
         let s = settings::get();
         let mut by_cat = Vec::new();
-        for (cat, name, _) in LISTS {
-            let on = match cat {
-                Category::Ad => s.list_ads,
-                Category::Tracker => s.list_trackers,
-                Category::Malware => s.list_malware,
-            };
-            if let (true, Some(text)) = (on, list_text(name)) {
-                by_cat.push((*cat, engine_from(&text)));
+        // One engine per category (all of its lists together, so one list's exceptions apply to the
+        // others), in this order so a phishing hit is reported as malware, then trackers, then ads.
+        for (cat, on) in [(Category::Malware, s.list_malware), (Category::Tracker, s.list_trackers), (Category::Ad, s.list_ads)] {
+            let texts: Vec<(String, bool)> = LISTS.iter().filter(|l| on && l.0 == cat).filter_map(|l| Some((list_text(l.1)?, l.1.starts_with("ubo-")))).collect();
+            if texts.is_empty() {
+                continue;
             }
+            let mut e = engine_from(texts.iter().map(|(t, trusted)| (t.as_str(), *trusted)));
+            if cat == Category::Ad {
+                e.use_resources(resources()); // scriptlets live in the ad lists; load them once
+            }
+            by_cat.push((cat, e));
         }
-        // Malware first so a phishing hit is reported as malware, then trackers, then ads.
-        by_cat.sort_by_key(|(c, _)| *c as u8);
-        let custom = (!s.custom_rules.trim().is_empty()).then(|| engine_from(&s.custom_rules));
+        let custom = (!s.custom_rules.trim().is_empty()).then(|| {
+            let mut e = engine_from([(s.custom_rules.as_str(), false)]);
+            e.use_resources(resources());
+            e
+        });
         *ENGINES.write().unwrap() = Some(Engines { by_cat, custom });
     });
 }
@@ -89,8 +127,8 @@ pub fn store_downloaded_list(name: &str, body: &str) -> bool {
     if body.len() < 1000 || !body.lines().take(5).any(|l| l.starts_with('!') || l.starts_with('[')) {
         return false;
     }
-    let Some((_, updated)) = LIST_DIRS.get() else { return false };
-    let _ = std::fs::create_dir_all(updated);
+    let Some((_, updated)) = LIST_DIRS.lock().unwrap().clone() else { return false };
+    let _ = std::fs::create_dir_all(&updated);
     std::fs::write(updated.join(name), body).is_ok()
 }
 
@@ -289,6 +327,7 @@ mod tests {
         std::fs::write(b.join("easylist.txt"), "[Adblock Plus 2.0]\n||ads.example^\n##.banner-ad\n").unwrap();
         std::fs::write(b.join("easyprivacy.txt"), "! x\n||track.example^\n").unwrap();
         std::fs::write(b.join("urlhaus-filter.txt"), "! x\n||evil.example^\n").unwrap();
+        *ENGINES.write().unwrap() = None;
         init(&b, &dir.join("updated"));
         for _ in 0..200 {
             if is_ready() {
@@ -312,5 +351,24 @@ mod tests {
         assert_eq!(check("https://ads.example/x.js", site, 3, 1), None);
         assert!(store_downloaded_list("easylist.txt", &format!("[Adblock Plus]\n{}", "||x^\n".repeat(400))));
         assert!(!store_downloaded_list("easylist.txt", "<html>error</html>"));
+    }
+
+    #[test]
+    fn real_lists_block_ads_and_run_youtube_scriptlets() {
+        let dir = settings::test_init().join("shields-real");
+        let _g = settings::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lists");
+        *ENGINES.write().unwrap() = None; // wait for this build, not an earlier test's
+        init(&bundled, &dir);
+        for _ in 0..3000 {
+            if is_ready() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(check("https://securepubads.g.doubleclick.net/tag/js/gpt.js", "https://news.example/", 3, 9).is_some());
+        assert_eq!(check("https://www.google-analytics.com/analytics.js", "https://news.example/", 3, 9), Some(Category::Tracker));
+        let (_, script, _, _) = cosmetic("https://www.youtube.com/watch?v=dQw4w9WgXcQ").unwrap();
+        assert!(script.len() > 1000, "YouTube scriptlets missing ({} bytes)", script.len());
     }
 }

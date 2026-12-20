@@ -770,7 +770,7 @@ wrap_urlrequest_client! {
 /// Refresh filter lists older than 4 days (or all, if forced).
 pub fn update_filter_lists(force: bool) {
     let dirs = [crate::profile_root().join("lists"), crate::install_dir().join("lists")];
-    for (_, name, url) in shields::LISTS {
+    for (name, url) in shields::LISTS.iter().map(|l| (l.1, l.2)).chain([shields::RESOURCES]) {
         // Fresh if the downloaded or the bundled copy is younger than 4 days.
         let fresh = dirs.iter().any(|d| {
             std::fs::metadata(d.join(name))

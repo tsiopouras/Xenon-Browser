@@ -40,7 +40,7 @@ at the cost of regular contact with Google's update servers.
 
 * The sites you visit.
 * Your search engine: when you search, and while typing if *search suggestions* is on (never in private or Tor windows).
-* `easylist.to` and `malware-filter.gitlab.io` every 4 days, for filter-list updates.
+* `easylist.to`, `malware-filter.gitlab.io` and `raw.githubusercontent.com` (uBlock Origin lists, Brave's scriptlets) every 4 days, for filter-list updates.
 * Favicons of open tabs, from the site that declared them.
 
 ## Not covered yet

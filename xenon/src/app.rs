@@ -438,6 +438,9 @@ wrap_resource_request_handler! {
             let (Some(browser), Some(request)) = (browser, request) else { return ReturnValue::CONTINUE };
             let url = us(&request.url());
             let rtype = request.resource_type().get_raw() as u32;
+            if settings::get().global_privacy_control {
+                request.set_header_by_name(Some(&cs("Sec-GPC")), Some(&cs("1")), 1);
+            }
             // Navigations (main frame / sub frame): drop click-tracking parameters before the request leaves.
             if matches!(rtype, 0 | 1) && settings::get().strip_tracking_params {
                 if let Some(clean) = shields::strip_tracking(&url) {

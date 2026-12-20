@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.0 (2026-12-20)
+
+Extensions:
+* Chrome extensions, run by Xenon itself in Rust: content scripts, background scripts (MV2 pages and MV3
+  service workers, run as hidden pages), popups, options pages, storage, messaging, badges and the tabs/scripting/runtime APIs most
+  extensions use.
+* Install from the Chrome Web Store (paste the link), from a .crx or .zip file, or load an unpacked folder
+  (with Reload for extension developers).
+* Make your own: Extensions › Create your own: pick the sites, write JavaScript and/or CSS, save.
+  Edit it any time.
+* Extension buttons sit in the toolbar; popups open under them.
+
+Privacy:
+* Fingerprinting protection: tiny per-site, per-session noise in canvas, WebGL and audio readouts.
+* Global Privacy Control (Sec-GPC header and navigator.globalPrivacyControl), on by default.
+* Optional: clear cookies and site data on exit.
+
+Helium-style extras:
+* Address-bar shortcuts: `!yt`, `!w`, `!gh`, `!r`, `!a`, `!maps`, `!i`, `!so`, `!mdn`, `!npm`,
+  `!crates`, `!ddg`, `!g`, e.g. `!yt lofi`.
+* Optional: Ctrl+Tab goes to the last used tab.
+* Tab menu: Close tabs to the left, Unload to free memory.
+
 ## 1.3.0 (2026-12-20)
 
 New:

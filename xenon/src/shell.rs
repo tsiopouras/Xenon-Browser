@@ -377,6 +377,12 @@ wrap_window_delegate! {
                 shell(|s| s.quitting = true);
                 // Extension backgrounds are browsers too: close them, then quit once they are gone.
                 crate::ext::stop_all();
+                if settings::get().clear_on_exit {
+                    if let Some(m) = cef::cookie_manager_get_global_manager(None) {
+                        m.delete_cookies(None, None, None);
+                        m.flush_store(None);
+                    }
+                }
                 on_ui_delayed(400, quit_message_loop);
             }
         }
@@ -917,6 +923,12 @@ pub fn unload_idle_tabs() {
 /// Turn address-bar text into a URL: real URLs and hostnames are opened, anything else is searched.
 pub fn resolve_input(text: &str, search_url: &str) -> String {
     let t = text.trim();
+    // "!yt cats": a shortcut straight to that site's search.
+    if let Some((bang, q)) = t.strip_prefix('!').map(|r| r.split_once(char::is_whitespace).unwrap_or((r, ""))) {
+        if let Some(url) = bang_url(&bang.to_ascii_lowercase()) {
+            return url.replace("%s", &url_encode(q.trim()));
+        }
+    }
     let lower = t.to_ascii_lowercase();
     let has_scheme = ["http://", "https://", "file://", "xenon://", "about:", "chrome://", "view-source:", "data:"].iter().any(|s| lower.starts_with(s));
     if has_scheme {
@@ -944,15 +956,38 @@ pub fn resolve_input(text: &str, search_url: &str) -> String {
     if no_space && looks_domain {
         return format!("https://{t}");
     }
-    let enc: String = t
-        .bytes()
+    search_url.replace("%s", &url_encode(t))
+}
+
+fn url_encode(t: &str) -> String {
+    t.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
             b' ' => "+".into(),
             _ => format!("%{b:02X}"),
         })
-        .collect();
-    search_url.replace("%s", &enc)
+        .collect()
+}
+
+/// Address-bar bangs, as in DuckDuckGo and Helium.
+pub const BANGS: &[(&str, &str)] = &[
+    ("g", "https://www.google.com/search?q=%s"),
+    ("i", "https://www.google.com/search?tbm=isch&q=%s"),
+    ("maps", "https://www.google.com/maps/search/%s"),
+    ("yt", "https://www.youtube.com/results?search_query=%s"),
+    ("w", "https://en.wikipedia.org/w/index.php?search=%s"),
+    ("gh", "https://github.com/search?q=%s"),
+    ("r", "https://www.reddit.com/search/?q=%s"),
+    ("a", "https://www.amazon.com/s?k=%s"),
+    ("so", "https://stackoverflow.com/search?q=%s"),
+    ("mdn", "https://developer.mozilla.org/en-US/search?q=%s"),
+    ("npm", "https://www.npmjs.com/search?q=%s"),
+    ("crates", "https://crates.io/search?q=%s"),
+    ("ddg", "https://duckduckgo.com/?q=%s"),
+];
+
+fn bang_url(bang: &str) -> Option<&'static str> {
+    BANGS.iter().find(|(b, _)| *b == bang).map(|(_, u)| *u)
 }
 
 pub fn navigate(win_id: u32, url: &str) {
@@ -1815,7 +1850,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
             let target = win(win_id, |w| {
                 let n = w.tabs.len();
                 let i = w.tabs.iter().position(|t| t.id == w.active).unwrap_or(0);
+                let recent = (action == "next_tab" && settings::get().ctrl_tab_recent)
+                    .then(|| w.tabs.iter().enumerate().filter(|(_, t)| t.id != w.active).max_by_key(|(_, t)| t.last_active).map(|(k, _)| k))
+                    .flatten();
                 let j = match action {
+                    _ if recent.is_some() => recent.unwrap_or(i),
                     "next_tab" => (i + 1) % n.max(1),
                     "previous_tab" => (i + n.max(1) - 1) % n.max(1),
                     "last_tab" => n.saturating_sub(1),
@@ -2005,10 +2044,11 @@ pub fn toggle_pin(win_id: u32, tab_id: u32) {
     schedule_session_save();
 }
 
-fn close_others(win_id: u32, keep: u32, only_right: bool) {
+/// side: 0 = every other tab, 1 = tabs to the right, -1 = tabs to the left.
+fn close_others(win_id: u32, keep: u32, side: i8) {
     let ids: Vec<u32> = win(win_id, |w| {
         let i = w.tabs.iter().position(|t| t.id == keep).unwrap_or(0);
-        w.tabs.iter().enumerate().filter(|(j, t)| t.id != keep && !t.pinned && (!only_right || *j > i)).map(|(_, t)| t.id).collect()
+        w.tabs.iter().enumerate().filter(|(j, t)| t.id != keep && !t.pinned && (side == 0 || (side > 0 && *j > i) || (side < 0 && *j < i))).map(|(_, t)| t.id).collect()
     })
     .unwrap_or_default();
     for t in ids {
@@ -2393,10 +2433,14 @@ pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
     b.item(&m, if pinned { "Unpin" } else { "Pin" }, None, move || toggle_pin(win_id, tab_id));
     b.item(&m, if muted { "Unmute site" } else { "Mute site" }, None, move || toggle_mute(win_id, tab_id));
     b.item(&m, "Move to new window", None, move || move_to_new_window(win_id, tab_id));
+    if tab_id != active && win(win_id, |w| w.tabs.iter().any(|t| t.id == tab_id && t.view.is_some())).unwrap_or(false) {
+        b.item(&m, "Unload to free memory", None, move || unload_tab(win_id, tab_id));
+    }
     m.add_separator();
     b.item(&m, "Close", keys_for("close_tab").as_deref(), move || close_tab(win_id, tab_id));
-    b.item(&m, "Close other tabs", None, move || close_others(win_id, tab_id, false));
-    b.item(&m, "Close tabs to the right", None, move || close_others(win_id, tab_id, true));
+    b.item(&m, "Close other tabs", None, move || close_others(win_id, tab_id, 0));
+    b.item(&m, "Close tabs to the left", None, move || close_others(win_id, tab_id, -1));
+    b.item(&m, "Close tabs to the right", None, move || close_others(win_id, tab_id, 1));
     m.add_separator();
     b.item(&m, "Reopen closed tab", keys_for("restore_tab").as_deref(), move || restore_closed_tab(win_id));
     show_menu(win_id, b, x, y, MenuAnchorPosition::TOPLEFT);
@@ -2769,6 +2813,9 @@ mod tests {
         assert_eq!(resolve_input("c++", s), "https://duckduckgo.com/?q=c%2B%2B");
         assert_eq!(resolve_input("file.txt", s), "https://file.txt"); // .txt looks like a TLD, as in other browsers
         assert_eq!(resolve_input("what is 1.5", s), "https://duckduckgo.com/?q=what+is+1.5");
+        assert_eq!(resolve_input("!yt lofi beats", s), "https://www.youtube.com/results?search_query=lofi+beats");
+        assert_eq!(resolve_input("!GH xenon", s), "https://github.com/search?q=xenon");
+        assert_eq!(resolve_input("!nope x", s), "https://duckduckgo.com/?q=%21nope+x");
         assert_eq!(resolve_input("abcdef.onion", s), "http://abcdef.onion");
         assert!(newer_version("v1.10.0", "1.9.2"));
         assert!(!newer_version("v1.2.0", "1.2.0"));

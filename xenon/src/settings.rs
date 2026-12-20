@@ -57,6 +57,10 @@ pub struct Settings {
     pub fingerprint_noise: bool,
     /// Send Global Privacy Control (Sec-GPC: 1 and navigator.globalPrivacyControl).
     pub global_privacy_control: bool,
+    /// Delete cookies when Xenon closes, and caches and site storage before the next start.
+    pub clear_on_exit: bool,
+    /// Ctrl+Tab jumps to the most recently used tab instead of the next one.
+    pub ctrl_tab_recent: bool,
     pub vertical_tabs: bool,
     /// Side tabs on the right edge instead of the left.
     pub tabs_right: bool,
@@ -128,6 +132,8 @@ impl Default for Settings {
             check_updates: false,
             fingerprint_noise: true,
             global_privacy_control: true,
+            clear_on_exit: false,
+            ctrl_tab_recent: false,
             vertical_tabs: false,
             tabs_right: false,
             tabs_icons: false,

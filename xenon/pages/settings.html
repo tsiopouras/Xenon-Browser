@@ -155,6 +155,9 @@ const sections = [
     clearRow(),
     toggle('block_third_party_cookies', 'Block third-party cookies'),
     toggle('webrtc_protect', 'Protect local IP addresses from WebRTC'),
+    toggle('global_privacy_control', 'Send Global Privacy Control', 'Tells sites not to sell or share your data. Legally binding in some places, such as California.'),
+    toggle('fingerprint_noise', 'Fingerprinting protection', 'Adds tiny random noise to canvas, WebGL and audio readouts, different per site and session, so sites can’t recognise your device by them.'),
+    toggle('clear_on_exit', 'Clear cookies and site data on exit', 'Signs you out of everything. Cookies go when Xenon closes; caches and site storage are wiped before the next start.'),
     toggle('do_not_track', 'Send “Do Not Track”', 'Most sites ignore it.'),
     toggle('strip_tracking_params', 'Remove tracking from links', 'Strips utm_*, fbclid, gclid, msclkid and similar parameters from every address you open.'),
     toggle('google_components', 'Download Chromium components from Google', 'Off by default for privacy. Turn on for Netflix/Spotify-style protected video (Widevine) and Chromium’s certificate revocation list. Restart Xenon to apply.'),
@@ -208,9 +211,11 @@ const sections = [
   ]],
   ['search', 'Search', () => [
     toggle('check_updates', 'Check for updates', 'Once a day, asks GitHub whether a newer Xenon is out and tells you. Off by default: Xenon contacts no one on its own.'),
+    note('Shortcuts: start with !yt, !w, !gh, !r, !a, !maps, !i, !so, !mdn, !npm, !crates, !ddg or !g, then your search. “!yt lofi” searches YouTube.'),
     toggle('search_suggestions', 'Search suggestions', 'Sends what you type to your search engine. Never in incognito or Tor windows.'),
   ]],
   ['tabs', 'Tabs', () => [
+    toggle('ctrl_tab_recent', 'Ctrl+Tab goes to the last used tab', 'Instead of the next tab to the right.'),
     toggle('memory_saver', 'Unload inactive tabs', 'Frees memory; a tab reloads when you return to it.'),
     select('unload_after_minutes', 'Unload after', [[10, '10 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours']], null, true),
     row('Tab position', null, seg('vertical_tabs', [[false, 'Top'], [true, 'Side']])),

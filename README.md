@@ -36,6 +36,11 @@ Your data lives in `%LOCALAPPDATA%\Xenon\Profiles\<profile>`.
 * **Private windows** (Ctrl+Shift+N) and **Tor windows** (Alt+Shift+N) are coloured differently and
   labelled *Private* / *Tor*.
 
+* **Extensions** (main menu › Extensions): install Chrome extensions from the Web Store, a .crx/.zip or an
+  unpacked folder, or write your own in Extensions › Create your own.
+* **Address-bar shortcuts:** `!yt lofi`, `!w`, `!gh`, `!r`, `!a`, `!maps` and more (list in Settings › Search).
+* **Privacy:** fingerprinting protection and Global Privacy Control are on by default; clear-on-exit is one switch away.
+
 ## What works, honestly
 
 ### Implemented and tested
@@ -88,8 +93,6 @@ Windows-only code that was compiled but not executed:
 
 ### Not implemented
 
-* **Chrome extensions.** CEF only supports extensions in Chromium's own browser windows, which Xenon
-  replaces with its own interface, so the Chrome Web Store cannot be supported in this architecture.
 * **Sync.** There is no sync server. Move data by exporting bookmarks and making an encrypted vault backup.
 * **Address and payment-card autofill** (login autofill works). **Passkey management** is not
   implemented; websites can still use Windows Hello passkeys through Chromium's own WebAuthn support,
@@ -100,7 +103,10 @@ Windows-only code that was compiled but not executed:
 * **Google Safe Browsing** needs Google API keys; Shields' malware and phishing lists are used instead.
 * **DRM video (Widevine)** needs Chromium's component downloads from Google, which are off by default for privacy.
   Turn on *Settings › Privacy › Download Chromium components from Google* for Netflix, Spotify and similar.
-* **Fingerprinting protection** is not implemented yet.
+* **Chrome extensions** run on Xenon's own extension engine, not Chromium's, so only the common APIs exist
+  (storage, messaging, tabs, scripting, action, i18n, permissions). Extensions that need webRequest,
+  declarativeNetRequest, native messaging, devtools or offscreen documents will not fully work.
+  Installing from the Web Store was not tested end to end here (no access to Google's download server).
 * **Tor Browser's anti-fingerprinting.** Xenon's Tor windows give network anonymity via Tor, but do not
   include Tor Browser's anti-fingerprinting protections. Use Tor Browser for high-risk situations.
 * **Incognito is not anonymity.** It does not hide you from websites, your network or your provider.

@@ -145,6 +145,9 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
     ext::init(&root);
 
     let chromium_root = root.join("Chromium");
+    if settings::get().clear_on_exit {
+        clear_site_data(&chromium_root.join("Default"));
+    }
     let settings = Settings {
         no_sandbox: 0,
         root_cache_path: CefString::from(chromium_root.to_string_lossy().as_ref()),
@@ -179,5 +182,15 @@ mod tests {
         assert_eq!(url_from_args(&b).as_deref(), Some("https://y.test/"));
         let c: Vec<String> = ["xenon", "--xenon-profile=Work"].iter().map(|s| s.to_string()).collect();
         assert_eq!(url_from_args(&c), None);
+    }
+}
+
+/// "Clear on exit": Chromium holds these open while it runs, so they go before the next start.
+fn clear_site_data(dir: &std::path::Path) {
+    for d in ["Cache", "Code Cache", "GPUCache", "Local Storage", "Session Storage", "IndexedDB", "Service Worker", "File System", "blob_storage", "WebStorage", "Shared Dictionary"] {
+        let _ = std::fs::remove_dir_all(dir.join(d));
+    }
+    for f in ["Network/Cookies", "Network/Cookies-journal", "Cookies", "Cookies-journal"] {
+        let _ = std::fs::remove_file(dir.join(f));
     }
 }

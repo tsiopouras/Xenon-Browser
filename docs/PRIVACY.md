@@ -42,6 +42,7 @@ at the cost of regular contact with Google's update servers.
 * Your search engine: when you search, and while typing if *search suggestions* is on (never in private or Tor windows).
 * `easylist.to`, `malware-filter.gitlab.io` and `raw.githubusercontent.com` (uBlock Origin lists, Brave's scriptlets) every 4 days, for filter-list updates.
 * Favicons of open tabs, from the site that declared them.
+* `clients2.google.com` (and Google's download servers it redirects to), only when you install an extension from the Chrome Web Store.
 
 ## Not covered yet
 

@@ -160,10 +160,16 @@ wrap_app! {
                 // media-router discovery traffic. Measured with --log-net-log (docs/PRIVACY.md).
                 cl.append_switch(Some(&cs("no-pings")));
                 cl.append_switch(Some(&cs("disable-domain-reliability")));
+                // Lightweight (measured, docs/PERFORMANCE.md): no spare renderer kept warm, no navigation
+                // predictor, prerender, prewarming or ad tagging, no AI/lens/caption services.
                 cl.append_switch_with_value(
                     Some(&cs("disable-features")),
-                    Some(&cs("HttpDiskCachePrewarming,NetworkTimeServiceQuerying,PreconnectToSearch,SearchPrefetchServicePrefetching,OptimizationHints,AutofillServerCommunication,MediaRouter")),
+                    Some(&cs("HttpDiskCachePrewarming,NetworkTimeServiceQuerying,PreconnectToSearch,SearchPrefetchServicePrefetching,OptimizationHints,AutofillServerCommunication,MediaRouter,\
+                              SpareRendererForSitePerProcess,NavigationPredictor,Prerender2,Prewarm,AdTagging,PreloadTopChromeWebUI,FencedFrames,\
+                              LensOverlay,Glic,EnableCompose,LiveCaption,ChromeStructuredMetrics")),
                 );
+                // Tabs of the same site share one renderer; different sites stay isolated from each other.
+                cl.append_switch(Some(&cs("process-per-site")));
                 if !settings::get().google_components {
                     // Component updates (Widevine, CRLSet) come from Google servers; opt-in in Settings › Privacy.
                     cl.append_switch(Some(&cs("disable-component-update")));

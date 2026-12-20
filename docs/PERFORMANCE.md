@@ -2,18 +2,32 @@
 
 ## Measured
 
-Linux harness: Xvfb, software rendering, 4 vCPU, a release build of the same code as Windows.
-Memory is the summed PSS of all processes (`/proc/<pid>/smaps_rollup`), read 8–10 s after load.
+Linux harness: Xvfb, software rendering, 4 vCPU, the same code as Windows. Fresh profiles.
+Memory is the summed PSS of all processes (`/proc/<pid>/smaps_rollup`): one tab read 18 s after start,
+five tabs read 15 s after opening four local pages next to the start page. Each figure was repeated
+and matched within 4 MB.
 
-| | Xenon 1.0.0 | Chrome for Testing 158.0.8127.88 |
+| | Xenon 1.2 | Chrome for Testing 158.0.8127.88 |
 |---|---|---|
-| 1 tab, idle | 254 MB, 8 processes | 475 MB, 14 processes |
-| 5 tabs (one local site) | 288 MB, 9 processes | 553 MB, 23 processes |
-| Warm start until the page is titled (3 runs) | 286 / 307 / 364 ms | 285 / 271 / 316 ms |
-| First-ever start (profile creation) | ~6.3 s | not measured |
+| 1 tab, idle | 248 MB, 6 processes | ~507 MB, 15 processes |
+| 5 tabs (start page + four pages of one local site) | 264 MB, 7 processes | ~503 MB, 17 processes |
 
-Shields (bundled lists): 121 ms to build the engines on a background thread, about 20 MB, and
-2.0 µs per request (10,000 lookups in 20 ms).
+These totals include Shields (EasyList, EasyPrivacy, uBlock Origin's lists and scriptlets, malware
+lists), which live in the browser process.
+
+### What the lightweight switches bought (measured one by one, same scenarios)
+
+| Change | 1 tab | 5 tabs |
+|---|---|---|
+| Before (1.2.0 defaults) | 256 MB, 7 processes | 296 MB, 11 processes |
+| No spare renderer kept warm (`SpareRendererForSitePerProcess` off) | −8 MB, −1 process | −7 MB, −1 process |
+| One renderer per site (`--process-per-site`; different sites stay isolated) | ±0 | −25 MB, −3 processes |
+| Navigation predictor, prerender, prewarm, ad tagging, fenced frames, AI/lens/caption services off | ±0 (less CPU per page) | ±0 |
+| Back-forward cache off: **not adopted** (no gain here, slower Back) | ±0 | ±0 |
+| All adopted together | **248 MB, 6** | **264 MB, 7** |
+
+Earlier (Xenon 1.0.0, a different five-tab set): 254 MB / 288 MB against Chrome's 475 MB / 553 MB.
+Warm start until the page is titled was 286 / 307 / 364 ms against Chrome's 285 / 271 / 316 ms.
 
 **Not measured:** Windows, battery, scrolling frame times, installer download time, or comparisons with
 Edge, Firefox or Brave. Treat the table as an indication of Xenon's overhead over the same engine, not as
@@ -22,8 +36,9 @@ a Windows benchmark.
 ## Lightweight by design
 
 * Inactive tabs unload after 30 minutes by default (configurable), and restored tabs load only when opened.
-* Shields add no per-request hook at all when switched off. The malware list is the domain variant
-  (42 KB rather than 26 MB), which cut Shields' memory from 52 MB to 20 MB.
+* Shields add no per-request hook at all when switched off. Lists are combined into one engine per
+  category, and scriptlet resources are loaded once (into the ad engine), not per list. The malware list
+  is the domain variant (42 KB rather than 26 MB).
 * Tor (Arti) is a separate executable, started only when a Tor window opens.
 * UI updates are coalesced to one per frame, and there is no polling: everything is event-driven
   except a 60 s maintenance timer (tab unloading, stats flush).

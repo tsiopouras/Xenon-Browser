@@ -46,20 +46,20 @@ input and inspected through the DevTools protocol:
 | Area | What |
 |---|---|
 | Engine | Chromium 158 rendering, JavaScript, WebAssembly, HTTPS, media (Chromium Embedded Framework 158.0.7) |
-| Windows & tabs | Frameless Xenon windows; new/close/duplicate/pin/mute tabs; drag to reorder; reopen closed tab; move tab to new window; popups and `target=_blank` become tabs (opener kept); background tabs unload after inactivity (configurable); restored tabs load lazily |
-| Address bar | URL-vs-search detection (unit-tested), suggestions popup (tabs, bookmarks, history, search engine), keyboard navigation, security indicator, loading progress |
+| Windows & tabs | Frameless Xenon windows; tabs on top, left, right or as icons only, optionally hidden until the pointer reaches them; split view (two tabs side by side); Ctrl/middle-click opens background tabs; new/close/duplicate/pin/mute tabs; drag to reorder; reopen closed tab; move tab to new window; popups and `target=_blank` become tabs (opener kept); background tabs unload after inactivity (configurable); restored tabs load lazily |
+| Address bar | URL-vs-search detection (unit-tested), suggestions popup (tabs, bookmarks, history, Google suggestions if enabled); searches with Google, Tor windows with DuckDuckGo's onion service, keyboard navigation, security indicator, loading progress |
 | Navigation | Back/forward/reload/stop, find in page with match count, per-tab zoom, full screen, view source, print, save page, developer tools |
 | Bookmarks | Folders (nested), add/edit/delete/move/reorder (drag), search, duplicate detection, bookmarks bar with folder menus, import from Chrome/Edge/Brave/Vivaldi/Opera bookmark files and any HTML bookmark export, export to HTML |
 | History | Date-grouped, searchable, select-and-delete, per-site filter, configurable retention, clear by time range |
 | Downloads | Real progress, speed and time left, pause/resume/cancel/retry, open, show in folder, delete file (with confirmation), download list, completion/failure notice in the toolbar, default/custom folder, **ask where to save each file** (operating-system Save dialog) |
 | Password vault | Argon2id + XChaCha20-Poly1305 encrypted vault, master password, auto-lock, save prompt on sign-in, autofill on matching sites, generator, strength meter, reuse detection, search, edit, delete, secure notes, CSV import, encrypted backup, master-password change, re-authentication before revealing a password |
-| Shields | Brave's Rust `adblock` engine with EasyList, EasyPrivacy, URLhaus (malware) and phishing lists bundled; network blocking; cosmetic filtering (site-specific and generic); custom rules; per-site toggle; real per-page and total counters |
+| Shields | Brave's Rust `adblock` engine with EasyList, EasyPrivacy, uBlock Origin's lists (filters, quick fixes, unbreak, privacy, badware), URLhaus and phishing lists bundled; uBlock Origin's scriptlets (`##+js`, e.g. YouTube) and redirect resources; network blocking; cosmetic filtering (site-specific and generic); custom rules; per-site toggle; real per-page and total counters |
 | Privacy | No background traffic to Google while idle (measured, see [docs/PRIVACY.md](docs/PRIVACY.md)); click-tracking parameters (`utm_*`, `fbclid`, `gclid`…) stripped from every navigation; no link prefetching; private windows (in-memory profile, no history, no top sites); third-party cookie blocking; WebRTC IP protection; clear browsing data (history, downloads, cookies and site data, cache, passwords, permissions; hour / day / week / 4 weeks / all time) |
 | Permissions | Xenon prompts for camera, microphone, location, notifications and others; remembered per site; reset in Settings |
 | Tor | Tor windows run through Arti (the Tor Project's Rust Tor client), started on demand. Verified: Arti starts with Xenon's config, Xenon shows Arti's bootstrap progress, and Tor-window traffic goes to Arti's SOCKS port with no direct fallback. If Tor stops, pages fail rather than connecting directly. New identity closes Tor windows and restarts Tor |
 | Shortcuts | Every default from the brief (Ctrl+T/N/Shift+N/W/Shift+T/L/D/H/J/R, Ctrl+Tab, Ctrl+1…9, Ctrl+Shift+Delete, F11, …) plus more, all remappable or disableable in Settings |
 | Start page & startup | Minimal start page (clock, frequent sites, bookmarks; each optional); startup: start page / continue where I left off / specific pages / blank; home page; new-tab page |
-| First run | Tab position, theme, dark pages, search engine, download prompt, bookmark and password import, default browser |
+| First run | Step-by-step setup: tab layout, look, bookmark import (Chromium family by profile, Firefox family), privacy choices, default browser |
 | Profiles | Separate profiles (each its own data and settings), opened side by side |
 
 ### Built for Windows but not run on Windows in this delivery
@@ -113,10 +113,11 @@ The reference is *Chrome for Testing 158*, the same Chromium major version.
 
 | | Xenon | Chrome for Testing 158 |
 |---|---|---|
-| Memory, 1 tab, idle | **254 MB** (8 processes) | 475 MB (14 processes) |
-| Memory, 5 tabs | **288 MB** (9 processes) | 553 MB (23 processes) |
-| Warm start to first page | 286–364 ms | 271–316 ms |
-| Shields filter engines (4 lists) | 121 ms to load (background), ~20 MB, 2 µs per request | — |
+| Memory, 1 tab, idle | **248 MB** (6 processes) | ~507 MB (15 processes) |
+| Memory, 5 tabs (start page + 4 pages of one site) | **264 MB** (7 processes) | ~503 MB (17 processes) |
+| Warm start to first page (1.0.0) | 286–364 ms | 271–316 ms |
+
+Xenon's totals include Shields (EasyList, EasyPrivacy, uBlock Origin's lists and scriptlets).
 
 Windows numbers, and comparisons with Edge, Firefox and Brave, were **not** measured. See
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the method.

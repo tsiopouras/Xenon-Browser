@@ -31,6 +31,15 @@ h1{font-size:30px;font-weight:650;letter-spacing:-.025em}
 .seg button{border:0;background:none;border-radius:9px;padding:6px 14px;font-size:12.5px;color:var(--muted)}
 .seg button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .sub{font-size:12.5px;color:var(--muted);display:block;margin-top:2px}
+.imp{display:flex;flex-direction:column;gap:10px;padding:12px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:7px 12px 7px 9px;border-radius:999px;background:var(--hover);font-size:12.5px;cursor:pointer;box-shadow:inset 0 0 0 1.5px transparent;transition:box-shadow .12s,background .12s}
+.chip input{appearance:none;width:15px;height:15px;margin:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted);display:grid;place-items:center;cursor:pointer}
+.chip input:checked{background:var(--accent);box-shadow:none}
+.chip input:checked::after{content:'';width:7px;height:4px;border:solid #fff;border-width:0 0 1.6px 1.6px;transform:translateY(-1px) rotate(-45deg)}
+.chip:has(input:checked){background:var(--card);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.chip.done{opacity:.6}
+.imp .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .actions{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
 .actions .primary{padding:10px 22px;border-radius:14px;font-size:14px}
 </style>
@@ -56,7 +65,12 @@ h1{font-size:30px;font-weight:650;letter-spacing:-.025em}
     <div class="step"><span>Ask where to save each download</span><input id="ask" class="switch" type="checkbox"></div>
   </section>
   <section class="card">
-    <div class="step"><span>Bring your bookmarks<span class="sub" id="impres">From an installed browser or an exported bookmarks file</span></span><div class="inline"><select id="impb" aria-label="Import bookmarks from"><option value="">Choose…</option></select><button id="impfile">File…</button><input id="impf" type="file" accept=".html,.htm,.json" hidden></div></div>
+    <div class="imp">
+      <span>Bring your bookmarks<span class="sub" id="impres">Pick the browsers to import from. Tap again to unselect.</span></span>
+      <div class="chips" id="impb" role="group" aria-label="Browsers to import bookmarks from"></div>
+      <div class="row"><button class="link" id="impfile">From an exported file…</button><button id="impgo" disabled>Import</button></div>
+      <input id="impf" type="file" accept=".html,.htm,.json" hidden>
+    </div>
     <div class="step"><span>Saved passwords<span class="sub">Export a CSV from your old browser, then import it</span></span><button id="imppw">Import CSV…</button></div>
     <div class="step" id="defrow"><span>Make Xenon your default browser<span class="sub">Windows asks you to confirm</span></span><button id="def">Set as default</button></div>
   </section>
@@ -79,8 +93,12 @@ api('state').then(st => {
   $('engine').onchange = () => set({search_engine: $('engine').value});
   $('ask').checked = S.ask_download;
   $('dark').checked = S.force_dark_pages;
-  st.browsers.forEach(b => $('impb').append(new Option(b, b)));
-  if (!st.browsers.length) $('impb').hidden = true;
+  st.browsers.forEach(b => {
+    const l = document.createElement('label'); l.className = 'chip';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.value = b;
+    l.append(c, document.createTextNode(b)); $('impb').append(l);
+  });
+  if (!st.browsers.length) res('No other browsers found on this PC. You can import an exported bookmarks file.');
   if (!st.default_browser.supported) $('defrow').hidden = true;
   if (st.default_browser.is_default) { $('def').textContent = 'Xenon is default'; $('def').disabled = true; }
 });
@@ -89,7 +107,18 @@ document.querySelectorAll('#theme button').forEach(b => b.onclick = () => { S.th
 $('ask').onchange = e => set({ask_download: e.target.checked});
 $('dark').onchange = e => { S.force_dark_pages = e.target.checked; paint(S); set({force_dark_pages: S.force_dark_pages}); };
 const res = t => $('impres').textContent = t;
-$('impb').onchange = e => { const b = e.target.value; if (b) api('action/bookmark_import_browser', {browser: b}).then(r => res(r.error || `Imported ${r.count} bookmarks from ${b}`)); };
+const picked = () => [...document.querySelectorAll('#impb input:checked')];
+$('impb').onchange = () => { $('impgo').disabled = !picked().length; };
+$('impgo').onclick = async () => {
+  $('impgo').disabled = true;
+  const out = [];
+  for (const c of picked()) {
+    const r = await api('action/bookmark_import_browser', {browser: c.value});
+    out.push(r.error ? `${c.value}: ${r.error}` : `${r.count} from ${c.value}`);
+    c.checked = false; c.disabled = true; c.parentElement.classList.add('done');
+  }
+  res('Imported ' + out.join(', '));
+};
 $('impfile').onclick = () => $('impf').click();
 $('impf').onchange = async e => { const f = e.target.files[0]; if (f) { const r = await api('action/bookmark_import', {text: await f.text()}); res(r.error || `Imported ${r.count} bookmarks`); } };
 $('imppw').onclick = () => api('action/open', {url: 'xenon://passwords', new_tab: true});

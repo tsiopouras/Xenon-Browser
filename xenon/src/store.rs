@@ -276,6 +276,83 @@ impl Bookmarks {
         }
         count
     }
+    /// Import a Firefox-family bookmark backup (the JSON inside a .jsonlz4 file).
+    pub fn import_firefox(&mut self, json: &str, folder_title: &str) -> usize {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return 0 };
+        let Ok(root) = self.add(OTHER, folder_title, None) else { return 0 };
+        fn walk(b: &mut Bookmarks, node: &serde_json::Value, parent: u64, count: &mut usize) {
+            for c in node["children"].as_array().into_iter().flatten() {
+                let title = c["title"].as_str().unwrap_or("");
+                match c["type"].as_str() {
+                    Some("text/x-moz-place") => {
+                        let url = c["uri"].as_str().unwrap_or("");
+                        let ok = url.starts_with("http") || url.starts_with("file") || url.starts_with("ftp");
+                        if ok && b.find_url(url).is_none() && b.add(parent, if title.is_empty() { url } else { title }, Some(url)).is_ok() {
+                            *count += 1;
+                        }
+                    }
+                    Some("text/x-moz-place-container") => {
+                        if let Ok(id) = b.add(parent, title, None) {
+                            walk(b, c, id, count);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut count = 0;
+        // Like the Chromium import: the menu, toolbar, other and mobile roots go straight into one folder.
+        for top in v["children"].as_array().into_iter().flatten() {
+            walk(self, top, root, &mut count);
+        }
+        count
+    }
+}
+
+/// Decode Mozilla's .jsonlz4 format: "mozLz40\0", a 4-byte decompressed size, then one LZ4 block.
+pub fn mozlz4(data: &[u8]) -> Option<Vec<u8>> {
+    let body = data.strip_prefix(b"mozLz40\0")?;
+    let size = u32::from_le_bytes(body.get(..4)?.try_into().ok()?) as usize;
+    lz4_block(body.get(4..)?, size)
+}
+
+fn lz4_block(src: &[u8], size: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(size.min(64 << 20));
+    let mut i = 0;
+    let len = |i: &mut usize, mut n: usize| -> Option<usize> {
+        if n == 15 {
+            loop {
+                let b = *src.get(*i)?;
+                *i += 1;
+                n += b as usize;
+                if b != 255 {
+                    break;
+                }
+            }
+        }
+        Some(n)
+    };
+    while i < src.len() {
+        let token = src[i];
+        i += 1;
+        let lit = len(&mut i, (token >> 4) as usize)?;
+        out.extend_from_slice(src.get(i..i + lit)?);
+        i += lit;
+        if i >= src.len() {
+            break; // the last sequence is literals only
+        }
+        let offset = u16::from_le_bytes([src[i], *src.get(i + 1)?]) as usize;
+        i += 2;
+        let m = len(&mut i, (token & 15) as usize)? + 4;
+        if offset == 0 || offset > out.len() || out.len() + m > size {
+            return None;
+        }
+        let start = out.len() - offset;
+        for k in 0..m {
+            out.push(out[start + k]); // byte by byte: matches may overlap their own output
+        }
+    }
+    (out.len() == size).then_some(out)
 }
 
 impl Default for Bookmarks {
@@ -538,5 +615,34 @@ mod tests {
         assert_eq!(history_search("", 10).len(), 1);
         history_clear_since(0);
         assert!(history_search("", 10).is_empty());
+    }
+
+    #[test]
+    fn mozlz4_decodes_literals_and_overlapping_matches() {
+        // "abc", then a 6-byte match at offset 3 (overlaps its own output), then literal "!".
+        let block = [0x32, b'a', b'b', b'c', 3, 0, 0x10, b'!'];
+        let mut file = b"mozLz40\0".to_vec();
+        file.extend_from_slice(&10u32.to_le_bytes());
+        file.extend_from_slice(&block);
+        assert_eq!(mozlz4(&file).as_deref(), Some(&b"abcabcabc!"[..]));
+        assert_eq!(mozlz4(b"not lz4"), None);
+        file[8] = 11; // wrong declared size
+        assert_eq!(mozlz4(&file), None);
+    }
+
+    #[test]
+    fn firefox_backup_import() {
+        let json = r#"{"title":"","type":"text/x-moz-place-container","children":[
+            {"title":"menu","type":"text/x-moz-place-container","children":[
+                {"title":"Rust","type":"text/x-moz-place","uri":"https://www.rust-lang.org/"},
+                {"type":"text/x-moz-place-separator"},
+                {"title":"Recent","type":"text/x-moz-place","uri":"place:sort=8"}]},
+            {"title":"toolbar","type":"text/x-moz-place-container","children":[
+                {"title":"Docs","type":"text/x-moz-place-container","children":[
+                    {"title":"","type":"text/x-moz-place","uri":"https://doc.rust-lang.org/"}]}]}]}"#;
+        let mut b = Bookmarks::new();
+        assert_eq!(b.import_firefox(json, "From Firefox"), 2);
+        assert!(b.find_url("https://doc.rust-lang.org/").is_some());
+        assert!(b.find_url("place:sort=8").is_none());
     }
 }

@@ -1,132 +1,78 @@
-import { motion, useScroll, useTransform } from 'framer-motion'
-import { DOWNLOAD_URL, GITHUB_URL, VERSION, display } from '../site'
+import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion'
+import { C, DOWNLOAD_URL, GITHUB_URL, INSTALLER_SIZE, MEASURED, VERSION, body, display } from '../site'
 
-const label: React.CSSProperties = {
-  fontSize: '10.5px', fontWeight: 500, letterSpacing: '0.16em', textTransform: 'uppercase',
-  color: 'rgba(222,214,240,0.6)', fontFamily: "'Inter', sans-serif", textDecoration: 'none',
-}
-
-function Social({ path, href, name }: { path: string; href: string; name: string }) {
+function Chip({ children, style, delay }: { children: React.ReactNode; style: React.CSSProperties; delay: number }) {
   return (
-    <a href={href} aria-label={name} target="_blank" rel="noreferrer" style={{ display: 'flex' }}>
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="rgba(222,214,240,0.72)" xmlns="http://www.w3.org/2000/svg">
-        <path d={path} />
-      </svg>
-    </a>
+    <motion.div
+      initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1, y: [0, -6, 0] }}
+      transition={{ opacity: { delay, duration: 0.6 }, scale: { delay, duration: 0.6 }, y: { delay: delay + 0.6, duration: 5, repeat: Infinity, ease: 'easeInOut' } }}
+      className="hidden md:flex"
+      style={{ position: 'absolute', alignItems: 'center', gap: '8px', padding: '9px 13px', borderRadius: '12px', background: 'rgba(23,16,32,0.78)', border: '1px solid rgba(185,154,239,0.25)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', fontFamily: body, fontSize: '12.5px', color: '#fff', boxShadow: '0 14px 40px -14px rgba(0,0,0,0.8)', whiteSpace: 'nowrap', ...style }}
+    >
+      {children}
+    </motion.div>
   )
 }
 
+const dot = (c: string) => <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: c, boxShadow: `0 0 10px ${c}` }} />
+
 export default function Hero() {
-  const { scrollY } = useScroll()
-  const contentY = useTransform(scrollY, [0, 700], [0, 140])
-  const contentOpacity = useTransform(scrollY, [0, 520], [1, 0])
-  const bgScale = useTransform(scrollY, [0, 900], [1.08, 1.22])
-
+  // The browser window leans gently toward the pointer.
+  const mx = useMotionValue(0), my = useMotionValue(0)
+  const rx = useSpring(useTransform(my, [-0.5, 0.5], [7, -3]), { stiffness: 120, damping: 18 })
+  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-14, -4]), { stiffness: 120, damping: 18 })
   return (
-    <section id="top" style={{ position: 'relative', width: '100%', height: '100vh', minHeight: '640px', overflow: 'hidden', background: '#09070F' }}>
-      {/* Cinematic layer: a real Xenon screenshot, blurred, drifting slowly under purple light */}
-      <motion.div style={{ position: 'absolute', inset: '-6%', scale: bgScale }}>
-        <motion.div
-          animate={{ x: ['-2%', '2%', '-2%'], y: ['-1.5%', '1%', '-1.5%'] }}
-          transition={{ duration: 28, repeat: Infinity, ease: 'easeInOut' }}
-          style={{ position: 'absolute', inset: 0, backgroundImage: 'url(/hero-backdrop.webp)', backgroundSize: 'cover', backgroundPosition: 'center', filter: 'blur(14px) saturate(1.2)', opacity: 0.55 }}
-        />
-      </motion.div>
-      <motion.div
-        aria-hidden
-        animate={{ opacity: [0.55, 0.85, 0.55], scale: [1, 1.08, 1] }}
-        transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
-        style={{ position: 'absolute', left: '8%', top: '18%', width: '46vw', height: '46vw', borderRadius: '50%', background: 'radial-gradient(circle, rgba(113,56,184,0.42) 0%, transparent 62%)', filter: 'blur(30px)' }}
-      />
-      <motion.div
-        aria-hidden
-        animate={{ opacity: [0.45, 0.75, 0.45], scale: [1.06, 1, 1.06] }}
-        transition={{ duration: 15, repeat: Infinity, ease: 'easeInOut' }}
-        style={{ position: 'absolute', right: '4%', top: '28%', width: '40vw', height: '40vw', borderRadius: '50%', background: 'radial-gradient(circle, rgba(185,154,239,0.22) 0%, transparent 60%)', filter: 'blur(36px)' }}
-      />
+    <section id="top" onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); mx.set((e.clientX - r.left) / r.width - 0.5); my.set((e.clientY - r.top) / r.height - 0.5) }}
+      style={{ position: 'relative', minHeight: '100vh', overflow: 'hidden', display: 'flex', alignItems: 'center', padding: '110px 24px 80px' }}>
+      {/* Plasma glow and the lit gas tube */}
+      <motion.div aria-hidden animate={{ opacity: [0.5, 0.85, 0.5] }} transition={{ duration: 9, repeat: Infinity }} style={{ position: 'absolute', right: '-8%', top: '8%', width: '62vw', height: '62vw', borderRadius: '50%', background: 'radial-gradient(circle, rgba(113,56,184,0.38) 0%, rgba(113,56,184,0.08) 45%, transparent 68%)', filter: 'blur(20px)' }} />
+      <div aria-hidden style={{ position: 'absolute', left: '-10%', bottom: '-30%', width: '50vw', height: '50vw', borderRadius: '50%', background: 'radial-gradient(circle, rgba(185,154,239,0.12), transparent 65%)' }} />
+      <div aria-hidden className="tube hidden lg:block" style={{ position: 'absolute', left: 0, right: 0, bottom: '9%', height: '2px' }} />
+      <div aria-hidden style={{ position: 'absolute', inset: 0, backgroundImage: 'radial-gradient(rgba(185,154,239,0.10) 1px, transparent 1px)', backgroundSize: '28px 28px', maskImage: 'radial-gradient(ellipse at 70% 40%, #000 10%, transparent 65%)', WebkitMaskImage: 'radial-gradient(ellipse at 70% 40%, #000 10%, transparent 65%)' }} />
 
-      {/* Overlays */}
-      <div style={{ position: 'absolute', inset: 0, background: 'rgba(9,7,15,0.36)' }} />
-      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, rgba(9,7,15,0.42) 0%, transparent 24%, transparent 58%, rgba(9,7,15,0.92) 100%)' }} />
-      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to right, rgba(9,7,15,0.35) 0%, transparent 20%, transparent 80%, rgba(9,7,15,0.35) 100%)' }} />
-      <div style={{ position: 'absolute', top: '-14%', left: '50%', transform: 'translateX(-50%)', width: '1000px', height: '720px', background: 'radial-gradient(ellipse at 50% 30%, rgba(113,56,184,0.16) 0%, transparent 68%)', pointerEvents: 'none' }} />
-
-      {/* Centered lockup */}
-      <motion.div style={{ y: contentY, opacity: contentOpacity, position: 'relative', zIndex: 10, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '0 24px' }}>
-        {/* Brand */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.1, ease: 'easeOut' }}
-          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', marginBottom: '26px' }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '11px' }}>
-            <img src="/logo.svg" alt="" width={22} height={22} style={{ borderRadius: '6px', boxShadow: '0 0 22px rgba(113,56,184,0.55)' }} />
-            <span style={{ fontSize: '15px', fontWeight: 600, letterSpacing: '0.28em', textTransform: 'uppercase', color: '#fff', fontFamily: display, paddingLeft: '0.28em' }}>Xenon</span>
-          </div>
-          <span style={{ fontSize: '10px', fontWeight: 500, letterSpacing: '0.34em', textTransform: 'uppercase', color: 'rgba(222,214,240,0.65)', fontFamily: "'Inter', sans-serif", paddingLeft: '0.34em' }}>Built in Rust</span>
-        </motion.div>
-
-        {/* Headline */}
-        <motion.h1
-          initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.85, delay: 0.24, ease: 'easeOut' }}
-          style={{ margin: 0, fontFamily: display, color: '#fff', textShadow: '0 2px 40px rgba(0,0,0,0.35)' }}
-        >
-          <span style={{ display: 'block', fontWeight: 300, fontSize: 'clamp(3.3rem, 9vw, 7rem)', lineHeight: 1, letterSpacing: '-0.035em' }}>Browsing,</span>
-          <span style={{ display: 'block', fontWeight: 800, fontSize: 'clamp(3.3rem, 9vw, 7rem)', lineHeight: 1.02, letterSpacing: '-0.045em', background: 'linear-gradient(100deg, #FFFFFF 8%, #D9C8FA 40%, #B99AEF 64%, #7138B8 96%)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent', paddingBottom: '0.06em' }}>lightened.</span>
-        </motion.h1>
-
-        {/* Subtext */}
-        <motion.p
-          initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.42, ease: 'easeOut' }}
-          style={{ margin: '24px 0 0', maxWidth: '540px', fontFamily: "'Inter', sans-serif", fontWeight: 400, fontSize: '17.5px', lineHeight: 1.6, color: 'rgba(236,230,248,0.86)', textShadow: '0 1px 20px rgba(0,0,0,0.45)' }}
-        >
-          Everything you need in a browser. Nothing you don't. Real Chromium inside, a Rust core around it, and about half the memory of Chrome.
-        </motion.p>
-
-        {/* Oval button — true ellipse via border-radius: 50% */}
-        <motion.a
-          href={DOWNLOAD_URL}
-          initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.58, ease: 'easeOut' }}
-          whileHover={{ backgroundColor: 'rgba(113,56,184,0.28)', borderColor: 'rgba(185,154,239,0.95)' }}
-          whileTap={{ scale: 0.97 }}
-          style={{ marginTop: '38px', padding: '20px 58px', borderRadius: '50%', border: '1px solid rgba(185,154,239,0.62)', color: '#fff', textDecoration: 'none', fontSize: '12px', fontWeight: 600, letterSpacing: '0.22em', textTransform: 'uppercase', fontFamily: "'Inter', sans-serif", backgroundColor: 'rgba(113,56,184,0)', boxShadow: '0 0 40px rgba(113,56,184,0.18)' }}
-        >
-          Download Xenon
-        </motion.a>
-        <motion.span
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8, delay: 0.75 }}
-          style={{ marginTop: '18px', fontSize: '10px', letterSpacing: '0.22em', textTransform: 'uppercase', color: 'rgba(222,214,240,0.45)', fontFamily: "'Inter', sans-serif" }}
-        >
-          v{VERSION} · Free · Windows 10 &amp; 11 · 64-bit
-        </motion.span>
-      </motion.div>
-
-      {/* Footer bar */}
-      <motion.div
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8, delay: 0.8, ease: 'easeOut' }}
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 clamp(18px, 4vw, 40px) 26px', gap: '16px' }}
-      >
-        {/* Left */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <Social name="GitHub" href={GITHUB_URL} path="M12 2.5a9.5 9.5 0 00-3 18.5c.47.09.65-.2.65-.46v-1.6c-2.64.57-3.2-1.27-3.2-1.27-.43-1.1-1.06-1.4-1.06-1.4-.86-.59.07-.58.07-.58.95.07 1.45.98 1.45.98.85 1.45 2.22 1.03 2.77.79.08-.62.33-1.03.6-1.27-2.11-.24-4.33-1.06-4.33-4.7 0-1.04.37-1.89.98-2.55-.1-.24-.42-1.21.09-2.52 0 0 .8-.26 2.61.97a9 9 0 014.76 0c1.81-1.23 2.61-.97 2.61-.97.51 1.31.19 2.28.09 2.52.61.66.98 1.51.98 2.55 0 3.65-2.23 4.46-4.35 4.69.34.3.65.88.65 1.78v2.64c0 .26.18.56.66.46A9.5 9.5 0 0012 2.5z" />
-          </div>
-          <a href="#privacy" style={label}>Privacy Policy</a>
+      <div style={{ position: 'relative', zIndex: 2, maxWidth: '1240px', width: '100%', margin: '0 auto', display: 'grid', gap: '56px', alignItems: 'center' }} className="lg:grid-cols-[1fr_1.15fr]">
+        <div>
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.1 }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', padding: '6px 12px 6px 8px', borderRadius: '999px', border: '1px solid rgba(185,154,239,0.25)', background: 'rgba(113,56,184,0.12)', fontFamily: body, fontSize: '12px', color: 'rgba(236,230,248,0.85)' }}>
+            {dot('#B99AEF')} v{VERSION} · built in Rust · for Windows
+          </motion.div>
+          <motion.h1 initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.2 }}
+            style={{ margin: '26px 0 0', fontFamily: display, color: '#fff', fontSize: 'clamp(3rem, 6.6vw, 5.6rem)', lineHeight: 0.98, letterSpacing: '-0.05em' }}>
+            <span style={{ display: 'block', fontWeight: 300 }}>The web,</span>
+            <span style={{ display: 'block', fontWeight: 800, background: 'linear-gradient(100deg, #FFFFFF 0%, #E2D4FF 35%, #B99AEF 62%, #7138B8 100%)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent', paddingBottom: '0.08em' }}>without the weight.</span>
+          </motion.h1>
+          <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.35 }}
+            style={{ margin: '22px 0 0', maxWidth: '470px', fontFamily: body, fontSize: '17px', lineHeight: 1.65, color: C.muted }}>
+            Xenon runs the same Chromium engine as Chrome inside a Rust core of its own: its own interface, a built-in ad blocker, Tor windows and a password vault, at about half the memory.
+          </motion.p>
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.5 }} style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '34px' }}>
+            <motion.a href={DOWNLOAD_URL} whileHover={{ y: -2, boxShadow: '0 20px 50px -14px rgba(113,56,184,1)' }} whileTap={{ scale: 0.98 }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', padding: '15px 22px', borderRadius: '14px', background: 'linear-gradient(120deg, #7138B8, #9A6BE0)', color: '#fff', textDecoration: 'none', fontFamily: body, fontWeight: 600, fontSize: '15px', boxShadow: '0 14px 40px -14px rgba(113,56,184,0.9)' }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="#fff" aria-hidden><path d="M3 5.5l7.4-1v7H3zM11.4 4.4L21 3v8.5h-9.6zM3 12.5h7.4v7L3 18.5zM11.4 12.5H21V21l-9.6-1.4z" /></svg>
+              Download for Windows <span style={{ opacity: 0.65, fontWeight: 400 }}>{INSTALLER_SIZE}</span>
+            </motion.a>
+            <motion.a href={GITHUB_URL} whileHover={{ backgroundColor: 'rgba(185,154,239,0.1)' }}
+              style={{ display: 'inline-flex', alignItems: 'center', padding: '15px 20px', borderRadius: '14px', border: `1px solid ${C.line}`, color: 'rgba(236,230,248,0.9)', textDecoration: 'none', fontFamily: body, fontWeight: 500, fontSize: '15px', backgroundColor: 'rgba(185,154,239,0)' }}>
+              View the source
+            </motion.a>
+          </motion.div>
+          <motion.dl initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8, delay: 0.7 }} style={{ display: 'flex', flexWrap: 'wrap', gap: '18px 30px', marginTop: '44px', fontFamily: body }}>
+            {[[`${MEASURED.idle.xenon} MB`, 'one tab, idle'], ['0', 'idle calls to Google'], ['2 µs', 'per Shields check']].map(([v, l]) => (
+              <div key={l}><dt style={{ fontFamily: display, fontWeight: 700, fontSize: '22px', color: '#fff', letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>{v}</dt><dd style={{ margin: '4px 0 0', fontSize: '12px', color: C.faint }}>{l}</dd></div>
+            ))}
+          </motion.dl>
         </div>
 
-        {/* Center */}
-        <div className="hidden sm:flex" style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', ...label, gap: '5px' }}>
-          <span style={{ color: 'rgba(255,255,255,0.9)', fontWeight: 600 }}>Scroll</span>
-          <span>To Explore</span>
+        <div style={{ position: 'relative', perspective: '1600px' }}>
+          <motion.div initial={{ opacity: 0, y: 40, rotateY: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1.1, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            style={{ rotateX: rx, rotateY: ry, transformStyle: 'preserve-3d', borderRadius: '16px', padding: '1px', background: 'linear-gradient(150deg, rgba(226,212,255,0.55), rgba(113,56,184,0.25) 45%, rgba(185,154,239,0.08))', boxShadow: '0 50px 120px -30px rgba(113,56,184,0.7), 0 30px 60px -30px rgba(0,0,0,0.9)' }}>
+            <img src="/shots/start-side.webp" alt="Xenon with tabs in the side bar" width={1280} height={820} style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '15px' }} />
+          </motion.div>
+          <Chip delay={1.0} style={{ left: '-26px', top: '18%' }}>{dot('#7CF0B2')} Shields on</Chip>
+          <Chip delay={1.2} style={{ right: '-14px', top: '-18px' }}><b style={{ fontFamily: display }}>{MEASURED.idle.xenon} MB</b><span style={{ color: C.faint }}>vs {MEASURED.idle.chrome} MB in Chrome</span></Chip>
+          <Chip delay={1.4} style={{ right: '8%', bottom: '-20px' }}>{dot('#B99AEF')} Tabs on the side, or on top</Chip>
         </div>
-
-        {/* Right */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
-          <a href="#terms" style={label}>Terms of Service</a>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ opacity: 0.7 }}>
-            <path d="M5 15V9M10 19V5M15 16V8M20 13v-2" stroke="#B99AEF" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </div>
-      </motion.div>
+      </div>
     </section>
   )
 }

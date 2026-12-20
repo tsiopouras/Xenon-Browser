@@ -283,7 +283,21 @@ fn new_client() -> Client {
         XenonPermissions::new(),
         XenonFind::new(),
         XenonDrag::new(),
+        XenonFocus::new(),
     )
+}
+
+wrap_focus_handler! {
+    struct XenonFocus;
+
+    impl FocusHandler {
+        // Focus moving anywhere else (a page, the toolbar) closes an open Xenon menu.
+        fn on_got_focus(&self, browser: Option<&mut Browser>) {
+            if let Some(b) = browser {
+                shell::on_browser_focus(b);
+            }
+        }
+    }
 }
 
 wrap_client! {
@@ -298,6 +312,7 @@ wrap_client! {
         permissions: PermissionHandler,
         find: FindHandler,
         drag: DragHandler,
+        focus: FocusHandler,
     }
 
     impl Client {
@@ -311,11 +326,12 @@ wrap_client! {
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(self.permissions.clone()) }
         fn find_handler(&self) -> Option<FindHandler> { Some(self.find.clone()) }
         fn drag_handler(&self) -> Option<DragHandler> { Some(self.drag.clone()) }
+        fn focus_handler(&self) -> Option<FocusHandler> { Some(self.focus.clone()) }
     }
 }
 
 fn is_ui_browser(b: &Browser) -> bool {
-    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup)))
+    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu)))
 }
 
 wrap_request_handler! {
@@ -409,6 +425,15 @@ wrap_keyboard_handler! {
             let (Some(browser), Some(event)) = (browser, event) else { return 0 };
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
+            }
+            // Escape closes an open Xenon menu wherever keyboard focus is.
+            if event.windows_key_code == 0x1B {
+                if let Some((win, _)) = shell::find_browser(browser.identifier()) {
+                    if shell::menu_open(win) {
+                        on_ui(move || shell::hide_menu(win));
+                        return 1;
+                    }
+                }
             }
             let Some(acc) = shortcuts::accelerator(event.modifiers, event.windows_key_code) else { return 0 };
             let map = shortcuts::effective(&settings::get().shortcuts);
@@ -675,6 +700,10 @@ wrap_life_span_handler! {
             // The popup becomes a tab (see PageViewDelegate); Ctrl/middle-click opens it in the background.
             shell::set_background_popup(target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB);
             0
+        }
+
+        fn do_close(&self, browser: Option<&mut Browser>) -> ::std::os::raw::c_int {
+            browser.map_or(0, |b| shell::do_close(b))
         }
 
         fn on_before_close(&self, browser: Option<&mut Browser>) {

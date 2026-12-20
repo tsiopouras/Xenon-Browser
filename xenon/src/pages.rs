@@ -13,6 +13,7 @@ const STYLE: &str = include_str!("../pages/style.css");
 const LOGO: &str = include_str!("../pages/logo.svg");
 const UI: &str = include_str!("../pages/ui.html");
 const POPUP: &str = include_str!("../pages/popup.html");
+const MENU: &str = include_str!("../pages/menu.html");
 const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
 const WELCOME: &str = include_str!("../pages/welcome.html");
@@ -71,6 +72,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false },
         ("ui", "") => Reply { favicons: true, ..page(UI) },
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
+        ("ui", "menu") => page(MENU),
         ("start" | "newtab", "") => page(START),
         ("settings", "") => page(SETTINGS),
         ("welcome", "") => page(WELCOME),
@@ -83,33 +85,130 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
     })
 }
 
-/// Bookmarks files of Chromium-family browsers installed for this user.
-fn browser_bookmark_files() -> Vec<(&'static str, std::path::PathBuf)> {
-    let mut out = vec![];
+/// Where an installed browser keeps its bookmarks.
+enum BookmarkSource {
+    /// A Chromium-family `Bookmarks` JSON file.
+    Chromium(std::path::PathBuf),
+    /// A Firefox-family profile's `bookmarkbackups` folder (daily .jsonlz4 backups).
+    Firefox(std::path::PathBuf),
+}
+
+impl BookmarkSource {
+    fn import(&self, label: &str) -> Result<usize, String> {
+        let folder = format!("From {label}");
+        match self {
+            BookmarkSource::Chromium(p) => {
+                let text = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
+                Ok(store::bookmarks(|b| b.import_chromium(&text, &folder)))
+            }
+            BookmarkSource::Firefox(dir) => {
+                let newest = std::fs::read_dir(dir)
+                    .map_err(|e| e.to_string())?
+                    .flatten()
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".jsonlz4"))
+                    .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+                    .ok_or("no bookmark backup found yet: open that browser once, then try again")?;
+                let raw = std::fs::read(newest.path()).map_err(|e| e.to_string())?;
+                let json = store::mozlz4(&raw).ok_or("unreadable bookmark backup")?;
+                Ok(store::bookmarks(|b| b.import_firefox(&String::from_utf8_lossy(&json), &folder)))
+            }
+        }
+    }
+}
+
+/// Every installed browser profile Xenon can import bookmarks from, with a readable label.
+fn browser_sources() -> Vec<(String, BookmarkSource)> {
+    use std::path::PathBuf;
+    let env = |k: &str| std::env::var_os(k).map(PathBuf::from).unwrap_or_default();
+    let mut out: Vec<(String, BookmarkSource)> = vec![];
+
+    // Chromium family: a "User Data" folder with Default / Profile N subfolders.
+    let mut chromium = |name: &str, user_data: PathBuf| {
+        let names: serde_json::Value = std::fs::read(user_data.join("Local State")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut found: Vec<(String, PathBuf)> = vec![];
+        // Opera keeps its default profile in the root folder itself.
+        if user_data.join("Bookmarks").is_file() {
+            found.push((String::new(), user_data.join("Bookmarks")));
+        }
+        let mut dirs: Vec<_> = std::fs::read_dir(&user_data).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|d| d == "Default" || d.starts_with("Profile ")).collect();
+        dirs.sort();
+        for d in dirs {
+            let f = user_data.join(&d).join("Bookmarks");
+            if f.is_file() {
+                found.push((names["profile"]["info_cache"][&d]["name"].as_str().unwrap_or(&d).to_string(), f));
+            }
+        }
+        let many = found.len() > 1;
+        for (profile, f) in found {
+            let label = if many && !profile.is_empty() { format!("{name} — {profile}") } else { name.to_string() };
+            if !out.iter().any(|(l, _)| *l == label) {
+                out.push((label, BookmarkSource::Chromium(f)));
+            }
+        }
+    };
     #[cfg(windows)]
     {
-        let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default();
-        let roaming = std::env::var_os("APPDATA").map(std::path::PathBuf::from).unwrap_or_default();
-        for (name, p) in [
-            ("Google Chrome", local.join("Google/Chrome/User Data/Default/Bookmarks")),
-            ("Microsoft Edge", local.join("Microsoft/Edge/User Data/Default/Bookmarks")),
-            ("Brave", local.join("BraveSoftware/Brave-Browser/User Data/Default/Bookmarks")),
-            ("Vivaldi", local.join("Vivaldi/User Data/Default/Bookmarks")),
-            ("Opera", roaming.join("Opera Software/Opera Stable/Default/Bookmarks")),
-            ("Opera", roaming.join("Opera Software/Opera Stable/Bookmarks")),
-            ("Chromium", local.join("Chromium/User Data/Default/Bookmarks")),
+        let (local, roaming) = (env("LOCALAPPDATA"), env("APPDATA"));
+        for (name, rel) in [
+            ("Google Chrome", "Google/Chrome/User Data"),
+            ("Chrome Beta", "Google/Chrome Beta/User Data"),
+            ("Chrome Dev", "Google/Chrome Dev/User Data"),
+            ("Chrome Canary", "Google/Chrome SxS/User Data"),
+            ("Microsoft Edge", "Microsoft/Edge/User Data"),
+            ("Edge Beta", "Microsoft/Edge Beta/User Data"),
+            ("Edge Dev", "Microsoft/Edge Dev/User Data"),
+            ("Edge Canary", "Microsoft/Edge SxS/User Data"),
+            ("Brave", "BraveSoftware/Brave-Browser/User Data"),
+            ("Brave Beta", "BraveSoftware/Brave-Browser-Beta/User Data"),
+            ("Brave Nightly", "BraveSoftware/Brave-Browser-Nightly/User Data"),
+            ("Vivaldi", "Vivaldi/User Data"),
+            ("Yandex", "Yandex/YandexBrowser/User Data"),
+            ("Chromium", "Chromium/User Data"),
+            ("Thorium", "Thorium/User Data"),
+            ("Cốc Cốc", "CocCoc/Browser/User Data"),
         ] {
-            if p.exists() && !out.iter().any(|(n, _): &(&str, _)| *n == name) {
-                out.push((name, p));
+            chromium(name, local.join(rel));
+        }
+        chromium("Opera", roaming.join("Opera Software/Opera Stable"));
+        chromium("Opera GX", roaming.join("Opera Software/Opera GX Stable"));
+        // Arc installs as a Store package with a versioned folder name.
+        for e in std::fs::read_dir(local.join("Packages")).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with("TheBrowserCompany.Arc") {
+                chromium("Arc", e.path().join("LocalCache/Local/Arc/User Data"));
             }
         }
     }
     #[cfg(not(windows))]
     {
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
-        for (name, p) in [("Google Chrome", home.join(".config/google-chrome/Default/Bookmarks")), ("Chromium", home.join(".config/chromium/Default/Bookmarks"))] {
-            if p.exists() {
-                out.push((name, p));
+        let home = env("HOME");
+        chromium("Google Chrome", home.join(".config/google-chrome"));
+        chromium("Chromium", home.join(".config/chromium"));
+        chromium("Brave", home.join(".config/BraveSoftware/Brave-Browser"));
+    }
+
+    // Firefox family: Profiles/<random>.<name>/bookmarkbackups.
+    #[cfg(windows)]
+    let firefox_roots: Vec<(&str, PathBuf)> = {
+        let r = env("APPDATA");
+        vec![("Firefox", r.join("Mozilla/Firefox/Profiles")), ("Waterfox", r.join("Waterfox/Profiles")), ("LibreWolf", r.join("librewolf/Profiles")), ("Floorp", r.join("Floorp/Profiles")), ("Zen", r.join("zen/Profiles"))]
+    };
+    #[cfg(not(windows))]
+    let firefox_roots: Vec<(&str, PathBuf)> = vec![("Firefox", env("HOME").join(".mozilla/firefox"))];
+    for (name, root) in firefox_roots {
+        let mut profiles: Vec<(String, PathBuf)> = std::fs::read_dir(&root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("bookmarkbackups").is_dir())
+            .map(|p| (p.file_name().unwrap_or_default().to_string_lossy().split_once('.').map_or(String::new(), |x| x.1.to_string()), p.join("bookmarkbackups")))
+            .collect();
+        profiles.sort();
+        let many = profiles.len() > 1;
+        for (profile, dir) in profiles {
+            let label = if many && !profile.is_empty() { format!("{name} — {profile}") } else { name.to_string() };
+            if !out.iter().any(|(l, _)| *l == label) {
+                out.push((label, BookmarkSource::Firefox(dir)));
             }
         }
     }
@@ -162,7 +261,7 @@ fn state(browser_id: i32) -> J {
         "shortcuts": shortcut_rows,
         "actions": actions,
         "bookmarks": bar,
-        "browsers": browser_bookmark_files().into_iter().map(|b| b.0).collect::<Vec<_>>(),
+        "browsers": browser_sources().into_iter().map(|b| b.0).collect::<Vec<_>>(),
         "profiles": profiles(),
         "profile": crate::profile_name(),
         "vault": { "exists": vault::exists(), "unlocked": vault::is_unlocked() },
@@ -375,9 +474,8 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         }
         "bookmark_import_browser" => {
             let want = s("browser");
-            let (name, path) = browser_bookmark_files().into_iter().find(|b| b.0 == want).ok_or("browser not found")?;
-            let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-            let n = store::bookmarks(|b| b.import_chromium(&text, &format!("From {name}")));
+            let (label, src) = browser_sources().into_iter().find(|b| b.0 == want).ok_or("browser not found")?;
+            let n = src.import(&label)?;
             refresh_ui();
             return Ok(json!({ "count": n }));
         }
@@ -488,7 +586,7 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
             // Only the window UI pages may drive windows.
             let role = on_ui_sync(move || shell::find_browser(browser_id).map(|x| x.1)).flatten();
             match role {
-                Some(shell::Role::Ui | shell::Role::Popup) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
+                Some(shell::Role::Ui | shell::Role::Popup | shell::Role::Menu) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
                 _ => error(403, "forbidden"),
             }
         }

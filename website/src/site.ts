@@ -1,6 +1,6 @@
 // Everything the page says about Xenon lives here, so numbers and links are edited in one place.
 
-export const VERSION = '1.1.0'
+export const VERSION = '1.2.0'
 
 // Direct download of the installer (GitHub release asset).
 export const DOWNLOAD_URL = 'https://github.com/tsiopouras/xenon-browser/releases/latest/download/Xenon-Setup.exe'
@@ -22,7 +22,7 @@ export const C = {
   line: 'rgba(185, 154, 239, 0.14)',
 }
 
-export const display = "'Manrope', 'Inter', sans-serif"
+export const display = "'Sora', 'Inter', sans-serif"
 export const body = "'Inter', sans-serif"
 
 // Measured by us: same Linux test machine, Chrome for Testing 158 (same Chromium version) as control,

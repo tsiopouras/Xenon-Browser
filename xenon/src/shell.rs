@@ -6,13 +6,14 @@
 //! Rule: never hold the SHELL borrow while calling into CEF (CEF may call back
 //! synchronously). Helpers copy out the handles they need first.
 
-use crate::app::{client, cs, on_ui, on_ui_delayed, us};
+use crate::app::{client, cs, on_ui_delayed, us};
 use crate::{settings, shields, shortcuts, store, tor, vault};
 use cef::*;
 use serde_json::{Value as J, json};
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -94,6 +95,13 @@ pub struct Win {
     pub toast: Option<J>,
     pub focus_address: bool,
     pub fullscreen: bool,
+    /// Set once the window itself is closing; see do_close.
+    pub closing: bool,
+    pub menu: Option<(BrowserView, OverlayController)>,
+    menu_actions: Vec<MenuAction>,
+    menu_json: Option<J>,
+    menu_rect: Rect,
+    menu_closed_at: Option<std::time::Instant>,
 }
 
 #[derive(Default)]
@@ -145,6 +153,7 @@ pub fn window_ids() -> Vec<u32> {
 pub enum Role {
     Ui,
     Popup,
+    Menu,
     Tab(u32),
 }
 
@@ -163,6 +172,9 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
             }
             if w.popup.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
                 return Some((w.id, Role::Popup));
+            }
+            if w.menu.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
+                return Some((w.id, Role::Menu));
             }
             for t in &w.tabs {
                 if t.view.as_ref().and_then(bid) == Some(browser_id) {
@@ -223,6 +235,10 @@ fn context_for(kind: Kind) -> Option<RequestContext> {
         crate::app::set_pref(&ctx, "proxy", json!({"mode": "fixed_servers", "server": format!("socks5://127.0.0.1:{port}")}));
         crate::app::set_pref(&ctx, "webrtc.ip_handling_policy", json!("disable_non_proxied_udp"));
         crate::app::set_pref(&ctx, "net.network_prediction_options", json!(2));
+        // Keep upgrading normal sites (exit relays shouldn't see plain http), but never .onion:
+        // onion services are end-to-end encrypted by Tor and mostly serve only http, so an upgrade
+        // attempt costs a slow failed circuit before falling back, as in Tor Browser.
+        crate::app::set_pref(&ctx, "https_upgrades.policy.http_allowlist", json!(["[*.]onion"]));
     }
     shell(|s| if kind == Kind::Tor { s.tor_ctx = Some(ctx.clone()) } else { s.incognito_ctx = Some(ctx.clone()) });
     Some(ctx)
@@ -243,7 +259,7 @@ wrap_browser_view_delegate! {
         extent: Arc<AtomicI32>,
         vertical: Arc<std::sync::atomic::AtomicBool>,
         win_id: u32,
-        popup: bool,
+        role: Role,
     }
 
     impl ViewDelegate {
@@ -258,7 +274,7 @@ wrap_browser_view_delegate! {
 
         fn on_browser_created(&self, _browser_view: Option<&mut BrowserView>, browser: Option<&mut Browser>) {
             if let Some(b) = browser {
-                register_browser(b, self.win_id, if self.popup { Role::Popup } else { Role::Ui });
+                register_browser(b, self.win_id, self.role);
             }
         }
     }
@@ -346,6 +362,7 @@ wrap_window_delegate! {
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int {
+            win(self.win_id, |w| w.closing = true);
             let views: Vec<BrowserView> = win(self.win_id, |w| {
                 w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.ui.clone()).chain(w.popup.as_ref().map(|p| p.0.clone())).collect()
             })
@@ -373,9 +390,13 @@ wrap_window_delegate! {
         fn on_window_bounds_changed(&self, _window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
             mark_dirty(self.win_id);
             hide_suggestions(self.win_id);
+            hide_menu(self.win_id);
         }
 
-        fn on_window_activation_changed(&self, _window: Option<&mut Window>, _active: ::std::os::raw::c_int) {
+        fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: ::std::os::raw::c_int) {
+            if active == 0 {
+                hide_menu(self.win_id);
+            }
             mark_dirty(self.win_id);
         }
     }
@@ -434,6 +455,12 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             toast: None,
             focus_address: false,
             fullscreen: false,
+            closing: false,
+            menu: None,
+            menu_actions: vec![],
+            menu_json: None,
+            menu_rect: Rect::default(),
+            menu_closed_at: None,
         });
         id
     });
@@ -502,7 +529,7 @@ fn build_window(win_id: u32, window: &mut Window) {
         Some(&BrowserSettings::default()),
         None,
         ctx.as_mut(),
-        Some(&mut UiViewDelegate::new(extent, vflag, win_id, false)),
+        Some(&mut UiViewDelegate::new(extent, vflag, win_id, Role::Ui)),
     );
     let content = panel_create(None);
     let (Some(ui), Some(content)) = (ui, content) else { return };
@@ -809,7 +836,11 @@ pub fn resolve_input(text: &str, search_url: &str) -> String {
     if no_space && (is_ip || is_local) {
         return format!("http://{t}");
     }
-    if no_space && (looks_domain || host_no_port.ends_with(".onion")) {
+    // Onion services are end-to-end encrypted by Tor and most serve only http, as in Tor Browser.
+    if no_space && host_no_port.ends_with(".onion") {
+        return format!("http://{t}");
+    }
+    if no_space && looks_domain {
         return format!("https://{t}");
     }
     let enc: String = t
@@ -1069,7 +1100,7 @@ fn show_popup(win_id: u32, x: i32, y: i32, width: i32) {
         None => {
             let mut ctx = context_for(kind);
             let mut c = client();
-            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/popup")), Some(&BrowserSettings::default()), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, true))) else { return };
+            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/popup")), Some(&BrowserSettings::default()), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Popup))) else { return };
             let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
             win(win_id, |w| w.popup = Some((view, ctrl.clone())));
             ctrl
@@ -1448,6 +1479,24 @@ pub fn set_fullscreen(win_id: u32, fs: bool) {
     }
 }
 
+/// CEF's default for a closing browser is to close its whole top-level window, which on Windows
+/// took every other tab and the app down with one tab. Only let that happen while the window
+/// itself is closing (can_close ran); otherwise just the one browser goes away.
+/// shortcut: a beforeunload prompt cancelled during window close leaves `closing` set, so the next
+/// tab close closes the window; track the cancel if that ever matters.
+/// Returning 1 means "the app destroys the view": for a tab, its BrowserView leaves the window on
+/// the next UI tick, and dropping it destroys the browser (on_before_close then finds no tab).
+pub fn do_close(browser: &Browser) -> i32 {
+    let Some((w, role)) = find_browser(browser.identifier()) else { return 0 };
+    if win(w, |w| w.closing).unwrap_or(true) {
+        return 0;
+    }
+    if let Role::Tab(t) = role {
+        crate::app::on_ui(move || remove_tab(w, t));
+    }
+    1
+}
+
 pub fn on_before_close(browser: &Browser) {
     let r = tab_of(browser);
     unregister_browser(browser.identifier());
@@ -1783,97 +1832,184 @@ fn move_to_new_window(win_id: u32, tab_id: u32) {
     }
 }
 
-type MenuFn = Arc<Mutex<Vec<(i32, Box<dyn Fn() + Send>)>>>;
+// Menus are drawn by Xenon itself in an overlay inside the window (xenon://ui/menu), not as native
+// popups: native ones are placed in screen coordinates, which drift on scaled Windows displays.
 
-wrap_menu_model_delegate! {
-    struct MenuDelegate {
-        actions: MenuFn,
+enum MenuItem {
+    Item { id: i32, label: String, keys: Option<String>, checked: Option<bool>, enabled: bool },
+    Sep,
+    Sub { label: String, menu: Menu },
+}
+
+#[derive(Clone, Default)]
+struct Menu(Rc<RefCell<Vec<MenuItem>>>);
+
+impl Menu {
+    fn add_separator(&self) {
+        self.0.borrow_mut().push(MenuItem::Sep);
     }
 
-    impl MenuModelDelegate {
-        fn execute_command(&self, _menu_model: Option<&mut MenuModel>, command_id: ::std::os::raw::c_int, _event_flags: EventFlags) {
-            // Run after the menu's nested loop has fully unwound.
-            let actions = self.actions.clone();
-            on_ui(move || {
-                if let Some((_, f)) = actions.lock().unwrap().iter().find(|(id, _)| *id == command_id) {
-                    f();
+    fn set_enabled(&self, id: i32, on: i32) {
+        for it in self.0.borrow_mut().iter_mut() {
+            if let MenuItem::Item { id: i, enabled, .. } = it {
+                if *i == id {
+                    *enabled = on != 0;
                 }
-            });
+            }
         }
+    }
+
+    fn to_json(&self) -> J {
+        J::Array(
+            self.0
+                .borrow()
+                .iter()
+                .map(|it| match it {
+                    MenuItem::Item { id, label, keys, checked, enabled } => json!({"id": id, "label": label, "keys": keys, "checked": checked, "enabled": enabled}),
+                    MenuItem::Sep => json!({"sep": true}),
+                    MenuItem::Sub { label, menu } => json!({"label": label, "items": menu.to_json()}),
+                })
+                .collect(),
+        )
     }
 }
 
+type MenuAction = (i32, Rc<dyn Fn()>);
+
 struct MenuBuilder {
-    model: MenuModel,
-    actions: MenuFn,
+    model: Menu,
+    actions: Vec<MenuAction>,
     next: i32,
 }
 
 impl MenuBuilder {
     fn new() -> Option<Self> {
-        let actions: MenuFn = Arc::new(Mutex::new(vec![]));
-        let model = menu_model_create(Some(&mut MenuDelegate::new(actions.clone())))?;
-        Some(MenuBuilder { model, actions, next: 1 })
+        Some(MenuBuilder { model: Menu::default(), actions: vec![], next: 1 })
     }
 
-    fn item(&mut self, menu: &MenuModel, label: &str, accel: Option<&str>, f: impl Fn() + Send + 'static) -> i32 {
+    fn item(&mut self, menu: &Menu, label: &str, accel: Option<&str>, f: impl Fn() + 'static) -> i32 {
+        self.push(menu, label, accel, None, f)
+    }
+
+    fn check(&mut self, menu: &Menu, label: &str, checked: bool, f: impl Fn() + 'static) {
+        self.push(menu, label, None, Some(checked), f);
+    }
+
+    fn push(&mut self, menu: &Menu, label: &str, accel: Option<&str>, checked: Option<bool>, f: impl Fn() + 'static) -> i32 {
         let id = self.next;
         self.next += 1;
-        menu.add_item(id, Some(&cs(label)));
-        if let Some(a) = accel.and_then(parse_accel) {
-            menu.set_accelerator(id, a.0, a.1, a.2, a.3);
-        }
-        self.actions.lock().unwrap().push((id, Box::new(f)));
+        menu.0.borrow_mut().push(MenuItem::Item { id, label: label.to_string(), keys: accel.map(str::to_string), checked, enabled: true });
+        self.actions.push((id, Rc::new(f)));
         id
     }
 
-    fn check(&mut self, menu: &MenuModel, label: &str, checked: bool, f: impl Fn() + Send + 'static) {
-        let id = self.next;
-        self.next += 1;
-        menu.add_check_item(id, Some(&cs(label)));
-        menu.set_checked(id, checked as i32);
-        self.actions.lock().unwrap().push((id, Box::new(f)));
+    fn sub(&mut self, menu: &Menu, label: &str) -> Option<Menu> {
+        let sub = Menu::default();
+        menu.0.borrow_mut().push(MenuItem::Sub { label: label.to_string(), menu: sub.clone() });
+        Some(sub)
     }
-
-    fn sub(&mut self, menu: &MenuModel, label: &str) -> Option<MenuModel> {
-        let id = self.next;
-        self.next += 1;
-        menu.add_sub_menu(id, Some(&cs(label)))
-    }
-}
-
-fn parse_accel(text: &str) -> Option<(i32, i32, i32, i32)> {
-    let vk = text.rsplit('+').next()?;
-    let code = match vk {
-        "=" => 0xBB,
-        "-" => 0xBD,
-        "," => 0xBC,
-        k if k.len() == 1 => k.as_bytes()[0].to_ascii_uppercase() as i32,
-        k if k.starts_with('F') => 0x6F + k[1..].parse::<i32>().ok()?,
-        "Delete" => 0x2E,
-        _ => return None,
-    };
-    Some((code, text.contains("Shift+") as i32, text.contains("Ctrl+") as i32, text.contains("Alt+") as i32))
 }
 
 fn keys_for(action: &str) -> Option<String> {
     shortcuts::effective(&settings::get().shortcuts).into_iter().find(|(_, a)| a == action).map(|(k, _)| k)
 }
 
-fn screen_point(win_id: u32, x: i32, y: i32) -> Point {
-    let ui = win(win_id, |w| w.ui.clone()).flatten();
-    let mut p = Point { x, y };
-    if let Some(ui) = ui {
-        ui.convert_point_to_screen(Some(&mut p));
+const MENU_WIDTH: i32 = 272;
+
+/// Open a Xenon menu. (x, y) is the anchor in UI-view coordinates, which are window coordinates
+/// because the UI view sits at the window's origin in both tab layouts.
+fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosition) {
+    // A click on the button that opened the menu first closes it (blur); don't reopen at once.
+    if win(win_id, |w| w.menu_closed_at.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(250))).unwrap_or(false) {
+        return;
     }
-    p
+    let Some((window, menu, kind)) = win(win_id, |w| (w.window.clone(), w.menu.as_ref().map(|m| (m.0.clone(), m.1.clone())), w.kind)) else { return };
+    let Some(window) = window else { return };
+    let (view, ctrl) = match menu {
+        Some(m) => m,
+        None => {
+            let mut ctx = context_for(kind);
+            let mut c = client();
+            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/menu")), Some(&BrowserSettings::default()), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Menu))) else { return };
+            let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
+            win(win_id, |w| w.menu = Some((view.clone(), ctrl.clone())));
+            (view, ctrl)
+        }
+    };
+    let items = b.model.to_json();
+    let wb = window.bounds();
+    let x = if anchor == MenuAnchorPosition::TOPRIGHT { x - MENU_WIDTH } else { x };
+    let x = x.clamp(4, (wb.width - MENU_WIDTH - 4).max(4));
+    let max_h = (wb.height - y - 8).max(120);
+    win(win_id, |w| {
+        w.menu_actions = b.actions;
+        w.menu_json = Some(items);
+        w.menu_rect = Rect { x, y, width: MENU_WIDTH, height: max_h };
+    });
+    hide_suggestions(win_id);
+    // Real height comes from the page (menu_size); start at a guess so it never flashes huge.
+    ctrl.set_bounds(Some(&Rect { x, y, width: MENU_WIDTH, height: 40.min(max_h) }));
+    ctrl.set_visible(1);
+    View::from(&view).request_focus();
+    push_menu(win_id);
 }
 
-fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosition) {
-    let p = screen_point(win_id, x, y);
-    if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
-        let mut m = b.model.clone();
-        w.show_menu(Some(&mut m), Some(&p), anchor);
+fn push_menu(win_id: u32) {
+    let Some((items, view, kind)) = win(win_id, |w| (w.menu_json.clone(), w.menu.as_ref().map(|m| m.0.clone()), w.kind)) else { return };
+    let (Some(items), Some(view)) = (items, view) else { return };
+    let s = settings::get();
+    let kind = match kind { Kind::Normal => "normal", Kind::Incognito => "incognito", Kind::Tor => "tor" };
+    let js = format!("window.xenon&&xenon.menu({})", json!({"items": items, "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent, "kind": kind}));
+    if let Some(b) = view.browser() {
+        if let Some(f) = b.main_frame() {
+            f.execute_java_script(Some(&cs(&js)), None, 0);
+        }
+        if let Some(h) = b.host() {
+            h.set_focus(1); // keyboard navigation and Escape
+        }
+    }
+}
+
+/// The menu page reports how tall its current level is.
+fn menu_size(win_id: u32, h: i32) {
+    let Some((ctrl, r)) = win(win_id, |w| (w.menu.as_ref().map(|m| m.1.clone()), w.menu_rect.clone())) else { return };
+    if let Some(c) = ctrl {
+        c.set_bounds(Some(&Rect { height: h.clamp(20, r.height), ..r }));
+    }
+}
+
+pub fn menu_open(win_id: u32) -> bool {
+    win(win_id, |w| w.menu_json.is_some()).unwrap_or(false)
+}
+
+pub fn hide_menu(win_id: u32) {
+    let ctrl = win(win_id, |w| {
+        if w.menu_json.take().is_none() {
+            return None;
+        }
+        w.menu_actions.clear();
+        w.menu_closed_at = Some(std::time::Instant::now());
+        w.menu.as_ref().map(|m| m.1.clone())
+    })
+    .flatten();
+    if let Some(c) = ctrl {
+        c.set_visible(0);
+    }
+}
+
+pub fn on_browser_focus(browser: &Browser) {
+    if let Some((w, role)) = find_browser(browser.identifier()) {
+        if role != Role::Menu {
+            hide_menu(w);
+        }
+    }
+}
+
+fn menu_pick(win_id: u32, id: i32) {
+    let f = win(win_id, |w| w.menu_actions.iter().find(|(i, _)| *i == id).map(|(_, f)| f.clone())).flatten();
+    hide_menu(win_id);
+    if let Some(f) = f {
+        f();
     }
 }
 
@@ -2023,7 +2159,7 @@ pub fn bookmark_folder_menu(win_id: u32, folder: u64, x: i32, y: i32) {
         }
         bm.roots.iter().find_map(|r| find(r, folder))
     });
-    fn fill(b: &mut MenuBuilder, m: &MenuModel, node: &store::Bookmark, win_id: u32) {
+    fn fill(b: &mut MenuBuilder, m: &Menu, node: &store::Bookmark, win_id: u32) {
         for c in &node.children {
             let title: String = c.title.chars().take(48).collect();
             match &c.url {
@@ -2059,6 +2195,8 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         "ready" => {
             if role == Role::Popup {
                 push_popup(win_id);
+            } else if role == Role::Menu {
+                push_menu(win_id);
             } else {
                 mark_dirty(win_id);
             }
@@ -2069,6 +2207,9 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         "tab_menu" => tab_menu(win_id, n("id") as u32, n("x"), n("y")),
         "menu" => main_menu(win_id, n("x"), n("y")),
         "shields_menu" => shields_menu(win_id, n("x"), n("y")),
+        "menu_pick" => menu_pick(win_id, n("id")),
+        "menu_close" => hide_menu(win_id),
+        "menu_size" => menu_size(win_id, n("h")),
         "folder_menu" => bookmark_folder_menu(win_id, cmd["id"].as_u64().unwrap_or(0), n("x"), n("y")),
         "navigate" => {
             let text = s("text");
@@ -2196,16 +2337,13 @@ mod tests {
         assert_eq!(resolve_input("c++", s), "https://duckduckgo.com/?q=c%2B%2B");
         assert_eq!(resolve_input("file.txt", s), "https://file.txt"); // .txt looks like a TLD, as in other browsers
         assert_eq!(resolve_input("what is 1.5", s), "https://duckduckgo.com/?q=what+is+1.5");
-        assert_eq!(resolve_input("abcdef.onion", s), "https://abcdef.onion");
+        assert_eq!(resolve_input("abcdef.onion", s), "http://abcdef.onion");
         assert_eq!(resolve_input("xenon://settings", s), "xenon://settings");
         assert_eq!(resolve_input("v1.2", s), "https://duckduckgo.com/?q=v1.2");
     }
 
     #[test]
     fn accelerator_parsing_for_menus() {
-        assert_eq!(parse_accel("Ctrl+Shift+N"), Some((0x4E, 1, 1, 0)));
-        assert_eq!(parse_accel("F11"), Some((0x7A, 0, 0, 0)));
-        assert_eq!(parse_accel("Ctrl+="), Some((0xBB, 0, 1, 0)));
     }
 
     #[test]

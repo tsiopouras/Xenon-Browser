@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 (2026-12-19)
+
+Fixes:
+* Closing one tab no longer closes every tab and the app on Windows. Xenon now handles CEF's close
+  request per tab; only closing the window (or its last tab) closes the window.
+* Menus (main menu, tab menu, Shields menu, bookmark folders) are drawn by Xenon inside the window,
+  anchored to their button, instead of as native popups placed in screen coordinates that drifted on
+  scaled displays. They close on outside click, Escape, or a second click on their button, and support
+  arrow keys. Submenus open in place.
+* .onion addresses load in Tor windows: typed onion addresses use http:// (onion services are encrypted
+  end to end by Tor and mostly serve only http), and Chromium's automatic HTTPS upgrade skips .onion
+  hosts in Tor windows. Other sites in Tor windows are still upgraded.
+* First-run bookmark import lists every installed browser profile (Chrome, Edge, Brave, Vivaldi, Opera,
+  Opera GX, Yandex, Arc, Chromium, Thorium and their beta/dev channels, each profile by name) and the
+  Firefox family (Firefox, Waterfox, LibreWolf, Floorp, Zen, from their automatic bookmark backups).
+  Browsers are chosen with checkboxes that can be unselected, then imported together.
+
 ## 1.1.0 (2026-12-19)
 
 Privacy:

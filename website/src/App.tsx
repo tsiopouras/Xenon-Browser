@@ -1,26 +1,30 @@
-import Navbar from './components/Navbar'
+import TopBar from './components/TopBar'
+import Rail from './components/Rail'
 import Hero from './components/Hero'
-import Showcase from './components/Showcase'
-import Performance from './components/Performance'
-import Features from './components/Features'
-import Compare from './components/Compare'
-import Modes from './components/Modes'
-import Download from './components/Download'
-import Legal from './components/Legal'
+import Speed from './components/Speed'
+import Layout from './components/Layout'
+import Bento from './components/Bento'
+import Quiet from './components/Quiet'
+import Versus from './components/Versus'
+import Get from './components/Get'
+import Footer from './components/Footer'
 import './index.css'
 
 function App() {
   return (
-    <div className="w-full min-h-screen">
-      <Navbar />
-      <Hero />
-      <Showcase />
-      <Performance />
-      <Features />
-      <Compare />
-      <Modes />
-      <Download />
-      <Legal />
+    <div className="w-full min-h-screen" style={{ overflowX: 'clip' }}>
+      <TopBar />
+      <Rail />
+      <main>
+        <Hero />
+        <Speed />
+        <Layout />
+        <Bento />
+        <Quiet />
+        <Versus />
+        <Get />
+      </main>
+      <Footer />
     </div>
   )
 }

@@ -7,7 +7,7 @@ SetCompressorDictSize 64
 RequestExecutionLevel user
 
 !define APP "Xenon"
-!define VERSION "1.1.0"
+!define VERSION "1.2.0"
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\Xenon"
 
 Name "${APP}"

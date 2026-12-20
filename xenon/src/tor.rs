@@ -70,7 +70,7 @@ pub fn start() -> Result<u16, String> {
     std::fs::create_dir_all(data).map_err(|e| e.to_string())?;
     let toml_path = |p: PathBuf| p.to_string_lossy().replace('\\', "/");
     let config = format!(
-        "[proxy]\nsocks_listen = {port}\ndns_listen = 0\n\n[storage]\ncache_dir = \"{}\"\nstate_dir = \"{}\"\n\n[logging]\nconsole = \"info\"\n",
+        "[proxy]\nsocks_listen = {port}\ndns_listen = 0\n\n[address_filter]\nallow_onion_addrs = true\n\n[storage]\ncache_dir = \"{}\"\nstate_dir = \"{}\"\n\n[logging]\nconsole = \"info\"\n",
         toml_path(data.join("cache")),
         toml_path(data.join("state")),
     );

@@ -52,3 +52,8 @@ dialog .row-end{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 [hidden]{display:none!important}
+
+/* Pages fade in instead of popping (the view already has the theme colour, so no white flash). */
+body{animation:xfade .22s ease-out both}
+@keyframes xfade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){body{animation:none}}

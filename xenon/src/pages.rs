@@ -14,6 +14,7 @@ const LOGO: &str = include_str!("../pages/logo.svg");
 const UI: &str = include_str!("../pages/ui.html");
 const POPUP: &str = include_str!("../pages/popup.html");
 const MENU: &str = include_str!("../pages/menu.html");
+const CRASHED: &str = include_str!("../pages/crashed.html");
 const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
 const WELCOME: &str = include_str!("../pages/welcome.html");
@@ -73,10 +74,11 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("ui", "") => Reply { favicons: true, ..page(UI) },
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
         ("ui", "menu") => page(MENU),
-        ("start" | "newtab", "") => page(START),
+        ("start" | "newtab", "") => Reply { favicons: true, ..page(START) },
         ("settings", "") => page(SETTINGS),
         ("welcome", "") => page(WELCOME),
         ("tor", "") => page(TOR),
+        ("crashed", "") => page(CRASHED),
         ("history", "") => page(HISTORY),
         ("bookmarks", "") => page(BOOKMARKS),
         ("downloads", "") => page(DOWNLOADS),
@@ -252,8 +254,7 @@ fn state(browser_id: i32) -> J {
     json!({
         "private": private,
         "settings": s,
-        "engines": settings::SEARCH_ENGINES.iter().map(|e| json!({"id": e.0, "name": e.1})).collect::<Vec<_>>(),
-        "search_url": s.search_url(),
+        "search_url": settings::search_url(kind == shell::Kind::Tor),
         "shields": { "ads": ads, "trackers": trackers, "malware": malware, "ready": shields::is_ready() },
         "tor": { "available": tor::available(), "status": tor_status },
         "vpn": { "wireguard": vpn::wireguard_installed(), "configs": vpn_configs, "windows": cfg!(windows) },

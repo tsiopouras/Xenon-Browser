@@ -61,7 +61,6 @@ h1{font-size:30px;font-weight:650;letter-spacing:-.025em}
   <section class="card">
     <div class="step"><span>Appearance</span><div class="seg" id="theme"><button data-v="system">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
     <div class="step"><span>Dark pages<span class="sub">Render websites without a dark mode in dark colours</span></span><input id="dark" class="switch" type="checkbox"></div>
-    <div class="step"><label for="engine">Search engine</label><select id="engine"></select></div>
     <div class="step"><span>Ask where to save each download</span><input id="ask" class="switch" type="checkbox"></div>
   </section>
   <section class="card">
@@ -89,8 +88,6 @@ let S;
 api('state').then(st => {
   S = st.settings;
   paint(S);
-  st.engines.forEach(e => $('engine').append(new Option(e.name, e.id, false, e.id === S.search_engine)));
-  $('engine').onchange = () => set({search_engine: $('engine').value});
   $('ask').checked = S.ask_download;
   $('dark').checked = S.force_dark_pages;
   st.browsers.forEach(b => {

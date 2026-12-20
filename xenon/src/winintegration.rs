@@ -86,6 +86,13 @@ mod imp {
         (r == 0).then(|| String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1)]))
     }
 
+    pub fn get_dword(key: &str, name: &str) -> Option<u32> {
+        let mut v = 0u32;
+        let mut len = 4u32;
+        let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w(key).as_ptr(), w(name).as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut v as *mut u32).cast(), &mut len) };
+        (r == 0).then_some(v)
+    }
+
     pub fn delete_tree(key: &str) {
         unsafe {
             RegDeleteTreeW(HKEY_CURRENT_USER, w(key).as_ptr());
@@ -200,6 +207,14 @@ pub fn open_path(p: &Path) -> Result<(), String> {
 #[cfg(windows)]
 pub fn show_in_folder(p: &Path) -> Result<(), String> {
     imp::shell("open", "explorer.exe", &format!("/select,\"{}\"", p.display()))
+}
+
+/// Windows' "app mode" is dark (Settings › Personalization › Colors).
+pub fn system_dark() -> bool {
+    #[cfg(windows)]
+    return imp::get_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme") == Some(0);
+    #[cfg(not(windows))]
+    false
 }
 
 #[cfg(not(windows))]

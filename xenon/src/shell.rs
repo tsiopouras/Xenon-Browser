@@ -409,6 +409,23 @@ wrap_window_delegate! {
 
 // ---------------------------------------------------------------- Windows
 
+/// The colour a new view shows before its page paints, so opening a page never flashes white.
+pub fn dark_theme() -> bool {
+    let s = settings::get();
+    s.force_dark_pages || s.theme == "dark" || (s.theme == "system" && crate::winintegration::system_dark())
+}
+
+/// BrowserSettings whose background matches Xenon's surface (`ui` = the bars, else page background).
+pub fn view_settings(ui: bool) -> BrowserSettings {
+    let color = match (dark_theme(), ui) {
+        (true, true) => 0xFF17181C,
+        (true, false) => 0xFF141518,
+        (false, true) => 0xFFF3F3F6,
+        (false, false) => 0xFFFBFBFC,
+    };
+    BrowserSettings { background_color: color, ..Default::default() }
+}
+
 pub fn ui_extent(w: &Win) -> i32 {
     let s = settings::get();
     let hidden = s.autohide_tabs && !w.revealed && !w.fullscreen;
@@ -540,7 +557,7 @@ fn build_window(win_id: u32, window: &mut Window) {
     let ui = browser_view_create(
         Some(&mut c),
         Some(&cs("xenon://ui/")),
-        Some(&BrowserSettings::default()),
+        Some(&view_settings(true)),
         None,
         ctx.as_mut(),
         Some(&mut UiViewDelegate::new(extent, vflag, win_id, Role::Ui)),
@@ -591,7 +608,7 @@ fn ensure_view(win_id: u32, tab_id: u32) {
     let mut c = client();
     let mut delegate = PageViewDelegate::new(Arc::new(AtomicU32::new(win_id)));
     let url = if url.is_empty() { default_new_tab(kind) } else { url };
-    let Some(view) = browser_view_create(Some(&mut c), Some(&cs(&url)), Some(&BrowserSettings::default()), None, ctx.as_mut(), Some(&mut delegate)) else { return };
+    let Some(view) = browser_view_create(Some(&mut c), Some(&cs(&url)), Some(&view_settings(false)), None, ctx.as_mut(), Some(&mut delegate)) else { return };
     content.add_child_view(Some(&mut View::from(&view)));
     win(win_id, |w| {
         if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
@@ -1066,10 +1083,10 @@ pub fn suggest(win_id: u32, text: &str, x: i32, y: i32, width: i32) {
         hide_suggestions(win_id);
         return;
     }
-    let search = s.search_url();
+    let search = settings::search_url(kind == Kind::Tor);
     let first_url = resolve_input(t, &search);
     let is_search = first_url.starts_with(&search.replace("%s", "").split('?').next().unwrap_or("")) && !t.contains("://");
-    let engine = settings::SEARCH_ENGINES.iter().find(|e| e.0 == s.search_engine).map(|e| e.1).unwrap_or("Custom");
+    let engine = settings::search_name(kind == Kind::Tor);
     let mut items = vec![Suggestion {
         kind: if is_search { "search" } else { "url" },
         title: if is_search { format!("{t} — {engine}") } else { first_url.clone() },
@@ -1119,7 +1136,7 @@ fn show_popup(win_id: u32, x: i32, y: i32, width: i32) {
         None => {
             let mut ctx = context_for(kind);
             let mut c = client();
-            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/popup")), Some(&BrowserSettings::default()), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Popup))) else { return };
+            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/popup")), Some(&view_settings(true)), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Popup))) else { return };
             let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
             win(win_id, |w| w.popup = Some((view, ctrl.clone())));
             ctrl
@@ -1188,26 +1205,19 @@ pub fn suggest_pick(win_id: u32, index: i32, text: &str) {
             }
         }
         Some(s) => navigate(win_id, &s.url),
-        None if !text.trim().is_empty() => navigate(win_id, &resolve_input(text, &settings::get().search_url())),
+        None if !text.trim().is_empty() => navigate(win_id, &resolve_input(text, settings::search_url(win(win_id, |w| w.kind) == Some(Kind::Tor)))),
         None => {}
     }
 }
 
 fn fetch_remote_suggestions(win_id: u32, text: String) {
-    let s = settings::get();
-    let tmpl = match s.search_engine.as_str() {
-        "google" => "https://suggestqueries.google.com/complete/search?client=firefox&q=",
-        "bing" => "https://api.bing.com/osjson.aspx?query=",
-        "duckduckgo" => "https://duckduckgo.com/ac/?type=list&q=",
-        "brave" => "https://search.brave.com/api/suggest?q=",
-        "startpage" => "https://www.startpage.com/suggestions?format=opensearch&q=",
-        _ => return,
-    };
+    // Only normal windows ask for suggestions (see suggest()), so this is always Google.
+    let tmpl = "https://suggestqueries.google.com/complete/search?client=firefox&q=";
     let url = format!("{tmpl}{}", crate::pages::url_encode(&text));
     crate::pages::http_get(&url, move |body| {
         let Ok(v) = serde_json::from_slice::<J>(&body) else { return };
         let words: Vec<String> = v.get(1).and_then(|a| a.as_array()).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).take(4).collect();
-        let search = settings::get().search_url();
+        let search = settings::SEARCH_URL;
         let still = win(win_id, |w| w.suggest_text == text && !w.suggestions.is_empty()).unwrap_or(false);
         if !still {
             return;
@@ -1523,6 +1533,32 @@ pub fn on_find_result(browser: &Browser, count: i32, index: i32) {
         }
     });
     mark_dirty(w);
+}
+
+/// Escape leaves full screen (a video's or F11). Returns whether it did.
+pub fn escape_fullscreen(win_id: u32) -> bool {
+    if !win(win_id, |w| w.fullscreen).unwrap_or(false) {
+        return false;
+    }
+    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+        h.exit_fullscreen(1);
+    }
+    set_fullscreen(win_id, false);
+    true
+}
+
+/// A link opened "in a new tab" (Ctrl/middle-click) or "in a new window" (Shift-click).
+pub fn open_from_tab(browser: &Browser, url: &str, disposition: WindowOpenDisposition) -> bool {
+    let Some((w, _)) = tab_of(browser) else { return false };
+    if disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB || disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB {
+        new_tab(w, url, disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB);
+    } else if disposition == WindowOpenDisposition::NEW_WINDOW {
+        let kind = win(w, |x| x.kind).unwrap_or(Kind::Normal);
+        new_window(kind, vec![url.to_string()], 0);
+    } else {
+        return false;
+    }
+    true
 }
 
 pub fn on_fullscreen(browser: &Browser, fs: bool) {
@@ -2001,7 +2037,7 @@ fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosi
         None => {
             let mut ctx = context_for(kind);
             let mut c = client();
-            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/menu")), Some(&BrowserSettings::default()), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Menu))) else { return };
+            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/menu")), Some(&view_settings(true)), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Menu))) else { return };
             let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
             win(win_id, |w| w.menu = Some((view.clone(), ctrl.clone())));
             (view, ctrl)

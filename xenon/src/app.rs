@@ -92,12 +92,8 @@ pub fn apply_prefs(ctx: &RequestContext) {
     set_pref(ctx, "net.network_prediction_options", json!(2));
     set_pref(ctx, "safebrowsing.enabled", json!(false)); // needs Google API keys; Shields' lists are used instead
     // Chromium keeps its own default search engine (Google) for background features; mirror Xenon's choice.
-    let url = s.search_url().replace("%s", "{searchTerms}");
-    let (keyword, name) = settings::SEARCH_ENGINES
-        .iter()
-        .find(|e| e.0 == s.search_engine)
-        .map(|e| (format!("{}.xenon", e.0), e.1.to_string()))
-        .unwrap_or(("custom.xenon".into(), "Custom".into()));
+    let url = settings::SEARCH_URL.replace("%s", "{searchTerms}");
+    let (keyword, name) = ("google.xenon", "Google");
     set_pref(
         ctx,
         "default_search_provider_data.template_url_data",
@@ -382,13 +378,26 @@ wrap_request_handler! {
             (s.shields || s.strip_tracking_params).then(|| self.resources.clone())
         }
 
-        fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _error_code: ::std::os::raw::c_int, _error_string: Option<&CefString>) {
-            // Crash recovery for the browser UI itself: reload it. Crashed tabs show Chromium's error page and reload on demand.
-            if let Some(b) = browser {
-                if is_ui_browser(b) {
-                    b.reload();
-                }
+        fn on_render_process_terminated(&self, browser: Option<&mut Browser>, status: TerminationStatus, error_code: ::std::os::raw::c_int, _error_string: Option<&CefString>) {
+            let Some(b) = browser else { return };
+            // The browser UI itself just reloads; a crashed tab shows Xenon's crash page instead of Chromium's.
+            if is_ui_browser(b) {
+                b.reload();
+                return;
             }
+            let Some(f) = b.main_frame() else { return };
+            let url = us(&f.url());
+            if url.starts_with("xenon://crashed") {
+                return;
+            }
+            let why = if status == TerminationStatus::PROCESS_OOM { "oom" } else { "crash" };
+            f.load_url(Some(&cs(&format!("xenon://crashed/?why={why}&code={error_code}&url={}", crate::pages::url_encode(&url)))));
+        }
+
+        fn on_open_urlfrom_tab(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, target_url: Option<&CefString>, target_disposition: WindowOpenDisposition, _user_gesture: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+            // Ctrl/middle-click: open the link in a background tab and stay where you are.
+            let (Some(b), Some(u)) = (browser, target_url) else { return 0 };
+            shell::open_from_tab(b, &u.to_string(), target_disposition) as i32
         }
     }
 }
@@ -434,11 +443,14 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
-            // Escape closes an open Xenon menu wherever keyboard focus is.
+            // Escape closes an open Xenon menu, else leaves full screen, wherever keyboard focus is.
             if event.windows_key_code == 0x1B {
                 if let Some((win, _)) = shell::find_browser(browser.identifier()) {
                     if shell::menu_open(win) {
                         on_ui(move || shell::hide_menu(win));
+                        return 1;
+                    }
+                    if shell::escape_fullscreen(win) {
                         return 1;
                     }
                 }
@@ -507,8 +519,7 @@ wrap_context_menu_handler! {
             }
             if !sel.trim().is_empty() && link.is_empty() {
                 let short: String = sel.trim().chars().take(24).collect();
-                let s = settings::get();
-                let engine = settings::SEARCH_ENGINES.iter().find(|e| e.0 == s.search_engine).map(|e| e.1).unwrap_or("the web");
+                let engine = settings::search_name(shell::kind_of_browser(browser) == shell::Kind::Tor);
                 add(M_SEARCH, &format!("Search {engine} for “{short}”"));
             }
             if params.is_editable() == 1 {
@@ -554,7 +565,7 @@ wrap_context_menu_handler! {
                 M_IMAGE_COPY => crate::winintegration::set_clipboard(&src),
                 M_SEARCH => {
                     let q = us(&params.selection_text());
-                    let url = settings::get().search_url().replace("%s", &crate::pages::url_encode(q.trim()));
+                    let url = settings::search_url(shell::kind_of_browser(browser) == shell::Kind::Tor).replace("%s", &crate::pages::url_encode(q.trim()));
                     shell::open_in_new_tab_of(browser, &url, true);
                 }
                 M_GENERATE => {
@@ -698,12 +709,15 @@ wrap_life_span_handler! {
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
-            _settings: Option<&mut BrowserSettings>,
+            settings: Option<&mut BrowserSettings>,
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
             if browser.as_ref().is_some_and(|b| is_ui_browser(b)) {
                 return 1;
+            }
+            if let Some(s) = settings {
+                s.background_color = shell::view_settings(false).background_color; // no white flash
             }
             // The popup becomes a tab (see PageViewDelegate); Ctrl/middle-click opens it in the background.
             shell::set_background_popup(target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB);
@@ -954,6 +968,11 @@ wrap_permission_handler! {
         fn on_show_permission_prompt(&self, browser: Option<&mut Browser>, _prompt_id: u64, requesting_origin: Option<&CefString>, requested_permissions: u32, callback: Option<&mut PermissionPromptCallback>) -> ::std::os::raw::c_int {
             let (Some(b), Some(cb)) = (browser, callback) else { return 0 };
             let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
+            // Xenon's own pages never need a permission; never ask the user on their behalf.
+            if origin.starts_with("xenon://") {
+                cb.cont(PermissionRequestResult::DENY);
+                return 1;
+            }
             if let Some(allow) = shell::remembered_permission(&origin, requested_permissions) {
                 cb.cont(if allow { PermissionRequestResult::ACCEPT } else { PermissionRequestResult::DENY });
                 return 1;

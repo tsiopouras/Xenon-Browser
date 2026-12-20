@@ -12,9 +12,6 @@ use std::sync::{Mutex, OnceLock};
 pub struct Settings {
     pub first_run_done: bool,
     /// "google" | "bing" | "duckduckgo" | "brave" | "startpage" | "custom"
-    pub search_engine: String,
-    /// Custom engine URL with %s for the query.
-    pub custom_search_url: String,
     pub search_suggestions: bool,
     /// "start" | "restore" | "urls" | "blank"
     pub startup: String,
@@ -86,8 +83,6 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             first_run_done: false,
-            search_engine: "duckduckgo".into(),
-            custom_search_url: String::new(),
             search_suggestions: true,
             startup: "start".into(),
             startup_urls: vec![],
@@ -136,27 +131,21 @@ impl Default for Settings {
     }
 }
 
-pub const SEARCH_ENGINES: &[(&str, &str, &str)] = &[
-    ("google", "Google", "https://www.google.com/search?q=%s"),
-    ("bing", "Bing", "https://www.bing.com/search?q=%s"),
-    ("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q=%s"),
-    ("brave", "Brave Search", "https://search.brave.com/search?q=%s"),
-    ("startpage", "Startpage", "https://www.startpage.com/do/search?q=%s"),
-];
+/// Xenon searches with Google; Tor windows use DuckDuckGo's onion service (it never leaves Tor).
+pub const SEARCH_URL: &str = "https://www.google.com/search?q=%s";
+pub const TOR_SEARCH_URL: &str = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q=%s";
+
+/// The search URL template for a window: Google, or DuckDuckGo over Tor in Tor windows.
+pub fn search_url(tor: bool) -> &'static str {
+    if tor { TOR_SEARCH_URL } else { SEARCH_URL }
+}
+
+/// The engine's name, for "Search … for".
+pub fn search_name(tor: bool) -> &'static str {
+    if tor { "DuckDuckGo" } else { "Google" }
+}
 
 impl Settings {
-    pub fn search_url(&self) -> String {
-        if self.search_engine == "custom" && self.custom_search_url.contains("%s") {
-            return self.custom_search_url.clone();
-        }
-        SEARCH_ENGINES
-            .iter()
-            .find(|e| e.0 == self.search_engine)
-            .unwrap_or(&SEARCH_ENGINES[2])
-            .2
-            .to_string()
-    }
-
     pub fn is_allowlisted(&self, host: &str) -> bool {
         self.allowlist
             .iter()
@@ -311,11 +300,8 @@ mod tests {
 
     #[test]
     fn search_urls() {
-        let mut s = Settings::default();
-        assert!(s.search_url().contains("duckduckgo"));
-        s.search_engine = "custom".into();
-        s.custom_search_url = "https://x.test/?q=%s".into();
-        assert_eq!(s.search_url(), "https://x.test/?q=%s");
+        assert!(search_url(false).starts_with("https://www.google.com/"));
+        assert!(search_url(true).contains(".onion/"));
     }
 
     #[test]

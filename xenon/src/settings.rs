@@ -54,6 +54,12 @@ pub struct Settings {
     /// Opt-in: ask GitHub once a day whether a newer Xenon exists.
     pub check_updates: bool,
     pub vertical_tabs: bool,
+    /// Side tabs on the right edge instead of the left.
+    pub tabs_right: bool,
+    /// Side tabs as a column of icons that opens to full width on hover.
+    pub tabs_icons: bool,
+    /// The active tab sits under a glass pane that glides between tabs.
+    pub liquid_tab: bool,
     pub reduced_motion: bool,
     pub unload_after_minutes: u64,
     pub history_days: u64,
@@ -117,6 +123,9 @@ impl Default for Settings {
             autohide_tabs: false,
             check_updates: false,
             vertical_tabs: false,
+            tabs_right: false,
+            tabs_icons: false,
+            liquid_tab: true,
             reduced_motion: false,
             unload_after_minutes: 30,
             history_days: 90,

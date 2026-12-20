@@ -107,6 +107,8 @@ pub struct Win {
     /// Auto-hide tabs: the mouse is over the toolbar, so the tabs are shown.
     revealed: bool,
     reveal_gen: u32,
+    /// Side tabs on the right edge.
+    right: bool,
 }
 
 #[derive(Default)]
@@ -426,12 +428,18 @@ pub fn view_settings(ui: bool) -> BrowserSettings {
     BrowserSettings { background_color: color, ..Default::default() }
 }
 
+/// Side tabs shown as an icon column (opens to full width while the mouse is over it).
+fn is_mini(w: &Win) -> bool {
+    let s = settings::get();
+    w.vertical && s.tabs_icons && !w.revealed && !w.fullscreen && !s.autohide_tabs
+}
+
 pub fn ui_extent(w: &Win) -> i32 {
     let s = settings::get();
     let hidden = s.autohide_tabs && !w.revealed && !w.fullscreen;
     if w.vertical {
-        // Collapsed: a thin edge strip that still receives the mouse.
-        return if hidden { 8 } else { 264 };
+        // Collapsed: a thin edge strip that still receives the mouse; icons-only: a favicon column.
+        return if hidden { 8 } else if is_mini(w) { 56 } else { 264 };
     }
     // Collapsed: the tab row folds away (compact mode has one row, so it folds to the strip).
     let base = match (s.compact, hidden) {
@@ -492,6 +500,7 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             menu_closed_at: None,
             revealed: false,
             reveal_gen: 0,
+            right: vertical && settings::get().tabs_right,
         });
         id
     });
@@ -568,6 +577,9 @@ fn build_window(win_id: u32, window: &mut Window) {
     window.add_child_view(Some(&mut View::from(&ui)));
     window.add_child_view(Some(&mut View::from(&content)));
     layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+    if win(win_id, |w| w.right).unwrap_or(false) {
+        window.reorder_child_view(Some(&mut View::from(&ui)), -1);
+    }
     window.set_title(Some(&cs("Xenon")));
     set_icon(window);
     win(win_id, |w| {
@@ -1012,8 +1024,11 @@ fn state_json(w: &Win) -> J {
         "win": {
             "kind": w.kind.name(),
             "vertical": w.vertical,
+            "right": w.right,
             "compact": s.compact,
             "peek": s.autohide_tabs && !w.revealed && !w.fullscreen,
+            "mini": is_mini(w),
+            "liquid": s.liquid_tab && !s.reduced_motion,
             "theme": s.theme,
             "accent": s.accent,
             "maximized": w.window.as_ref().is_some_and(|x| x.is_maximized() == 1),
@@ -1633,12 +1648,14 @@ pub fn refresh_all() {
 
 /// Switch a window between tabs on top and tabs in a side bar, live.
 pub fn set_orientation(win_id: u32, vertical: bool) {
-    let Some((window, content, changed)) = win(win_id, |w| {
-        let changed = w.vertical != vertical;
+    let right = vertical && settings::get().tabs_right;
+    let Some((window, content, ui, changed)) = win(win_id, |w| {
+        let changed = w.vertical != vertical || w.right != right;
         w.vertical = vertical;
+        w.right = right;
         w.vertical_flag.store(vertical, Ordering::Relaxed);
         w.extent.store(ui_extent(w), Ordering::Relaxed);
-        (w.window.clone(), w.content.clone(), changed)
+        (w.window.clone(), w.content.clone(), w.ui.clone(), changed)
     }) else {
         return;
     };
@@ -1646,6 +1663,13 @@ pub fn set_orientation(win_id: u32, vertical: bool) {
         let settings = BoxLayoutSettings { horizontal: vertical as i32, cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() };
         if let Some(layout) = window.set_to_box_layout(Some(&settings)) {
             layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+        }
+        // Tabs on the right: the toolbar view comes after the page.
+        if let Some(ui) = ui {
+            window.reorder_child_view(Some(&mut View::from(&ui)), if right { -1 } else { 0 });
+        }
+        if let Some(ui) = win(win_id, |w| w.ui.clone()).flatten() {
+            View::from(&ui).invalidate_layout();
         }
         window.layout();
     }
@@ -2095,7 +2119,8 @@ fn menu_size(win_id: u32, h: i32) {
 /// (unless a Xenon menu or the address suggestions are open).
 /// shortcut: the toolbar resizes the page instead of overlaying it; use an overlay view if the jump bothers.
 fn set_revealed(win_id: u32, on: bool) {
-    if !settings::get().autohide_tabs {
+    let s = settings::get();
+    if !(s.autohide_tabs || (s.tabs_icons && s.vertical_tabs)) {
         return;
     }
     let ticket = win(win_id, |w| {

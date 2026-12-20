@@ -115,6 +115,26 @@ body:not(.vertical) .vside{display:none!important}
 body.vertical #bm{display:none!important}
 body.vertical .info{height:auto;min-height:36px;flex-wrap:wrap;padding:8px 6px 8px 12px;border-radius:14px}
 body.vertical #find .box{flex:1}body.vertical #find input{width:auto;flex:1}
+/* side bar on the right */
+body.vertical.right{box-shadow:inset 1px 0 var(--line)}
+body.peek.vertical.right{box-shadow:inset 2px 0 color-mix(in srgb,var(--accent) 55%,transparent)}
+/* icons only: a favicon column that opens to full width on hover */
+body.mini #top .caption,body.mini #toolbar,body.mini #vfoot,body.mini #bm,body.mini .info,body.mini #find{display:none!important}
+body.mini #top{justify-content:center;padding:0}
+body.mini #side{padding:0 8px}
+body.mini #pins{grid-template-columns:1fr}
+body.mini #vtabs .tab{justify-content:center;padding:0}
+body.mini .tab .t,body.mini .tab .x,body.mini #vtabs .tab.active::after{display:none}
+body.mini #vnew{justify-content:center;padding:0;font-size:0}
+/* liquid tab: the active tab under a glass pane that glides, stretches past and settles */
+#glass{position:fixed;left:0;top:0;width:0;height:0;border-radius:10px;pointer-events:none;z-index:0;opacity:0;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--pill) 88%,#fff 12%),var(--pill));
+  box-shadow:0 0 0 1px var(--capline),inset 0 1px 0 rgba(255,255,255,.16),0 3px 12px rgba(0,0,0,.14);
+  transition:transform .55s cubic-bezier(.34,1.56,.64,1),width .55s cubic-bezier(.34,1.56,.64,1),height .3s ease,opacity .18s;
+  will-change:transform,width}
+#glass.jump{transition:opacity .18s}
+body.liquid .tab{position:relative;z-index:1}
+body.liquid .tab.active{background:transparent!important;box-shadow:none!important}
 /* auto-hide tabs: folded state (peek) */
 body.peek:not(.vertical):not(.compact) #top{display:none}
 body.peek.vertical>*,body.peek.compact>*{visibility:hidden}
@@ -219,6 +239,22 @@ function favicon(t) {
 }
 const tabHtml = (t, i) => `<div class="tab${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.unloaded ? ' unloaded' : ''}" role="tab" tabindex="0" aria-selected="${t.active}" draggable="true" data-id="${t.id}" data-i="${i}" title="${esc(t.title)}${t.url ? '\n' + esc(t.url) : ''}">${favicon(t)}<span class="t">${esc(t.title)}</span>${t.muted ? ICON.muted : ''}<button class="x" tabindex="-1" aria-label="Close tab"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
 
+// Liquid tab: move the glass pane onto the active tab. The first placement jumps; later ones glide.
+function placeGlass() {
+  const g = $('glass'), a = document.body.classList.contains('liquid') && document.querySelector('#tabs .tab.active, #pins .tab.active, #vtabs .tab.active');
+  if (!a || !a.offsetParent) { g.style.opacity = 0; return; }
+  const r = a.getBoundingClientRect();
+  const first = g.style.opacity !== '1';
+  g.classList.toggle('jump', first);
+  g.style.transform = `translate(${r.left}px,${r.top}px)`;
+  g.style.width = r.width + 'px';
+  g.style.height = r.height + 'px';
+  g.style.opacity = 1;
+  if (first) requestAnimationFrame(() => g.classList.remove('jump'));
+}
+addEventListener('resize', () => requestAnimationFrame(placeGlass));
+document.addEventListener('scroll', () => requestAnimationFrame(placeGlass), true);
+
 function placeStrip() {
   const compact = document.body.classList.contains('compact');
   const tabsSlot = compact ? document.querySelector('.tabs-slot') : $('top');
@@ -300,12 +336,16 @@ window.xenon = {
     document.body.classList.toggle('vertical', w.vertical);
     document.body.classList.toggle('compact', w.compact && !w.vertical);
     document.body.classList.toggle('peek', !!w.peek);
+    document.body.classList.toggle('mini', !!w.mini);
+    document.body.classList.toggle('right', !!w.right);
+    document.body.classList.toggle('liquid', !!w.liquid);
     document.body.classList.toggle('reduced', w.reduced_motion);
     $('max').innerHTML = w.maximized ? ICON.restore : ICON.max;
     $('max').setAttribute('aria-label', w.maximized ? 'Restore' : 'Maximize');
     $('kindchip').hidden = w.kind === 'normal';
     $('kindchip').textContent = w.kind === 'tor' ? 'Tor' : 'Private';
     renderTabs(); renderAddress(); renderBars();
+    requestAnimationFrame(placeGlass);
     if (s.focus_address) { $('url').focus(); $('url').select(); }
   },
 };
@@ -375,5 +415,6 @@ new MutationObserver(() => { if (!$('find').hidden) { fq.focus(); fq.select(); }
 addEventListener('scroll', () => scrollTo(0, 0));
 send('ready');
 </script>
+<div id="glass" aria-hidden="true"></div>
 </body>
 </html>

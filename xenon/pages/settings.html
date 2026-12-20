@@ -6,40 +6,41 @@
 <link rel="icon" href="/assets/logo.svg">
 <link rel="stylesheet" href="/assets/style.css">
 <style>
-html{scroll-padding-top:70px}
+:root{--side:232px}
+html{scroll-padding-top:24px;scroll-behavior:smooth}
 body{min-height:100vh}
-.shell{max-width:860px;margin:0 auto;padding:34px 28px 120px}
-.hero{display:flex;align-items:center;gap:16px;margin-bottom:22px}
-.hero img{width:36px;height:36px}
-.hero h1{font-size:26px;font-weight:650;letter-spacing:-.02em;flex:1}
-.hero h1 small{display:block;font-size:13px;font-weight:400;color:var(--muted);letter-spacing:0;margin-top:2px}
-#search{width:260px;border-radius:18px;padding:8px 14px}
-.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
-.tile{position:relative;border-radius:16px;padding:14px 16px 16px;background:var(--card);box-shadow:0 0 0 1px var(--line);display:flex;flex-direction:column;gap:10px;min-height:104px}
-.tile .k{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
-.tile .k svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.tile .v{font-size:22px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.tile .switch{position:absolute;top:14px;right:14px}
-.tile.on{box-shadow:0 0 0 1.5px var(--accent)}
-.seg{display:flex;padding:3px;border-radius:12px;background:var(--hover);gap:2px;margin-top:auto}
-.seg button{flex:1;border:0;background:none;border-radius:9px;padding:6px 0;font-size:12.5px;color:var(--muted)}
-.seg button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
-.rail{position:sticky;top:0;z-index:5;display:flex;gap:6px;overflow-x:auto;padding:10px 0;margin-bottom:8px;background:var(--bg);scrollbar-width:none}
-.rail::-webkit-scrollbar{display:none}
-.rail a{flex:none;padding:6px 12px;border-radius:16px;color:var(--muted);font-size:13px;box-shadow:inset 0 0 0 1px var(--line)}
-.rail a:hover{text-decoration:none;color:var(--fg)}
-.rail a.on{background:var(--fg);color:var(--bg);box-shadow:none}
-section{border-radius:16px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:6px 20px 6px;margin-bottom:14px}
-section h2{font-size:15px;font-weight:650;padding:14px 0 6px;display:flex;align-items:center;gap:8px}
-section h2::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
-.row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:12px 0;border-top:1px solid var(--line)}
-.row .t{display:flex;flex-direction:column}
-.row .d{font-size:12.5px;color:var(--muted)}
-.row.col{flex-direction:column;align-items:stretch;gap:8px}
+.app{display:grid;grid-template-columns:var(--side) minmax(0,1fr);max-width:1080px;margin:0 auto;gap:8px}
+/* side navigation: sticky, never scrolled by script */
+.side{position:sticky;top:0;height:100vh;padding:26px 12px 20px 20px;display:flex;flex-direction:column;gap:14px}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px}
+.brand img{width:26px;height:26px}
+.brand b{font-size:15px;font-weight:650;letter-spacing:-.01em}
+.brand small{display:block;font-size:11.5px;color:var(--muted);font-weight:400}
+#search{width:100%;border-radius:10px;padding:8px 12px;background:var(--hover);border:1px solid transparent}
+#search:focus{border-color:var(--accent);outline:none;background:var(--card)}
+#nav{display:flex;flex-direction:column;gap:1px;overflow-y:auto;scrollbar-width:none;margin:0 -4px;padding:0 4px}
+#nav::-webkit-scrollbar{display:none}
+#nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:9px;color:var(--muted);font-size:13px;text-decoration:none;transition:background .15s,color .15s}
+#nav a svg,.sec-h svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#nav a:hover{background:var(--hover);color:var(--fg)}
+#nav a.on{background:var(--hover);color:var(--fg);font-weight:600}
+#nav a.on svg{color:var(--accent)}
+main{padding:26px 24px 140px 8px;min-width:0}
+/* sections: off-screen ones are not laid out or painted (smooth scrolling) */
+section{content-visibility:auto;contain-intrinsic-size:auto 420px;margin-bottom:28px}
+.sec-h{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 4px 10px}
+.card{border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:2px 18px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:13px 0;border-top:1px solid var(--line)}
+.card>.row:first-child,.card>details:first-child{border-top:none}
+.row .t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.row .t>span:first-child{font-size:13.5px}
+.row .d{font-size:12.3px;color:var(--muted);line-height:1.45}
+.row.col{flex-direction:column;align-items:stretch;gap:10px}
 details{border-top:1px solid var(--line)}
-details summary{cursor:pointer;color:var(--muted);font-size:13px;padding:12px 0;list-style:none}
-details summary::before{content:"+ ";}
-details[open] summary::before{content:"− ";}
+details summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:12px 0;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details summary::before{content:"";display:inline-block;width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(-45deg);margin-right:9px;transition:transform .2s;vertical-align:1px}
+details[open] summary::before{transform:rotate(45deg)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 10px}
 .stat{border-radius:12px;background:var(--hover);padding:12px 14px}
 .stat b{display:block;font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
@@ -51,19 +52,38 @@ details[open] summary::before{content:"− ";}
 .item:first-child{border-top:none}
 .kbd{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--hover);padding:3px 8px;border-radius:7px}
 .inline{display:flex;gap:8px;align-items:center}
-input[type=text],select{border-radius:10px}
-button{border-radius:10px}
+input[type=text],select{border-radius:9px;min-width:200px}
+button{border-radius:9px}
+.seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--hover);gap:2px}
+.seg button{border:0;background:none;border-radius:8px;padding:5px 12px;font-size:12.5px;color:var(--muted)}
+.seg button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+/* tab layout picker */
+.layouts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.lay{display:flex;flex-direction:column;gap:8px;align-items:center;border:0;background:none;padding:0;color:var(--muted);font-size:12.5px;cursor:pointer}
+.lay .pv{width:100%;aspect-ratio:16/10;border-radius:10px;background:var(--bg);box-shadow:0 0 0 1px var(--line);display:flex;overflow:hidden;transition:box-shadow .18s,transform .18s}
+.lay:hover .pv{transform:translateY(-1px)}
+.lay.on{color:var(--fg);font-weight:600}
+.lay.on .pv{box-shadow:0 0 0 2px var(--accent)}
+.pv i{display:block;background:var(--line);border-radius:3px}
+.pv .bar{display:flex;gap:3px;padding:5px}
+.pv .pg{flex:1;margin:5px;border-radius:5px;background:var(--hover)}
+.pv.top{flex-direction:column}.pv.top .bar{height:16px;align-items:center}.pv.top .bar i{width:18px;height:6px}.pv.top .bar i:first-child{background:var(--accent)}
+.pv.vert .bar{flex-direction:column;width:30%;padding:6px 5px}.pv.vert .bar i{height:5px}.pv.vert .bar i:nth-child(2){background:var(--accent)}
+.pv.right{flex-direction:row-reverse}
+.pv.icons .bar{width:14%;align-items:center}.pv.icons .bar i{width:7px;height:7px;border-radius:50%}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(6px);background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
+#toast.show{opacity:1;transform:translateX(-50%)}
 [hidden]{display:none!important}
-#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
-#toast.show{opacity:1}
-@media (max-width:760px){.quick{grid-template-columns:repeat(2,1fr)}#search{width:160px}}
+@media (max-width:820px){.app{grid-template-columns:1fr}.side{position:static;height:auto}#nav{flex-direction:row;flex-wrap:wrap}.layouts{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
-<div class="shell">
-  <header class="hero"><img src="/assets/logo.svg" alt=""><h1>Settings<small id="sub">Xenon</small></h1><input id="search" type="search" placeholder="Search settings" aria-label="Search settings"></header>
-  <div class="quick" id="quick"></div>
-  <nav class="rail" id="nav" aria-label="Settings sections"></nav>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><img src="/assets/logo.svg" alt=""><div><b>Settings</b><small id="sub">Xenon</small></div></div>
+    <input id="search" type="search" placeholder="Search settings" aria-label="Search settings">
+    <nav id="nav" aria-label="Settings sections"></nav>
+  </aside>
   <main id="root"></main>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -118,11 +138,12 @@ const sections = [
   ['appearance', 'Appearance', () => [
     select('theme', 'Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
     accentRow(),
-    row('Tab position', 'On top, or in a side bar with the address bar.', seg('vertical_tabs', [[false, 'Top'], [true, 'Side']])),
+    layoutPicker(),
+    toggle('liquid_tab', 'Liquid tab', 'The tab you are on sits under a glass pane that glides, stretches and settles as you switch.'),
     toggle('force_dark_pages', 'Dark pages', 'Renders websites that have no dark mode in dark colours. Alt+Shift+D toggles it.'),
     text('dark_exceptions', 'Keep these sites light', 'example.com', 'Sites excluded from dark pages. Separate with commas.', true),
     toggle('compact', 'Compact mode', 'Tabs and address bar share one row.'),
-    toggle('autohide_tabs', 'Hide tabs until needed', 'Tabs stay out of the way and appear when your mouse reaches the toolbar, or the left edge with side tabs.'),
+    toggle('autohide_tabs', 'Hide tabs until the pointer reaches them', 'The page gets the whole window. Tabs appear when your mouse reaches the toolbar, or the edge with side tabs.'),
     toggle('show_bookmarks_bar', 'Show bookmarks bar'),
     toggle('reduced_motion', 'Reduce motion'),
     toggle('start_clock', 'Clock on start page'),
@@ -338,70 +359,78 @@ function aboutRows() {
 }
 
 // Quick controls --------------------------------------------------------------
-const I = {
-  shield: '<svg viewBox="0 0 16 16"><path d="M8 1.8l5 1.9v4c0 3.2-2.2 5.6-5 6.5-2.8-.9-5-3.3-5-6.5v-4z"/></svg>',
-  moon: '<svg viewBox="0 0 16 16"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z"/></svg>',
-  tabs: '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6.5h11"/></svg>',
-  sun: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>',
-};
 function seg(key, opts) {
   const box = el('div', {className: 'seg'});
   opts.forEach(([v, l]) => box.append(el('button', {textContent: l, className: st.settings[key] === v ? 'on' : '', onclick: () => set(key, v).then(reload)})));
   return box;
 }
-function tile(icon, label, value, ctl, on) {
-  const t = el('div', {className: 'tile' + (on ? ' on' : '')});
-  t.innerHTML = `<div class="k">${icon}<span>${label}</span></div>`;
-  if (value != null) t.append(el('div', {className: 'v', textContent: value}));
-  t.append(ctl);
-  return t;
-}
-function quickControls() {
-  const s = st.settings, sh = st.shields;
-  const sw = (key) => { const c = el('input', {type: 'checkbox', className: 'switch', checked: !!s[key], ariaLabel: key}); c.onchange = () => set(key, c.checked).then(reload); return c; };
-  const q = document.getElementById('quick');
-  q.textContent = '';
-  q.append(
-    tile(I.shield, 'Shields', (sh.ads + sh.trackers + sh.malware).toLocaleString(), sw('shields'), s.shields),
-    tile(I.moon, 'Dark pages', s.force_dark_pages ? 'On' : 'Off', sw('force_dark_pages'), s.force_dark_pages),
-    tile(I.tabs, 'Tabs', null, seg('vertical_tabs', [[false, 'Top'], [true, 'Side']])),
-    tile(I.sun, 'Theme', null, seg('theme', [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])),
-  );
-  document.getElementById('sub').textContent = `Xenon ${st.about.version} · profile ${st.profile}`;
+// Render ----------------------------------------------------------------------
+const ICONS = {
+  general: 'M3 8h10M8 3v10', appearance: 'M8 2.5a5.5 5.5 0 100 11c.8 0 1-.6.7-1.2-.4-.8.1-1.6 1-1.6H11a2.5 2.5 0 002.5-2.5c0-3.1-2.5-5.7-5.5-5.7zM5 7.5h.01M7 5h.01M10 5.5h.01',
+  privacy: 'M8 1.8l5 1.9v4c0 3.2-2.2 5.6-5 6.5-2.8-.9-5-3.3-5-6.5v-4z', security: 'M4.5 7V5.5a3.5 3.5 0 017 0V7M3.5 7h9v6.5h-9z',
+  shields: 'M8 1.8l5 1.9v4c0 3.2-2.2 5.6-5 6.5-2.8-.9-5-3.3-5-6.5v-4zM5.8 8l1.6 1.6L10.4 6.6', vpn: 'M8 13.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM2.5 8h11M8 2.5c1.6 1.6 2.3 3.5 2.3 5.5s-.7 3.9-2.3 5.5',
+  tor: 'M8 13.5c-2.6 0-4.3-1.7-4.3-4 0-2.6 2.2-4 4.3-6.2 2.1 2.2 4.3 3.6 4.3 6.2 0 2.3-1.7 4-4.3 4zM8 13.5c-1.2 0-2-1.7-2-4 0-1.9.9-3.2 2-4.5', passwords: 'M10.5 5.5a3 3 0 11-2.6 4.5L3 13.5v-2h1.5V10H6',
+  autofill: 'M3 4.5h10M3 8h6M3 11.5h8', downloads: 'M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10', bookmarks: 'M4.5 2.5h7v11L8 11l-3.5 2.5z',
+  history: 'M8 13.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM8 5v3l2 1.5', search: 'M7 11.5a4.5 4.5 0 100-9 4.5 4.5 0 000 9zM10.5 10.5L14 14',
+  tabs: 'M2.5 4.5h11v9h-11zM2.5 7h11M5.5 4.5v2.5', extensions: 'M6 2.5h4v2a1.5 1.5 0 003 0V9h-2a1.5 1.5 0 000 3h2v1.5H3v-11z',
+  profiles: 'M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.5-2.6 2.6-4 5-4s4.5 1.4 5 4', sync: 'M3 6.5a5 5 0 019-1.5M13 9.5a5 5 0 01-9 1.5M12 2.5V5H9.5M4 13.5V11h2.5',
+  performance: 'M2.5 11.5a5.5 5.5 0 1111 0M8 11.5l2.5-3.5', shortcuts: 'M2.5 4.5h11v7h-11zM5 7h.01M8 7h.01M11 7h.01M5.5 9.5h5',
+  accessibility: 'M8 3.5h.01M3.5 5.5L8 6.5l4.5-1M8 6.5V10l-2 3.5M8 10l2 3.5', about: 'M8 13.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM8 7.5v3.5M8 5h.01',
+};
+const svg = d => `<svg viewBox="0 0 16 16"><path d="${d}"/></svg>`;
+
+// The four tab layouts are three settings underneath: side or top, which edge, icons only.
+function layoutPicker() {
+  const s = st.settings;
+  const cur = !s.vertical_tabs ? 'top' : s.tabs_icons ? 'icons' : s.tabs_right ? 'right' : 'left';
+  const opts = [['top', 'Top', 'top', '<div class="bar"><i></i><i></i><i></i></div><div class="pg"></div>'],
+                ['left', 'Left', 'vert', '<div class="bar"><i></i><i></i><i></i><i></i></div><div class="pg"></div>'],
+                ['right', 'Right', 'vert right', '<div class="bar"><i></i><i></i><i></i><i></i></div><div class="pg"></div>'],
+                ['icons', 'Icons only', 'vert icons', '<div class="bar"><i></i><i></i><i></i></div><div class="pg"></div>']];
+  const box = el('div', {className: 'layouts', role: 'radiogroup', ariaLabel: 'Tab layout'});
+  for (const [id, name, cls, inner] of opts) {
+    const b = el('button', {className: 'lay' + (cur === id ? ' on' : ''), role: 'radio', ariaChecked: String(cur === id)});
+    b.innerHTML = `<div class="pv ${cls}">${inner}</div><span>${name}</span>`;
+    b.onclick = () => api('settings', {vertical_tabs: id !== 'top', tabs_right: id === 'right', tabs_icons: id === 'icons'}).then(() => { Object.assign(st.settings, {vertical_tabs: id !== 'top', tabs_right: id === 'right', tabs_icons: id === 'icons'}); render(); });
+    box.append(b);
+  }
+  return el('div', {className: 'row col'}, label('Tabs', 'Across the top, down either side, or as icons that open when your pointer reaches them.'), box);
 }
 
-// Render ----------------------------------------------------------------------
 function render() {
   const root = document.getElementById('root'), nav = document.getElementById('nav');
   root.textContent = ''; nav.textContent = '';
-  quickControls();
   for (const [id, title, build] of sections) {
-    nav.append(el('a', {href: '#' + id, textContent: title.replace(/ \(.*\)/, ''), id: 'nav-' + id}));
-    root.append(el('section', {id}, el('h2', {textContent: title}), ...build().flat()));
+    const a = el('a', {href: '#' + id, id: 'nav-' + id});
+    a.innerHTML = svg(ICONS[id] || ICONS.general) + `<span>${title.replace(/ \(.*\)/, '')}</span>`;
+    nav.append(a);
+    const h = el('h2', {className: 'sec-h'});
+    h.innerHTML = svg(ICONS[id] || ICONS.general) + `<span>${title}</span>`;
+    root.append(el('section', {id}, h, el('div', {className: 'card'}, ...build().flat())));
   }
+  document.getElementById('sub').textContent = `Version ${st.about.version} · ${st.profile}`;
   filter();
   watch();
 }
 function filter() {
   const q = document.getElementById('search').value.trim().toLowerCase();
-  document.getElementById('quick').hidden = !!q;
   document.querySelectorAll('section').forEach(sec => {
     let any = false;
-    sec.querySelectorAll('.row, details').forEach(r => { const hit = !q || r.textContent.toLowerCase().includes(q) || sec.querySelector('h2').textContent.toLowerCase().includes(q); r.hidden = !hit; any ||= hit; });
+    const head = sec.querySelector('h2').textContent.toLowerCase().includes(q);
+    sec.querySelectorAll('.card > .row, .card > details').forEach(r => { const hit = !q || head || r.textContent.toLowerCase().includes(q); r.hidden = !hit; any ||= hit; });
     sec.hidden = !any;
     document.getElementById('nav-' + sec.id).hidden = !any;
   });
 }
+// Highlight the section in view. Only classes change: nothing is scrolled or measured during scrolling.
 let observer;
 function watch() {
   observer && observer.disconnect();
   observer = new IntersectionObserver(entries => {
     const top = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
     if (!top) return;
-    document.querySelectorAll('.rail a').forEach(a => a.classList.toggle('on', a.id === 'nav-' + top.target.id));
-    const chip = document.getElementById('nav-' + top.target.id);
-    if (chip) chip.scrollIntoView({block: 'nearest', inline: 'nearest'});
-  }, {rootMargin: '-70px 0px -60% 0px'});
+    document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.id === 'nav-' + top.target.id));
+  }, {rootMargin: '-10% 0px -70% 0px'});
   document.querySelectorAll('section').forEach(s => observer.observe(s));
 }
 function reload() { const y = scrollY; return api('state').then(s => { st = s; applyTheme(); render(); scrollTo(0, y); }); }

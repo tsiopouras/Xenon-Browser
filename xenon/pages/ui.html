@@ -17,7 +17,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke
 .drag{-webkit-app-region:drag}
 .nodrag,button,input,.tab,#addr{-webkit-app-region:no-drag}
 .row{display:flex;align-items:center}
-.ib{width:30px;height:30px;border-radius:15px;display:grid;place-items:center;color:var(--fg);transition:background .12s}
+.ib{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--fg);transition:background .15s ease,opacity .15s}
 .ib:hover{background:var(--hover)}
 .ib:disabled{opacity:.3;background:none}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -25,7 +25,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke
 #top{height:40px;padding:0 0 0 12px;gap:6px}
 .mark{width:18px;height:18px;flex:none;opacity:.9}
 #tabs{display:flex;align-items:center;gap:4px;min-width:0;flex:0 1 auto;height:100%;overflow:hidden;padding:0 2px}
-.tab{position:relative;display:flex;align-items:center;gap:7px;height:28px;padding:0 6px 0 9px;border-radius:14px;flex:0 1 200px;width:200px;min-width:44px;color:var(--muted);transition:background .12s,color .12s}
+.tab{position:relative;display:flex;align-items:center;gap:7px;height:30px;padding:0 6px 0 10px;border-radius:10px;flex:0 1 200px;width:200px;min-width:44px;color:var(--muted);transition:background .15s ease,color .15s ease}
 .tab:hover{background:var(--hover);color:var(--fg)}
 .tab.active{background:var(--pill);color:var(--fg);box-shadow:0 0 0 1px var(--capline),0 1px 3px rgba(0,0,0,.05)}
 .tab.active::after{content:"";position:absolute;left:50%;bottom:-5px;width:14px;height:2px;margin-left:-7px;border-radius:1px;background:var(--accent)}
@@ -42,16 +42,18 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke
 .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:r .7s linear infinite;flex:none}
 @keyframes r{to{transform:rotate(360deg)}}
 .tab.drop-before::before{content:"";position:absolute;left:-3px;top:5px;bottom:5px;width:2px;border-radius:1px;background:var(--accent)}
-#newtab{width:28px;height:28px;flex:none;margin:0 52px 0 2px} /* the gap after + stays a drag area */
+#newtab{width:28px;height:28px;flex:none;margin:0 52px 0 8px} /* room after the last tab, and a drag area after + */
 .caption{display:flex;height:100%;align-items:stretch;margin-left:auto}
 .caption button{width:44px;display:grid;place-items:center}
 .caption button:hover{background:var(--hover)}
 .caption button.close:hover{background:var(--bad);color:#fff}
 .caption svg{width:10px;height:10px;stroke-width:1.2}
 #toolbar{height:48px;padding:0 10px 4px;gap:8px}
+/* a hairline where the bars meet the page */
+body:not(.vertical){box-shadow:inset 0 -1px var(--line)}
 .nav{display:flex}
-#addr{position:relative;flex:1;display:flex;align-items:center;gap:4px;height:36px;padding:0 4px 0 14px;border-radius:18px;background:var(--cap);box-shadow:0 0 0 1px var(--capline);max-width:780px;margin:0 auto;min-width:160px;overflow:hidden}
-#addr.focused{box-shadow:0 0 0 2px var(--accent)}
+#addr{position:relative;flex:1;display:flex;align-items:center;gap:4px;height:34px;padding:0 4px 0 14px;border-radius:12px;background:var(--cap);box-shadow:0 0 0 1px var(--capline);transition:box-shadow .2s ease,background .2s ease;max-width:720px;margin:0 auto;min-width:160px;overflow:hidden}
+#addr.focused{box-shadow:0 0 0 1.5px var(--accent),0 0 0 5px color-mix(in srgb,var(--accent) 18%,transparent);background:var(--pill)}
 #addr input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--fg);font:inherit;font-size:13.5px;height:100%;user-select:text}
 #addr .site{position:absolute;inset:0 120px;display:flex;align-items:center;justify-content:center;gap:7px;pointer-events:none;font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden}
 #addr.focused .site,#addr:not(.has-site) .site{display:none}
@@ -62,7 +64,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke
 #sec{color:var(--muted);display:grid;place-items:center}
 #sec svg{width:14px;height:14px}
 .chip{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:9px;background:var(--chip);color:#fff;letter-spacing:.03em;text-transform:uppercase}
-.cbtn{height:28px;min-width:28px;padding:0 8px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:5px;color:var(--muted)}
+.cbtn{height:26px;min-width:26px;padding:0 7px;border-radius:8px;transition:background .15s,color .15s;display:flex;align-items:center;justify-content:center;gap:5px;color:var(--muted)}
 .cbtn:hover{background:var(--hover);color:var(--fg)}
 #shield.on{color:var(--fg)}
 #shield .n{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -135,6 +137,7 @@ body.mini #vnew{justify-content:center;padding:0;font-size:0}
 #glass.jump{transition:opacity .18s}
 body.liquid .tab{position:relative;z-index:1}
 body.liquid .tab.active{background:transparent!important;box-shadow:none!important}
+body.liquid .tab.active::after{display:none}
 /* auto-hide tabs: folded state (peek) */
 body.peek:not(.vertical):not(.compact) #top{display:none}
 body.peek.vertical>*,body.peek.compact>*{visibility:hidden}

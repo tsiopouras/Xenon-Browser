@@ -6,103 +6,195 @@
 <link rel="icon" href="/assets/logo.svg">
 <link rel="stylesheet" href="/assets/style.css">
 <style>
-main{width:min(640px,92vw);margin:8vh auto 60px;display:flex;flex-direction:column;gap:18px}
-header{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
-header img{width:48px;height:48px;margin-bottom:10px}
-h1{font-size:30px;font-weight:650;letter-spacing:-.025em}
-.card{border-radius:18px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:18px 20px}
-.card h2{font-size:15px;font-weight:650;margin-bottom:12px}
-.layouts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.layout{border:0;border-radius:14px;padding:12px;background:var(--hover);text-align:left;display:flex;flex-direction:column;gap:10px;box-shadow:inset 0 0 0 1.5px transparent;cursor:pointer}
-.layout.on{box-shadow:inset 0 0 0 2px var(--accent);background:var(--card)}
-.layout b{font-size:13.5px}.layout span{font-size:12px;color:var(--muted)}
-.mini{height:96px;border-radius:10px;background:var(--bg);box-shadow:0 0 0 1px var(--line);overflow:hidden;display:flex}
-.mini .bar{display:flex;gap:4px;align-items:center;padding:6px}
-.mini i{display:block;height:8px;border-radius:4px;background:var(--line)}
-.mini i.a{background:var(--accent)}
-.mini.top{flex-direction:column}.mini.top .bar{height:22px}.mini.top .bar i{width:34px}
-.mini.top .cap{height:12px;margin:0 30px 6px;border-radius:6px;background:var(--hover);box-shadow:0 0 0 1px var(--line)}
-.mini.side .bar{flex-direction:column;align-items:stretch;width:58px;padding:6px;gap:5px;box-shadow:1px 0 var(--line)}
-.mini.side .bar i{height:7px}
-.mini .page{flex:1;margin:6px;border-radius:6px;background:var(--hover)}
-.step{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--line)}
-.step:first-of-type{border-top:0;padding-top:2px}
-.seg{display:flex;padding:3px;border-radius:12px;background:var(--hover);gap:2px}
+/* One step at a time. Steps slide and fade (transform/opacity only, so it stays smooth). */
+body{min-height:100vh;display:grid;place-items:center;overflow:hidden}
+.glow{position:fixed;inset:auto -20vw -40vh -20vw;height:70vh;background:radial-gradient(ellipse at 50% 100%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 65%);pointer-events:none;transition:background .4s}
+.deck{position:relative;width:min(620px,92vw);height:min(560px,86vh)}
+.step{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:18px;opacity:0;transform:translateX(40px);pointer-events:none;transition:opacity .38s ease,transform .5s cubic-bezier(.22,1,.36,1)}
+.step.on{opacity:1;transform:none;pointer-events:auto}
+.step.past{transform:translateX(-40px)}
+.k{font-size:11.5px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+h1{font-size:34px;font-weight:750;letter-spacing:-.035em;line-height:1.08;margin:0}
+.lead{color:var(--muted);font-size:15px;line-height:1.55;margin:0;max-width:480px}
+.hero{align-items:center;text-align:center}
+.hero .lead{margin:0 auto}
+.logo{width:84px;height:84px;border-radius:24px;box-shadow:0 18px 50px -14px color-mix(in srgb,var(--accent) 70%,transparent);animation:pop .8s cubic-bezier(.34,1.56,.64,1) both .1s}
+@keyframes pop{from{opacity:0;transform:scale(.6) rotate(-8deg)}to{opacity:1;transform:none}}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.opt{display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:none;padding:0;color:var(--muted);font-size:12.5px;cursor:pointer}
+.opt .pv{width:100%;aspect-ratio:16/10;border-radius:12px;background:var(--card);box-shadow:0 0 0 1px var(--line);display:flex;overflow:hidden;transition:box-shadow .18s,transform .18s}
+.opt:hover .pv{transform:translateY(-2px)}
+.opt.on{color:var(--fg);font-weight:600}
+.opt.on .pv{box-shadow:0 0 0 2px var(--accent)}
+.pv i{display:block;background:var(--line);border-radius:3px}
+.pv .bar{display:flex;gap:3px;padding:6px}
+.pv .pg{flex:1;margin:6px;border-radius:6px;background:var(--hover)}
+.pv.top{flex-direction:column}.pv.top .bar{height:18px;align-items:center}.pv.top .bar i{width:20px;height:6px}.pv.top .bar i:first-child{background:var(--accent)}
+.pv.vert .bar{flex-direction:column;width:30%;padding:7px 6px}.pv.vert .bar i{height:5px}.pv.vert .bar i:nth-child(2){background:var(--accent)}
+.pv.right{flex-direction:row-reverse}
+.pv.icons .bar{width:14%;align-items:center}.pv.icons .bar i{width:7px;height:7px;border-radius:50%}
+.card{border-radius:16px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:4px 18px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .d{display:block;font-size:12.3px;color:var(--muted);margin-top:2px}
+.seg{display:inline-flex;padding:3px;border-radius:11px;background:var(--hover);gap:2px}
 .seg button{border:0;background:none;border-radius:9px;padding:6px 14px;font-size:12.5px;color:var(--muted)}
-.seg button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
-.sub{font-size:12.5px;color:var(--muted);display:block;margin-top:2px}
-.imp{display:flex;flex-direction:column;gap:10px;padding:12px 0 4px}
+.seg button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.dots{display:flex;gap:8px}
+.dots button{width:22px;height:22px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;transition:transform .15s}
+.dots button.on{border-color:var(--fg)}
+.dots button:hover{transform:scale(1.1)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{display:inline-flex;align-items:center;gap:8px;padding:7px 12px 7px 9px;border-radius:999px;background:var(--hover);font-size:12.5px;cursor:pointer;box-shadow:inset 0 0 0 1.5px transparent;transition:box-shadow .12s,background .12s}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:8px 13px 8px 10px;border-radius:999px;background:var(--hover);font-size:12.5px;cursor:pointer;box-shadow:inset 0 0 0 1.5px transparent;transition:box-shadow .15s,background .15s}
 .chip input{appearance:none;width:15px;height:15px;margin:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted);display:grid;place-items:center;cursor:pointer}
 .chip input:checked{background:var(--accent);box-shadow:none}
 .chip input:checked::after{content:'';width:7px;height:4px;border:solid #fff;border-width:0 0 1.6px 1.6px;transform:translateY(-1px) rotate(-45deg)}
 .chip:has(input:checked){background:var(--card);box-shadow:inset 0 0 0 1.5px var(--accent)}
-.chip.done{opacity:.6}
-.imp .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
-.actions{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
-.actions .primary{padding:10px 22px;border-radius:14px;font-size:14px}
+.chip.done{opacity:.55}
+.promise{display:grid;gap:10px}
+.promise div{display:flex;gap:12px;align-items:flex-start;font-size:13.5px}
+.promise svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin-top:1px}
+.promise span{color:var(--muted);display:block;font-size:12.3px}
+.foot{position:fixed;left:0;right:0;bottom:28px;display:flex;justify-content:center}
+.bar2{width:min(620px,92vw);display:flex;align-items:center;justify-content:space-between}
+.progress{display:flex;gap:6px}
+.progress i{width:6px;height:6px;border-radius:3px;background:var(--line);transition:width .35s cubic-bezier(.22,1,.36,1),background .3s}
+.progress i.on{width:22px;background:var(--accent)}
+.nav{display:flex;gap:8px}
+.nav .primary{padding:9px 20px;border-radius:12px;font-weight:600}
+.nav button{border-radius:12px}
+#muted{font-size:12.5px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.step,.logo,.progress i{transition:none;animation:none}}
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <img src="/assets/logo.svg" alt="">
+<div class="glow"></div>
+<div class="deck" id="deck">
+  <section class="step hero on" data-step="0">
+    <img class="logo" src="/assets/logo.svg" alt="">
     <h1>Welcome to Xenon</h1>
-    <div class="muted">Everything you need in a browser. Nothing you don't. Pick a few things, or skip.</div>
-  </header>
-  <section class="card">
-    <h2>Where should your tabs live?</h2>
-    <div class="layouts" role="radiogroup" aria-label="Tab position">
-      <button class="layout" data-v="false" role="radio"><div class="mini top"><div class="bar"><i class="a"></i><i></i><i></i></div><div class="cap"></div><div class="page"></div></div><b>On top</b><span>Classic and compact</span></button>
-      <button class="layout" data-v="true" role="radio"><div class="mini side"><div class="bar"><i></i><i class="a"></i><i></i><i></i></div><div class="page"></div></div><b>On the side</b><span>A side bar with room for many tabs</span></button>
+    <p class="lead">The web, without the weight. A few quick choices and you're set. Everything can be changed later in Settings.</p>
+  </section>
+
+  <section class="step" data-step="1">
+    <div class="k">Tabs</div>
+    <h1>Where should your tabs live?</h1>
+    <div class="grid4" id="layouts" role="radiogroup" aria-label="Tab layout">
+      <button class="opt" data-l="top" role="radio"><div class="pv top"><div class="bar"><i></i><i></i><i></i></div><div class="pg"></div></div>Top</button>
+      <button class="opt" data-l="left" role="radio"><div class="pv vert"><div class="bar"><i></i><i></i><i></i><i></i></div><div class="pg"></div></div>Left</button>
+      <button class="opt" data-l="right" role="radio"><div class="pv vert right"><div class="bar"><i></i><i></i><i></i><i></i></div><div class="pg"></div></div>Right</button>
+      <button class="opt" data-l="icons" role="radio"><div class="pv vert icons"><div class="bar"><i></i><i></i><i></i></div><div class="pg"></div></div>Icons only</button>
+    </div>
+    <div class="card">
+      <div class="row"><span>Hide them until the pointer reaches them<span class="d">The page gets the whole window.</span></span><input id="autohide" class="switch" type="checkbox"></div>
+      <div class="row"><span>Liquid tab<span class="d">Your tab sits under a glass pane that glides as you switch.</span></span><input id="liquid" class="switch" type="checkbox"></div>
     </div>
   </section>
-  <section class="card">
-    <div class="step"><span>Appearance</span><div class="seg" id="theme"><button data-v="system">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
-    <div class="step"><span>Dark pages<span class="sub">Render websites without a dark mode in dark colours</span></span><input id="dark" class="switch" type="checkbox"></div>
-    <div class="step"><span>Ask where to save each download</span><input id="ask" class="switch" type="checkbox"></div>
-  </section>
-  <section class="card">
-    <div class="imp">
-      <span>Bring your bookmarks<span class="sub" id="impres">Pick the browsers to import from. Tap again to unselect.</span></span>
-      <div class="chips" id="impb" role="group" aria-label="Browsers to import bookmarks from"></div>
-      <div class="row"><button class="link" id="impfile">From an exported file…</button><button id="impgo" disabled>Import</button></div>
-      <input id="impf" type="file" accept=".html,.htm,.json" hidden>
+
+  <section class="step" data-step="2">
+    <div class="k">Look</div>
+    <h1>Make it yours</h1>
+    <div class="card">
+      <div class="row"><span>Theme</span><div class="seg" id="theme"><button data-v="system">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+      <div class="row"><span>Accent</span><div class="dots" id="accents"></div></div>
+      <div class="row"><span>Dark pages<span class="d">Websites without a dark mode get one.</span></span><input id="dark" class="switch" type="checkbox"></div>
     </div>
-    <div class="step"><span>Saved passwords<span class="sub">Export a CSV from your old browser, then import it</span></span><button id="imppw">Import CSV…</button></div>
-    <div class="step" id="defrow"><span>Make Xenon your default browser<span class="sub">Windows asks you to confirm</span></span><button id="def">Set as default</button></div>
   </section>
-  <div class="actions"><button class="link" id="skip">Skip</button><button class="primary" id="go">Start browsing</button></div>
-</main>
+
+  <section class="step" data-step="3">
+    <div class="k">Import</div>
+    <h1>Bring your bookmarks</h1>
+    <p class="lead" id="impres">Pick the browsers to import from. Tap again to unselect.</p>
+    <div class="chips" id="impb" role="group" aria-label="Browsers to import bookmarks from"></div>
+    <div class="nav"><button id="impgo" class="primary" disabled>Import</button><button id="impfile">From a file…</button><button id="imppw">Passwords (CSV)…</button></div>
+    <input id="impf" type="file" accept=".html,.htm,.json" hidden>
+  </section>
+
+  <section class="step" data-step="4">
+    <div class="k">Privacy</div>
+    <h1>Private from the first page</h1>
+    <div class="promise">
+      <div><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/></svg><p style="margin:0">Shields block ads, trackers and malware<span>EasyList, EasyPrivacy and uBlock Origin's lists, built in.</span></p></div>
+      <div><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4l8 8-8 8"/></svg><p style="margin:0">Tracking junk is cut from links<span>utm_, fbclid, gclid and friends never leave your PC.</span></p></div>
+      <div><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1014 0 7 7 0 00-14 0zM9 12h6"/></svg><p style="margin:0">No telemetry, no account<span>Idle Xenon makes no calls to Google.</span></p></div>
+    </div>
+    <div class="card">
+      <div class="row"><span>Shields</span><input id="shields" class="switch" type="checkbox"></div>
+      <div class="row"><span>Ask where to save each download</span><input id="ask" class="switch" type="checkbox"></div>
+      <div class="row"><span>Tell me when an update is out<span class="d">Asks GitHub once a day. Off unless you turn it on.</span></span><input id="updates" class="switch" type="checkbox"></div>
+    </div>
+  </section>
+
+  <section class="step hero" data-step="5">
+    <img class="logo" src="/assets/logo.svg" alt="" style="animation:none">
+    <h1>You're all set</h1>
+    <p class="lead" id="defl">Make Xenon your default browser so links open here.</p>
+    <div class="nav" style="justify-content:center"><button id="def">Make default</button></div>
+  </section>
+</div>
+
+<div class="foot"><div class="bar2">
+  <div class="progress" id="progress" aria-hidden="true"></div>
+  <span id="muted"></span>
+  <div class="nav"><button id="back" hidden>Back</button><button class="primary" id="next">Get started</button></div>
+</div></div>
+
 <script>
 const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
-const set = o => api('settings', o);
+const set = o => { Object.assign(S, o); paint(); return api('settings', o); };
 const $ = id => document.getElementById(id);
-function paint(s) {
-  document.documentElement.dataset.theme = s.force_dark_pages ? "dark" : s.theme;
-  document.querySelectorAll('.layout').forEach(b => { const on = String(s.vertical_tabs) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === s.theme));
+const steps = [...document.querySelectorAll('.step')];
+let S = {}, cur = 0;
+
+function paint() {
+  const r = document.documentElement;
+  r.dataset.theme = S.force_dark_pages ? 'dark' : S.theme;
+  if (S.accent) r.style.setProperty('--accent', S.accent); else r.style.removeProperty('--accent');
+  const layout = !S.vertical_tabs ? 'top' : S.tabs_icons ? 'icons' : S.tabs_right ? 'right' : 'left';
+  document.querySelectorAll('.opt').forEach(b => { const on = b.dataset.l === layout; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === S.theme));
+  document.querySelectorAll('#accents button').forEach(b => b.classList.toggle('on', (S.accent || '') === b.dataset.c));
 }
-let S;
-api('state').then(st => {
-  S = st.settings;
-  paint(S);
-  $('ask').checked = S.ask_download;
-  $('dark').checked = S.force_dark_pages;
-  st.browsers.forEach(b => {
-    const l = document.createElement('label'); l.className = 'chip';
-    const c = document.createElement('input'); c.type = 'checkbox'; c.value = b;
-    l.append(c, document.createTextNode(b)); $('impb').append(l);
-  });
-  if (!st.browsers.length) res('No other browsers found on this PC. You can import an exported bookmarks file.');
-  if (!st.default_browser.supported) $('defrow').hidden = true;
-  if (st.default_browser.is_default) { $('def').textContent = 'Xenon is default'; $('def').disabled = true; }
+
+function go(n) {
+  cur = Math.max(0, Math.min(steps.length - 1, n));
+  steps.forEach((s, i) => { s.classList.toggle('on', i === cur); s.classList.toggle('past', i < cur); });
+  $('progress').innerHTML = steps.map((_, i) => `<i class="${i === cur ? 'on' : ''}"></i>`).join('');
+  $('back').hidden = cur === 0;
+  $('next').textContent = cur === 0 ? 'Get started' : cur === steps.length - 1 ? 'Start browsing' : 'Continue';
+  $('muted').textContent = cur > 0 && cur < steps.length - 1 ? 'Saved as you go' : '';
+}
+const finish = () => api('settings', {first_run_done: true}).then(() => location.href = 'xenon://start');
+$('next').onclick = () => cur === steps.length - 1 ? finish() : go(cur + 1);
+$('back').onclick = () => go(cur - 1);
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,button,select') && e.key === 'Enter' && e.target !== $('next')) return;
+  if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); $('next').click(); }
+  if (e.key === 'ArrowLeft' && cur > 0) go(cur - 1);
 });
-document.querySelectorAll('.layout').forEach(b => b.onclick = () => { S.vertical_tabs = b.dataset.v === 'true'; paint(S); set({vertical_tabs: S.vertical_tabs}); });
-document.querySelectorAll('#theme button').forEach(b => b.onclick = () => { S.theme = b.dataset.v; paint(S); set({theme: S.theme}); });
+
+// Step: tabs
+document.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+  const l = b.dataset.l;
+  set({vertical_tabs: l !== 'top', tabs_right: l === 'right', tabs_icons: l === 'icons'});
+});
+$('autohide').onchange = e => set({autohide_tabs: e.target.checked});
+$('liquid').onchange = e => set({liquid_tab: e.target.checked});
+// Step: look
+document.querySelectorAll('#theme button').forEach(b => b.onclick = () => set({theme: b.dataset.v}));
+['', '#5b6cff', '#0a84ff', '#2e9e6b', '#e05d44', '#c2409f', '#8e6cf0'].forEach(c => {
+  const b = document.createElement('button');
+  b.dataset.c = c; b.title = c || 'Default'; b.setAttribute('aria-label', 'Accent ' + (c || 'default'));
+  b.style.background = c || 'var(--line)';
+  b.onclick = () => set({accent: c});
+  $('accents').append(b);
+});
+$('dark').onchange = e => set({force_dark_pages: e.target.checked});
+// Step: privacy
+$('shields').onchange = e => set({shields: e.target.checked});
 $('ask').onchange = e => set({ask_download: e.target.checked});
-$('dark').onchange = e => { S.force_dark_pages = e.target.checked; paint(S); set({force_dark_pages: S.force_dark_pages}); };
+$('updates').onchange = e => set({check_updates: e.target.checked});
+// Step: import
 const res = t => $('impres').textContent = t;
 const picked = () => [...document.querySelectorAll('#impb input:checked')];
 $('impb').onchange = () => { $('impgo').disabled = !picked().length; };
@@ -119,10 +211,24 @@ $('impgo').onclick = async () => {
 $('impfile').onclick = () => $('impf').click();
 $('impf').onchange = async e => { const f = e.target.files[0]; if (f) { const r = await api('action/bookmark_import', {text: await f.text()}); res(r.error || `Imported ${r.count} bookmarks`); } };
 $('imppw').onclick = () => api('action/open', {url: 'xenon://passwords', new_tab: true});
+// Step: default browser
 $('def').onclick = () => api('action/default_browser', {});
-const done = () => set({first_run_done: true}).then(() => location.href = 'xenon://start');
-$('go').onclick = done;
-$('skip').onclick = done;
+
+api('state').then(st => {
+  S = st.settings;
+  $('autohide').checked = S.autohide_tabs; $('liquid').checked = S.liquid_tab;
+  $('dark').checked = S.force_dark_pages; $('shields').checked = S.shields;
+  $('ask').checked = S.ask_download; $('updates').checked = S.check_updates;
+  st.browsers.forEach(b => {
+    const l = document.createElement('label'); l.className = 'chip';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.value = b;
+    l.append(c, document.createTextNode(b)); $('impb').append(l);
+  });
+  if (!st.browsers.length) res('No other browsers found on this PC. You can import an exported bookmarks file.');
+  if (!st.default_browser.supported) { $('def').hidden = true; $('defl').textContent = 'Enjoy the lighter web.'; }
+  else if (st.default_browser.is_default) { $('def').textContent = 'Xenon is your default'; $('def').disabled = true; }
+  paint(); go(0);
+});
 </script>
 </body>
 </html>

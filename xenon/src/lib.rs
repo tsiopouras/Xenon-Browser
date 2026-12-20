@@ -5,6 +5,8 @@
 //! renderer, GPU, utility) enters here.
 
 pub mod app;
+pub mod ext;
+pub mod inject;
 pub mod pages;
 pub mod settings;
 pub mod shell;
@@ -140,6 +142,7 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
     #[cfg(not(windows))]
     tor::init(install_dir().join("tor").join("arti"), root.join("tor"));
     vpn::init(root.join("vpn"));
+    ext::init(&root);
 
     let chromium_root = root.join("Chromium");
     let settings = Settings {
@@ -148,6 +151,8 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
         cache_path: CefString::from(chromium_root.join("Default").to_string_lossy().as_ref()),
         persist_session_cookies: 1,
         log_severity: LogSeverity::ERROR,
+        // Extension backgrounds run in off-screen browsers.
+        windowless_rendering_enabled: 1,
         ..Default::default()
     };
     if initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), sandbox_info) != 1 {

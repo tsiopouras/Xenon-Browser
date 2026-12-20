@@ -15,6 +15,7 @@ const UI: &str = include_str!("../pages/ui.html");
 const POPUP: &str = include_str!("../pages/popup.html");
 const MENU: &str = include_str!("../pages/menu.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
+const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
 const WELCOME: &str = include_str!("../pages/welcome.html");
@@ -52,25 +53,27 @@ struct Reply {
     body: Vec<u8>,
     /// UI pages may show site favicons; content pages only load Xenon's own resources.
     favicons: bool,
+    /// An extension's page: the extension content security policy instead of Xenon's.
+    ext: bool,
 }
 
 fn page(html: &str) -> Reply {
-    Reply { status: 200, mime: "text/html", body: html.as_bytes().to_vec(), favicons: false }
+    Reply { status: 200, mime: "text/html", body: html.as_bytes().to_vec(), favicons: false, ext: false }
 }
 
 fn json_reply(v: J) -> Reply {
-    Reply { status: 200, mime: "application/json", body: v.to_string().into_bytes(), favicons: false }
+    Reply { status: 200, mime: "application/json", body: v.to_string().into_bytes(), favicons: false, ext: false }
 }
 
 fn error(status: i32, msg: &str) -> Reply {
-    Reply { status, mime: "application/json", body: json!({ "error": msg }).to_string().into_bytes(), favicons: false }
+    Reply { status, mime: "application/json", body: json!({ "error": msg }).to_string().into_bytes(), favicons: false, ext: false }
 }
 
 /// Assets and the API live under every page's own host (same origin, so no CORS needed).
 fn static_route(host: &str, path: &str) -> Option<Reply> {
     Some(match (host, path) {
-        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: STYLE.as_bytes().to_vec(), favicons: false },
-        (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false },
+        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: STYLE.as_bytes().to_vec(), favicons: false, ext: false },
+        (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false, ext: false },
         ("ui", "") => Reply { favicons: true, ..page(UI) },
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
         ("ui", "menu") => page(MENU),
@@ -79,6 +82,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("welcome", "") => page(WELCOME),
         ("tor", "") => page(TOR),
         ("crashed", "") => page(CRASHED),
+        ("extensions", "") => Reply { favicons: true, ..page(EXTENSIONS) },
         ("history", "") => page(HISTORY),
         ("bookmarks", "") => page(BOOKMARKS),
         ("downloads", "") => page(DOWNLOADS),
@@ -480,6 +484,42 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             refresh_ui();
             return Ok(json!({ "count": n }));
         }
+        // ---- extensions
+        "ext_list" => return Ok(crate::ext::list_json()),
+        "ext_install_store" => {
+            let id = crate::ext::parse_store_id(&s("input")).ok_or("Paste a Chrome Web Store link or an extension ID")?;
+            let (tx, rx) = std::sync::mpsc::channel();
+            let url = crate::ext::store_download_url(&id);
+            app::on_ui(move || http_get(&url, move |body| { let _ = tx.send(body); }));
+            let body = rx.recv_timeout(std::time::Duration::from_secs(90)).map_err(|_| "Could not download the extension from the Chrome Web Store")?;
+            let name = crate::ext::install_bytes(&body, Some(&id))?;
+            return Ok(json!({ "name": name }));
+        }
+        "ext_toggle" => crate::ext::set_enabled(&s("id"), arg["on"].as_bool().unwrap_or(true)),
+        "ext_reload" => return crate::ext::reload(&s("id")).map(|name| json!({ "name": name })),
+        "ext_source" => return crate::ext::custom_source(&s("id")).ok_or_else(|| "not an extension made in Xenon".to_string()),
+        "ext_save_custom" => {
+            let id = arg["id"].as_str().filter(|i| !i.is_empty()).map(String::from);
+            let matches: Vec<String> = arg["matches"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
+            let name = crate::ext::save_custom(id.as_deref(), &s("name"), &matches, &s("js"), &s("css"), &s("run_at"))?;
+            return Ok(json!({ "name": name }));
+        }
+        "ext_load_folder" => {
+            // The system folder picker, from the page that asked; waits for the person's choice.
+            let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+            let tx = Arc::new(Mutex::new(Some(tx)));
+            app::on_ui(move || {
+                if let Some(h) = shell::browser_by_id(browser_id).and_then(|b| b.host()) {
+                    let mut cb = FolderPicked::new(tx);
+                    h.run_file_dialog(FileDialogMode::OPEN_FOLDER, Some(&cs("Choose an unpacked extension folder")), None, None, Some(&mut cb));
+                }
+            });
+            let picked = rx.recv_timeout(std::time::Duration::from_secs(1800)).unwrap_or_default();
+            let Some(path) = picked.into_iter().next() else { return Ok(json!({ "cancelled": true })) };
+            let name = crate::ext::load_folder(std::path::Path::new(&path))?;
+            return Ok(json!({ "name": name }));
+        }
+        "ext_remove" => crate::ext::remove(&s("id")),
         "bookmark_export" => {
             let html = store::bookmarks_read(|b| b.export_html());
             let path = app::unique_path(&crate::default_downloads(), "xenon-bookmarks.html");
@@ -577,6 +617,18 @@ fn refresh_ui() {
 }
 
 fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
+    if let Some(id) = path.strip_prefix("ext-api/") {
+        let arg: J = serde_json::from_slice(body).unwrap_or(J::Null);
+        let id = id.to_string();
+        return json_reply(on_ui_sync(move || crate::ext::page_api(&id, browser_id, &arg)).unwrap_or(J::Null));
+    }
+    if path == "action/ext_install_file" {
+        // The raw .crx/.zip bytes are the body.
+        return match crate::ext::install_bytes(body, None) {
+            Ok(name) => json_reply(json!({ "name": name })),
+            Err(e) => error(400, &e),
+        };
+    }
     let arg: J = serde_json::from_slice(body).unwrap_or(J::Null);
     if path != "state" && method != "POST" {
         return error(405, "POST required");
@@ -632,6 +684,30 @@ wrap_scheme_handler_factory! {
             let request = request?;
             let url = us(&request.url());
             let (host, path) = route(&url);
+            let frame_host = frame.as_ref().map(|f| route(&us(&f.url())).0).unwrap_or_default();
+            // Extensions live on xenon://ext-<id>/: their pages get their own API, never Xenon's.
+            if let Some(id) = host.strip_prefix("ext-").map(String::from) {
+                // The extension's own pages, a page of it opened as a document (popup, options tab; websites
+                // cannot link here, see on_before_browse), or Xenon's toolbar and manager showing its icon.
+                // Everything else (websites): only web_accessible_resources.
+                let own = frame_host == host || request.resource_type().get_raw() as u32 == 0 || frame_host == "ui" || frame_host == "extensions";
+                if path == "api/ext" {
+                    if !own || us(&request.method()) != "POST" {
+                        return Some(XenonResource::new(Arc::new(Mutex::new(Some(error(403, "forbidden")))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))));
+                    }
+                    let body = post_body(request);
+                    let bid = browser.map(|b| b.identifier()).unwrap_or(-1);
+                    return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((format!("ext-api/{id}"), "POST".into(), body, bid))))));
+                }
+                let reply = match crate::ext::serve(&id, &path, own) {
+                    Some((mime, body)) => Reply { status: 200, mime, body, favicons: false, ext: true },
+                    None => Reply { status: 404, mime: "text/plain", body: b"Not found".to_vec(), favicons: false, ext: true },
+                };
+                return Some(XenonResource::new(Arc::new(Mutex::new(Some(reply))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))));
+            }
+            if frame_host.starts_with("ext-") && path.starts_with("api/") {
+                return Some(XenonResource::new(Arc::new(Mutex::new(Some(error(403, "forbidden")))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))));
+            }
             let reply = if let Some(path) = path.strip_prefix("api/").map(String::from) {
                 let origin = us(&request.header_by_name(Some(&cs("Origin"))));
                 let from_xenon = frame.as_ref().is_some_and(|f| us(&f.url()).starts_with("xenon://")) && (origin.is_empty() || origin.starts_with("xenon://"));
@@ -645,7 +721,7 @@ wrap_scheme_handler_factory! {
                     return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((path, method, body, id))))));
                 }
             } else {
-                static_route(&host, &path).unwrap_or_else(|| Reply { status: 404, mime: "text/html", body: b"<h1>Not found</h1>".to_vec(), favicons: false })
+                static_route(&host, &path).unwrap_or_else(|| Reply { status: 404, mime: "text/html", body: b"<h1>Not found</h1>".to_vec(), favicons: false, ext: false })
             };
             Some(XenonResource::new(Arc::new(Mutex::new(Some(reply))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))))
         }
@@ -653,6 +729,23 @@ wrap_scheme_handler_factory! {
 }
 
 type Pending = Option<(String, String, Vec<u8>, i32)>;
+
+type PickedTx = Arc<Mutex<Option<std::sync::mpsc::Sender<Vec<String>>>>>;
+
+wrap_run_file_dialog_callback! {
+    struct FolderPicked {
+        tx: PickedTx,
+    }
+
+    impl RunFileDialogCallback {
+        fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
+            let paths: Vec<String> = file_paths.map(|l| l.clone().into_iter().collect()).unwrap_or_default();
+            if let Some(tx) = self.tx.lock().unwrap().take() {
+                let _ = tx.send(paths);
+            }
+        }
+    }
+}
 
 struct SendCallback(Callback);
 // SAFETY: CEF callbacks are reference counted and documented as callable from any thread.
@@ -693,8 +786,15 @@ wrap_resource_handler! {
                 r.set_charset(Some(&cs("utf-8")));
                 r.set_header_by_name(Some(&cs("Cache-Control")), Some(&cs("no-store")), 1);
                 r.set_header_by_name(Some(&cs("X-Content-Type-Options")), Some(&cs("nosniff")), 1);
-                if reply.mime == "text/html" {
-                    let img = if reply.favicons { "img-src 'self' data: https: http:" } else { "img-src 'self' data:" };
+                if reply.ext && reply.mime == "text/html" {
+                    // Close to Chrome's default for extensions; eval stays allowed for importScripts.
+                    r.set_header_by_name(
+                        Some(&cs("Content-Security-Policy")),
+                        Some(&cs("script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; object-src 'self'; frame-ancestors 'none'")),
+                        1,
+                    );
+                } else if reply.mime == "text/html" {
+                    let img = if reply.favicons { "img-src 'self' data: https: http: xenon:" } else { "img-src 'self' data:" };
                     r.set_header_by_name(
                         Some(&cs("Content-Security-Policy")),
                         Some(&cs(&format!("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; {img}; connect-src 'self'; frame-ancestors 'none'"))),

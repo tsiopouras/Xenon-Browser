@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Extensions</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+main{max-width:760px;margin:0 auto;padding:34px 24px 120px;display:flex;flex-direction:column;gap:18px}
+header{display:flex;align-items:center;gap:12px}
+header img{width:30px;height:30px}
+h1{font-size:24px;font-weight:700;letter-spacing:-.02em;margin:0}
+.sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+.card{border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:16px 18px}
+.install{display:flex;flex-direction:column;gap:10px}
+.install .row{display:flex;gap:8px}
+.install input{flex:1;border-radius:10px;padding:9px 12px}
+.install .primary{border-radius:10px;padding:0 18px;font-weight:600}
+.small{font-size:12.3px;color:var(--muted)}
+#status{min-height:18px}
+.list{display:flex;flex-direction:column;gap:10px}
+.ext{display:grid;grid-template-columns:44px 1fr auto;gap:14px;align-items:start;transition:opacity .2s}
+.ext.off{opacity:.55}
+.ext img,.ext .ph{width:44px;height:44px;border-radius:12px;background:var(--hover);object-fit:contain}
+.ext .ph{display:grid;place-items:center;font-weight:700;color:var(--accent)}
+.ext h3{margin:0;font-size:14.5px;font-weight:650;display:flex;gap:8px;align-items:baseline}
+.ext h3 small{font-weight:400;color:var(--muted);font-size:12px}
+.ext p{margin:4px 0 0;color:var(--muted);font-size:12.8px;line-height:1.45}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font-size:11.5px;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,#e5484d 14%,transparent);color:#e5484d}
+.acts{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.acts .b{display:flex;gap:6px}
+.acts button{font-size:12.5px;border-radius:9px;padding:5px 10px}
+.empty{text-align:center;color:var(--muted);padding:28px 0}
+.more{display:flex;gap:16px;flex-wrap:wrap}
+.editor{display:flex;flex-direction:column;gap:12px}
+.editor h2{margin:0;font-size:16px}
+.editor label{display:flex;flex-direction:column;gap:6px;font-size:12.8px;font-weight:600}
+.editor input,.editor select,.editor textarea{font-weight:400;border-radius:10px;padding:8px 11px}
+.editor textarea{font:12.5px/1.5 ui-monospace,'Cascadia Code',Consolas,monospace;resize:vertical;background:var(--bg);color:var(--fg);border:1px solid var(--line)}
+.edacts{display:flex;justify-content:flex-end;gap:8px}
+.edacts button{border-radius:10px;padding:7px 16px}
+.tag{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--hover);color:var(--muted);font-weight:500}
+details{color:var(--muted);font-size:12.8px;line-height:1.6}
+details summary{cursor:pointer;color:var(--fg);font-weight:600;margin-bottom:6px}
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/assets/logo.svg" alt=""><div><h1>Extensions</h1><p class="sub">Chrome extensions, run by Xenon. They work in normal windows, never in private or Tor windows.</p></div></header>
+  <section class="card install">
+    <div class="row"><input id="store" placeholder="Paste a Chrome Web Store link or extension ID" aria-label="Chrome Web Store link or extension ID"><button class="primary" id="add">Install</button></div>
+    <div class="small more"><button class="link" id="file">From a .crx or .zip file…</button><button class="link" id="folder">Load an unpacked folder…</button><button class="link" id="create">Create your own…</button><input id="pick" type="file" accept=".crx,.zip" hidden></div>
+    <div class="small" id="status" role="status" aria-live="polite"></div>
+  </section>
+  <section class="card editor" id="editor" hidden>
+    <h2 id="edtitle">Create your own extension</h2>
+    <p class="small">Your JavaScript and CSS run on the sites you choose, like a content script. They can use chrome.storage and chrome.runtime.</p>
+    <label>Name<input id="ename" placeholder="My tweaks"></label>
+    <label>Runs on <span class="small">one pattern per line, e.g. *://*.youtube.com/*</span><textarea id="ematch" rows="2" spellcheck="false">*://*/*</textarea></label>
+    <label>When<select id="erun"><option value="document_idle">After the page has loaded</option><option value="document_end">When the page's HTML is ready</option><option value="document_start">Before the page's own scripts</option></select></label>
+    <label>JavaScript<textarea id="ejs" rows="9" spellcheck="false" placeholder="document.querySelectorAll('video').forEach(v => v.playbackRate = 1.5);"></textarea></label>
+    <label>CSS<textarea id="ecss" rows="4" spellcheck="false" placeholder="ytd-merch-shelf-renderer { display: none !important; }"></textarea></label>
+    <div class="edacts"><button id="ecancel">Cancel</button><button class="primary" id="esave">Save extension</button></div>
+  </section>
+  <section class="list" id="list"></section>
+  <section class="card">
+    <details>
+      <summary>What extensions can do in Xenon</summary>
+      Content scripts and styles, storage, messaging, tabs, toolbar buttons with popups and badges, options pages, background scripts and service workers, scripting, alarms and translations.
+      Not available yet: blocking or rewriting network requests (webRequest, declarativeNetRequest), context menus, cookies, downloads, history, bookmarks, notifications and side panels. An extension that needs one of these says so below its name.
+      Content scripts share the page's JavaScript (Chrome keeps them apart), so only install extensions you trust.
+    </details>
+  </section>
+</main>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: typeof b === 'string' || b instanceof ArrayBuffer ? b : JSON.stringify(b)}).then(r => r.json());
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const status = t => $('status').textContent = t;
+
+function render(list) {
+  if (!list.length) { $('list').innerHTML = '<div class="card empty">No extensions yet. Paste a Chrome Web Store link above.</div>'; return; }
+  $('list').innerHTML = list.map(e => `
+    <article class="card ext${e.enabled ? '' : ' off'}" data-id="${e.id}">
+      ${e.icon ? `<img src="${esc(e.icon)}" alt="">` : `<div class="ph">${esc((e.name || '?')[0])}</div>`}
+      <div>
+        <h3>${esc(e.name)} <small>${esc(e.version)}</small>${e.custom ? '<span class="tag">Made in Xenon</span>' : e.unpacked ? '<span class="tag">Unpacked</span>' : ''}</h3>
+        <p>${esc(e.description)}</p>
+        ${e.unsupported.length ? `<div class="chips">${e.unsupported.map(u => `<span class="chip" title="Not available in Xenon">${esc(u)}</span>`).join('')}</div>` : ''}
+      </div>
+      <div class="acts">
+        <input type="checkbox" class="switch" ${e.enabled ? 'checked' : ''} aria-label="Enable ${esc(e.name)}">
+        <div class="b">${e.custom ? '<button data-a="edit">Edit</button>' : ''}${e.unpacked ? '<button data-a="reload">Reload</button>' : ''}${e.options ? '<button data-a="options">Options</button>' : ''}<button data-a="remove">Remove</button></div>
+      </div>
+    </article>`).join('');
+  list.forEach(e => {
+    const card = document.querySelector(`[data-id="${e.id}"]`);
+    card.querySelector('.switch').onchange = ev => api('action/ext_toggle', {id: e.id, on: ev.target.checked}).then(load);
+    card.querySelector('[data-a=remove]').onclick = () => { if (confirm(`Remove ${e.name}? Its data is deleted too.`)) api('action/ext_remove', {id: e.id}).then(load); };
+    const o = card.querySelector('[data-a=options]');
+    if (o) o.onclick = () => api('action/open', {url: e.options, new_tab: true});
+    const ed = card.querySelector('[data-a=edit]');
+    if (ed) ed.onclick = () => api('action/ext_source', {id: e.id}).then(openEditor);
+    const rl = card.querySelector('[data-a=reload]');
+    if (rl) rl.onclick = () => api('action/ext_reload', {id: e.id}).then(r => { status(r.error || `Reloaded ${r.name}.`); load(); });
+  });
+}
+const load = () => api('action/ext_list', {}).then(r => render(Array.isArray(r) ? r : []));
+
+$('add').onclick = async () => {
+  const input = $('store').value.trim();
+  if (!input) return;
+  $('add').disabled = true; status('Downloading from the Chrome Web Store…');
+  const r = await api('action/ext_install_store', {input});
+  $('add').disabled = false;
+  status(r.error || `Installed ${r.name}.`);
+  if (!r.error) $('store').value = '';
+  load();
+};
+$('store').onkeydown = e => { if (e.key === 'Enter') $('add').click(); };
+$('file').onclick = () => $('pick').click();
+$('pick').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  status('Installing…');
+  const r = await api('action/ext_install_file', await f.arrayBuffer());
+  status(r.error || `Installed ${r.name}.`);
+  e.target.value = '';
+  load();
+};
+$('folder').onclick = async () => {
+  status('Choose the folder that contains manifest.json…');
+  const r = await api('action/ext_load_folder', {});
+  status(r.error || (r.cancelled ? '' : `Loaded ${r.name}. Edit its files, then press Reload.`));
+  load();
+};
+let editing = '';
+function openEditor(src) {
+  editing = src && src.id || '';
+  $('edtitle').textContent = editing ? `Edit ${src.name}` : 'Create your own extension';
+  $('ename').value = src ? src.name : '';
+  $('ematch').value = src ? (src.matches || []).join('\n') : '*://*/*';
+  $('erun').value = src && src.run_at || 'document_idle';
+  $('ejs').value = src ? src.js : '';
+  $('ecss').value = src ? src.css : '';
+  $('editor').hidden = false;
+  $('ename').focus();
+  $('editor').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+$('create').onclick = () => openEditor(null);
+$('ecancel').onclick = () => { $('editor').hidden = true; };
+$('esave').onclick = async () => {
+  const r = await api('action/ext_save_custom', {id: editing, name: $('ename').value, matches: $('ematch').value.split('\n'), run_at: $('erun').value, js: $('ejs').value, css: $('ecss').value});
+  status(r.error || `Saved ${r.name}. Reload a matching page to see it.`);
+  if (!r.error) { $('editor').hidden = true; load(); }
+};
+load();
+</script>
+</body>
+</html>

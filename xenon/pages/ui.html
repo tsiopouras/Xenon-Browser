@@ -40,6 +40,10 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke
 .tab.pinned .x,.tab.pinned .t{display:none}
 .tab .m{width:12px;height:12px;opacity:.7}
 .tab .sp{color:var(--accent);opacity:1}
+#exts{display:flex;align-items:center}
+#exts .cbtn{position:relative;padding:0;width:26px}
+#exts img{width:16px;height:16px;border-radius:3px}
+#exts .bd{position:absolute;right:-1px;bottom:1px;min-width:12px;height:12px;padding:0 3px;border-radius:6px;font-size:9px;font-weight:700;line-height:12px;color:#fff;background:#d93b3b}
 .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:r .7s linear infinite;flex:none}
 @keyframes r{to{transform:rotate(360deg)}}
 .tab.drop-before::before{content:"";position:absolute;left:-3px;top:5px;bottom:5px;width:2px;border-radius:1px;background:var(--accent)}
@@ -182,6 +186,7 @@ body.compact .caption-slot{display:flex!important;height:100%}
     <span id="kindchip" class="chip" hidden></span>
     <button class="cbtn" id="zoom" title="Reset zoom" hidden></button>
     <button class="cbtn" id="star" title="Bookmark (Ctrl+D)" aria-label="Bookmark this page"><svg viewBox="0 0 16 16"><path d="M8 2.3l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.5l-3.6 1.9.7-4L2.2 6.6l4-.6z"/></svg></button>
+    <span id="exts"></span>
     <button class="cbtn" id="shield" title="Shields" aria-label="Shields"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 1.9v4c0 3.2-2.2 5.6-5 6.5-2.8-.9-5-3.3-5-6.5v-4z"/></svg><span class="n" id="blocked"></span></button>
     <div id="progress"></div>
   </div>
@@ -349,6 +354,7 @@ window.xenon = {
     $('kindchip').hidden = w.kind === 'normal';
     $('kindchip').textContent = w.kind === 'tor' ? 'Tor' : 'Private';
     renderTabs(); renderAddress(); renderBars();
+    $('exts').innerHTML = (s.exts || []).map(e => `<button class="cbtn" data-ext="${esc(e.id)}" title="${esc(e.title)}" aria-label="${esc(e.title)}">${e.icon ? `<img src="${esc(e.icon)}" alt="">` : esc((e.title || '?')[0])}${e.badge ? `<span class="bd" style="${e.badge_color ? 'background:' + esc(e.badge_color) : ''}">${esc(String(e.badge).slice(0, 4))}</span>` : ''}</button>`).join('');
     requestAnimationFrame(placeGlass);
     if (s.focus_address) { $('url').focus(); $('url').select(); }
   },
@@ -384,6 +390,7 @@ $('vtop').onclick = () => act('toggle_tab_layout');
 $('toastopen').onclick = e => fetch('/api/action/download_open', {method: 'POST', body: JSON.stringify({path: e.target.dataset.path})});
 const anchor = (el, right) => { const r = el.getBoundingClientRect(); return {x: Math.round(right ? r.right : r.left), y: Math.round(r.bottom + 4)}; };
 $('menu').onclick = () => send('menu', anchor($('menu'), true));
+$('exts').addEventListener('click', e => { const b = e.target.closest('[data-ext]'); if (b) send('ext_action', Object.assign({id: b.dataset.ext}, anchor(b, true))); });
 $('vmenu').onclick = () => send('menu', anchor($('vmenu'), false));
 $('shield').onclick = e => { e.stopPropagation(); send('shields_menu', anchor($('shield'), true)); };
 

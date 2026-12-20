@@ -1835,6 +1835,7 @@ dependencies = [
  "cef",
  "chacha20poly1305",
  "getrandom 0.3.4",
+ "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
  "windows-sys 0.61.2",

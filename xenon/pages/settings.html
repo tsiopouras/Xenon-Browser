@@ -217,7 +217,7 @@ const sections = [
     note('Right-click a tab to pin, mute, duplicate, move or close others. Drag tabs to reorder. Type in the address bar to search open tabs.'),
   ]],
   ['extensions', 'Extensions', () => [
-    note('Not available. Chrome extensions need Chromium’s own browser windows, which Xenon replaces with its own interface. Shields covers ad and tracker blocking; the password vault covers password management.'),
+    openRow('Manage extensions', 'xenon://extensions', 'Install Chrome extensions from the Chrome Web Store, turn them on or off, open their options.'),
   ]],
   ['profiles', 'Profiles', profileRows],
   ['sync', 'Synchronization', () => [

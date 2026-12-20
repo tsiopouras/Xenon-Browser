@@ -1,0 +1,220 @@
+//! Scripts Xenon runs in web pages before the page's own scripts: fingerprinting protection, Global
+//! Privacy Control and extension content scripts.
+//!
+//! The browser process decides what each browser gets: a config (JSON) handed to the renderer in the
+//! browser's `extra_info` when it is created and refreshed later by a process message. The renderer
+//! process evaluates the scripts when each frame's JavaScript context is created, which is before any
+//! script of the page runs.
+
+use crate::app::{cs, us};
+use crate::settings;
+use crate::shell::Kind;
+use cef::*;
+use serde_json::{Value as J, json};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Bumped on every change: a renderer keeps the newest config it has seen (see on_context_created).
+static VERSION: AtomicU64 = AtomicU64::new(1);
+
+const FP_JS: &str = include_str!("../pages/inject-fp.js");
+pub const CONFIG_KEY: &str = "xenon";
+pub const MSG_CONFIG: &str = "xenon_cfg";
+
+// ---------------------------------------------------------------- Browser process
+
+/// A random key for this browser session: fingerprint noise differs per site and per session.
+fn session_key() -> u32 {
+    static KEY: OnceLock<u32> = OnceLock::new();
+    *KEY.get_or_init(|| {
+        let mut b = [0u8; 4];
+        let _ = getrandom::fill(&mut b);
+        u32::from_le_bytes(b)
+    })
+}
+
+/// What a browser of this kind should inject.
+pub fn config(kind: Kind) -> J {
+    let s = settings::get();
+    json!({
+        "v": VERSION.load(Ordering::Relaxed),
+        "kind": kind.name(),
+        "fp": if s.fingerprint_noise { json!(session_key()) } else { J::Null },
+        "gpc": s.global_privacy_control,
+        "ext": crate::ext::content_scripts(kind),
+    })
+}
+
+/// `extra_info` for a new page browser.
+pub fn extra_info(kind: Kind) -> Option<DictionaryValue> {
+    let d = dictionary_value_create()?;
+    d.set_string(Some(&cs(CONFIG_KEY)), Some(&cs(&config(kind).to_string())));
+    Some(d)
+}
+
+/// A page browser was created with the config of the current version.
+pub fn created(b: &Browser) {
+    SENT.with(|s| s.borrow_mut().insert(b.identifier(), VERSION.load(Ordering::Relaxed)));
+}
+
+/// Send the current config to every open page (after a settings or extension change).
+pub fn push_all() {
+    VERSION.fetch_add(1, Ordering::Relaxed);
+    for (b, kind) in crate::shell::page_browsers() {
+        send(&b, &config(kind));
+    }
+}
+
+/// Send the current config to one page (its renderer may be new).
+pub fn refresh(b: &Browser) {
+    if crate::shell::tab_of(b).is_some() {
+        send(b, &config(crate::shell::kind_of_browser(b)));
+    }
+}
+
+/// At each navigation: re-send only if this page has not had the current version yet.
+/// shortcut: a page moved into a brand-new renderer process by a navigation can still start with its
+/// creation-time config for that one document; the next navigation is current. Fix with a sync IPC if needed.
+pub fn refresh_if_stale(b: &Browser) {
+    let v = VERSION.load(Ordering::Relaxed);
+    let sent = SENT.with(|s| s.borrow().get(&b.identifier()).copied());
+    if sent.is_some_and(|s| s < v) {
+        refresh(b);
+    }
+}
+
+thread_local! {
+    /// Browser process: config version last sent to each page.
+    static SENT: RefCell<HashMap<i32, u64>> = RefCell::new(HashMap::new());
+}
+
+fn send(b: &Browser, cfg: &J) {
+    SENT.with(|s| s.borrow_mut().insert(b.identifier(), cfg["v"].as_u64().unwrap_or(0)));
+    let (Some(f), Some(mut msg)) = (b.main_frame(), process_message_create(Some(&cs(MSG_CONFIG)))) else { return };
+    if let Some(args) = msg.argument_list() {
+        args.set_string(0, Some(&cs(&cfg.to_string())));
+    }
+    f.send_process_message(ProcessId::RENDERER, Some(&mut msg));
+}
+
+// ---------------------------------------------------------------- Renderer process
+
+thread_local! {
+    /// browser id -> config, in the renderer process.
+    static CONFIGS: RefCell<HashMap<i32, J>> = RefCell::new(HashMap::new());
+    /// Newest config this process has seen per window kind. A page can move into a process (one
+    /// renderer per site) carrying its stale creation config; any newer one seen here wins.
+    static LATEST: RefCell<HashMap<String, J>> = RefCell::new(HashMap::new());
+}
+
+fn remember(browser: i32, cfg: J) {
+    let kind = cfg["kind"].as_str().unwrap_or("").to_string();
+    LATEST.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.get(&kind).is_none_or(|old| old["v"].as_u64() <= cfg["v"].as_u64()) {
+            l.insert(kind, cfg.clone());
+        }
+    });
+    CONFIGS.with(|c| c.borrow_mut().insert(browser, cfg));
+}
+
+fn current(browser: i32) -> Option<J> {
+    let mine = CONFIGS.with(|c| c.borrow().get(&browser).cloned())?;
+    let newer = LATEST.with(|l| l.borrow().get(mine["kind"].as_str().unwrap_or("")).filter(|n| n["v"].as_u64() > mine["v"].as_u64()).cloned());
+    Some(newer.unwrap_or(mine))
+}
+
+/// The script for a frame at `url`, or None when there is nothing to inject.
+pub fn script_for(cfg: &J, url: &str, main_frame: bool) -> Option<String> {
+    let web = url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file:");
+    let blank = url.is_empty() || url.starts_with("about:blank") || url.starts_with("about:srcdoc");
+    if !(web || blank) {
+        return None;
+    }
+    let mut js = String::new();
+    // Blank frames get the protections too (they are a common way around them).
+    if let Some(key) = cfg["fp"].as_u64() {
+        js.push_str(&format!("try{{({FP_JS})({key});}}catch(e){{}}\n"));
+    }
+    if cfg["gpc"].as_bool() == Some(true) {
+        js.push_str("try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:()=>true,configurable:true});}catch(e){}\n");
+    }
+    let _ = main_frame;
+    (!js.is_empty()).then_some(js)
+}
+
+wrap_render_process_handler! {
+    pub struct XenonRender;
+
+    impl RenderProcessHandler {
+        fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
+            let (Some(b), Some(d)) = (browser, extra_info) else { return };
+            if d.has_key(Some(&cs(CONFIG_KEY))) == 1 {
+                if let Ok(cfg) = serde_json::from_str::<J>(&us(&d.string(Some(&cs(CONFIG_KEY))))) {
+                    remember(b.identifier(), cfg);
+                }
+            }
+        }
+
+        fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
+            if let Some(b) = browser {
+                CONFIGS.with(|c| c.borrow_mut().remove(&b.identifier()));
+            }
+        }
+
+        fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+            let (Some(b), Some(f), Some(ctx)) = (browser, frame, context) else { return };
+            let Some(cfg) = current(b.identifier()) else { return };
+            let url = us(&f.url());
+            if let Some(js) = script_for(&cfg, &url, f.is_main() == 1) {
+                let mut ret = None;
+                let mut exc = None;
+                ctx.eval(Some(&cs(&js)), Some(&cs("xenon://inject")), 1, Some(&mut ret), Some(&mut exc));
+            }
+            if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file:") {
+                crate::ext::inject(ctx, f, &cfg["ext"], &url);
+            }
+        }
+
+        fn on_context_released(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _context: Option<&mut V8Context>) {
+            if let Some(f) = frame {
+                crate::ext::context_released(f);
+            }
+        }
+
+        fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _source_process: ProcessId, message: Option<&mut ProcessMessage>) -> ::std::os::raw::c_int {
+            let (Some(b), Some(m)) = (browser, message) else { return 0 };
+            let name = us(&m.name());
+            if name == MSG_CONFIG {
+                let text = m.argument_list().map(|a| us(&a.string(0))).unwrap_or_default();
+                if let Ok(cfg) = serde_json::from_str::<J>(&text) {
+                    remember(b.identifier(), cfg);
+                }
+                return 1;
+            }
+            crate::ext::renderer_message(b, frame, &name, m) as i32
+        }
+    }
+}
+
+pub fn render_handler() -> RenderProcessHandler {
+    XenonRender::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_only_for_web_frames() {
+        let cfg = json!({"v": 1, "kind": "normal", "fp": 7, "gpc": true, "ext": []});
+        let js = script_for(&cfg, "https://a.example/", true).unwrap();
+        assert!(js.contains("hardwareConcurrency") && js.contains("globalPrivacyControl"));
+        assert!(script_for(&cfg, "about:blank", false).is_some());
+        assert!(script_for(&cfg, "xenon://settings/", true).is_none());
+        assert!(script_for(&cfg, "devtools://devtools/", true).is_none());
+        assert!(script_for(&json!({"fp": null, "gpc": false, "ext": []}), "https://a.example/", true).is_none());
+    }
+}

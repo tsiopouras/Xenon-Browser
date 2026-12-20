@@ -195,6 +195,10 @@ wrap_app! {
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             Some(XenonBrowserProcess::new(self.initial_url.clone()))
         }
+
+        fn render_process_handler(&self) -> Option<RenderProcessHandler> {
+            Some(crate::inject::render_handler())
+        }
     }
 }
 
@@ -240,6 +244,7 @@ wrap_browser_process_handler! {
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
             on_ui_delayed(30_000, shell::check_for_update);
+            on_ui_delayed(1_500, crate::ext::start_all);
             schedule_stats_flush();
         }
 
@@ -332,6 +337,11 @@ wrap_client! {
         fn find_handler(&self) -> Option<FindHandler> { Some(self.find.clone()) }
         fn drag_handler(&self) -> Option<DragHandler> { Some(self.drag.clone()) }
         fn focus_handler(&self) -> Option<FocusHandler> { Some(self.focus.clone()) }
+
+        fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _source_process: ProcessId, message: Option<&mut ProcessMessage>) -> ::std::os::raw::c_int {
+            let (Some(b), Some(m)) = (browser, message) else { return 0 };
+            crate::ext::from_renderer(b, frame, m) as i32
+        }
     }
 }
 
@@ -347,6 +357,9 @@ wrap_request_handler! {
     impl RequestHandler {
         fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, _user_gesture: ::std::os::raw::c_int, _is_redirect: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
             let (Some(browser), Some(frame), Some(request)) = (browser, frame, request) else { return 0 };
+            if frame.is_main() == 1 {
+                crate::inject::refresh_if_stale(browser);
+            }
             let target = us(&request.url());
             let current = us(&frame.url());
             // The browser UI pages never navigate away.
@@ -400,6 +413,13 @@ wrap_request_handler! {
             }
             let why = if status == TerminationStatus::PROCESS_OOM { "oom" } else { "crash" };
             f.load_url(Some(&cs(&format!("xenon://crashed/?why={why}&code={error_code}&url={}", crate::pages::url_encode(&url)))));
+        }
+
+        fn on_render_view_ready(&self, browser: Option<&mut Browser>) {
+            // A new renderer for this page gets the creation-time config from CEF, which may be stale.
+            if let Some(b) = browser {
+                crate::inject::refresh(b);
+            }
         }
 
         fn on_open_urlfrom_tab(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, target_url: Option<&CefString>, target_disposition: WindowOpenDisposition, _user_gesture: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
@@ -456,6 +476,10 @@ wrap_keyboard_handler! {
                 if let Some((win, _)) = shell::find_browser(browser.identifier()) {
                     if shell::menu_open(win) {
                         on_ui(move || shell::hide_menu(win));
+                        return 1;
+                    }
+                    if shell::ext_popup_open(win) {
+                        on_ui(move || shell::close_ext_popup(win));
                         return 1;
                     }
                     if shell::escape_fullscreen(win) {
@@ -670,6 +694,7 @@ wrap_load_handler! {
             let (Some(browser), Some(frame)) = (browser, frame) else { return };
             if frame.is_main() == 1 {
                 shields::reset_tab(browser.identifier());
+                crate::inject::refresh_if_stale(browser);
             }
             let url = us(&frame.url());
             if url.starts_with("http") {
@@ -720,7 +745,7 @@ wrap_life_span_handler! {
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
             settings: Option<&mut BrowserSettings>,
-            _extra_info: Option<&mut Option<DictionaryValue>>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
             if browser.as_ref().is_some_and(|b| is_ui_browser(b)) {
@@ -728,6 +753,9 @@ wrap_life_span_handler! {
             }
             if let Some(s) = settings {
                 s.background_color = shell::view_settings(false).background_color; // no white flash
+            }
+            if let (Some(slot), Some(b)) = (extra_info, browser.as_ref()) {
+                *slot = crate::inject::extra_info(shell::kind_of_browser(b));
             }
             // The popup becomes a tab (see PageViewDelegate); Ctrl/middle-click opens it in the background.
             shell::set_background_popup(target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB);

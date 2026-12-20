@@ -24,7 +24,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Kind::Normal => "normal",
             Kind::Incognito => "incognito",
@@ -112,6 +112,8 @@ pub struct Win {
     /// Split view: two tabs shown side by side (left, right) while either is active.
     split: Option<(u32, u32)>,
     split_shown: bool,
+    /// An open extension popup: (view, overlay, anchor right edge, anchor top).
+    ext_popup: Option<(BrowserView, OverlayController, i32, i32)>,
 }
 
 #[derive(Default)]
@@ -164,6 +166,8 @@ pub enum Role {
     Ui,
     Popup,
     Menu,
+    /// An extension's toolbar popup.
+    ExtPopup,
     Tab(u32),
 }
 
@@ -185,6 +189,9 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
             }
             if w.menu.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
                 return Some((w.id, Role::Menu));
+            }
+            if w.ext_popup.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
+                return Some((w.id, Role::ExtPopup));
             }
             for t in &w.tabs {
                 if t.view.as_ref().and_then(bid) == Some(browser_id) {
@@ -307,6 +314,7 @@ wrap_browser_view_delegate! {
             let tab = win(wid, |w| w.tabs.iter().find(|t| t.view.as_ref().is_some_and(|tv| View::from(tv).is_same(Some(&mut v)) == 1)).map(|t| t.id)).flatten();
             if let Some(t) = tab {
                 register_browser(b, wid, Role::Tab(t));
+                crate::inject::created(b);
             }
             if settings::get().force_dark_pages {
                 apply_dark(b);
@@ -367,7 +375,9 @@ wrap_window_delegate! {
             }
             if window_ids().is_empty() {
                 shell(|s| s.quitting = true);
-                quit_message_loop();
+                // Extension backgrounds are browsers too: close them, then quit once they are gone.
+                crate::ext::stop_all();
+                on_ui_delayed(400, quit_message_loop);
             }
         }
 
@@ -406,6 +416,7 @@ wrap_window_delegate! {
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: ::std::os::raw::c_int) {
             if active == 0 {
                 hide_menu(self.win_id);
+                close_ext_popup(self.win_id);
             }
             mark_dirty(self.win_id);
         }
@@ -506,6 +517,7 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             right: vertical && settings::get().tabs_right,
             split: None,
             split_shown: false,
+            ext_popup: None,
         });
         id
     });
@@ -625,7 +637,7 @@ fn ensure_view(win_id: u32, tab_id: u32) {
     let mut c = client();
     let mut delegate = PageViewDelegate::new(Arc::new(AtomicU32::new(win_id)));
     let url = if url.is_empty() { default_new_tab(kind) } else { url };
-    let Some(view) = browser_view_create(Some(&mut c), Some(&cs(&url)), Some(&view_settings(false)), None, ctx.as_mut(), Some(&mut delegate)) else { return };
+    let Some(view) = browser_view_create(Some(&mut c), Some(&cs(&url)), Some(&view_settings(false)), crate::inject::extra_info(kind).as_mut(), ctx.as_mut(), Some(&mut delegate)) else { return };
     content.add_child_view(Some(&mut View::from(&view)));
     win(win_id, |w| {
         if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
@@ -751,6 +763,9 @@ pub fn select_tab(win_id: u32, tab_id: u32) {
     ensure_view(win_id, tab_id);
     show_active(win_id);
     mark_dirty(win_id);
+    if let Some(t) = tab_json(tab_id) {
+        crate::ext::tab_event("onActivated", t, J::Null);
+    }
 }
 
 /// Recompute the UI view size (rows for bookmarks bar, info bars, find bar) and relayout.
@@ -797,6 +812,8 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
             return Some((v, w.content.clone(), true, false, w.window.clone()));
         }
         let t = w.tabs.remove(i);
+        let gone = t.id;
+        on_ui_delayed(0, move || crate::ext::tab_event("onRemoved", json!({"id": gone, "windowId": win_id}), J::Null));
         if w.split.is_some_and(|(a, b)| a == t.id || b == t.id) {
             w.split = None;
         }
@@ -1075,6 +1092,7 @@ fn state_json(w: &Win) -> J {
             "reduced_motion": s.reduced_motion,
             "dark_pages": s.force_dark_pages,
         },
+        "exts": if w.kind == Kind::Normal { crate::ext::toolbar_json() } else { json!([]) },
         "tabs": w.tabs.iter().map(|t| json!({
             "id": t.id,
             "title": if t.title.is_empty() { tab_fallback_title(&t.url) } else { t.title.clone() },
@@ -1566,6 +1584,9 @@ pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
         }
     });
     mark_dirty(w);
+    if let Some(tab) = tab_json(t) {
+        crate::ext::tab_event("onUpdated", tab, json!({"status": if loading { "loading" } else { "complete" }}));
+    }
 }
 
 pub fn on_progress(browser: &Browser, p: f64) {
@@ -1824,6 +1845,9 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         }
         "passwords" => {
             new_tab(win_id, "xenon://passwords", true);
+        }
+        "extensions" => {
+            new_tab(win_id, "xenon://extensions", true);
         }
         "xenon_settings" => {
             new_tab(win_id, "xenon://settings", true);
@@ -2235,6 +2259,9 @@ pub fn on_browser_focus(browser: &Browser) {
         if role != Role::Menu {
             hide_menu(w);
         }
+        if role != Role::ExtPopup {
+            close_ext_popup(w);
+        }
     }
 }
 
@@ -2288,6 +2315,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     act!("History", "history");
     act!("Downloads", "downloads");
     act!("Passwords", "passwords");
+    act!("Extensions", "extensions");
     m.add_separator();
     let dark = settings::get().force_dark_pages;
     b.check(&m, "Dark pages", dark, move || {
@@ -2453,6 +2481,7 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         "menu" => main_menu(win_id, n("x"), n("y")),
         "shields_menu" => shields_menu(win_id, n("x"), n("y")),
         "reveal" => set_revealed(win_id, cmd["on"].as_bool().unwrap_or(false)),
+        "ext_action" => ext_action(win_id, &s("id"), n("x"), n("y")),
         "menu_pick" => menu_pick(win_id, n("id")),
         "menu_close" => hide_menu(win_id),
         "menu_size" => menu_size(win_id, n("h")),
@@ -2488,6 +2517,163 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         _ => return json!({"error": "unknown command"}),
     }
     json!({"ok": true})
+}
+
+// ---------------------------------------------------------------- Extensions
+
+/// Every page browser with its window kind.
+pub fn page_browsers() -> Vec<(Browser, Kind)> {
+    shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter().filter_map(move |t| t.view.as_ref().and_then(|v| v.browser()).map(|b| (b, w.kind)))).collect())
+}
+
+/// Page browsers plus extension popups.
+pub fn all_browsers() -> Vec<Browser> {
+    let mut v: Vec<Browser> = page_browsers().into_iter().map(|x| x.0).collect();
+    v.extend(shell(|s| s.wins.iter().filter_map(|w| w.ext_popup.as_ref().and_then(|p| p.0.browser())).collect::<Vec<_>>()));
+    v
+}
+
+pub fn browser_by_id(id: i32) -> Option<Browser> {
+    all_browsers().into_iter().find(|b| b.identifier() == id)
+}
+
+/// A tab the way chrome.tabs describes it (normal windows only).
+pub fn tab_json(tab_id: u32) -> Option<J> {
+    shell(|s| {
+        s.wins.iter().filter(|w| w.kind == Kind::Normal).find_map(|w| {
+            let i = w.tabs.iter().position(|t| t.id == tab_id)?;
+            let t = &w.tabs[i];
+            Some(json!({
+                "id": t.id, "index": i, "windowId": w.id, "url": t.url, "title": if t.title.is_empty() { tab_fallback_title(&t.url) } else { t.title.clone() },
+                "active": w.active == t.id, "highlighted": w.active == t.id, "pinned": t.pinned, "incognito": false, "audible": false,
+                "mutedInfo": {"muted": t.muted}, "status": if t.loading { "loading" } else { "complete" }, "favIconUrl": t.favicon, "discarded": t.view.is_none(),
+            }))
+        })
+    })
+}
+
+pub fn tabs_json() -> Vec<J> {
+    let ids: Vec<u32> = shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).flat_map(|w| w.tabs.iter().map(|t| t.id)).collect());
+    ids.into_iter().filter_map(tab_json).collect()
+}
+
+pub fn tab_browser(tab_id: u32) -> Option<(u32, Browser)> {
+    shell(|s| s.wins.iter().find_map(|w| w.tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.view.as_ref()).and_then(|v| v.browser()).map(|b| (w.id, b))))
+}
+
+fn tab_window(tab_id: u32) -> Option<u32> {
+    shell(|s| s.wins.iter().find(|w| w.tabs.iter().any(|t| t.id == tab_id)).map(|w| w.id))
+}
+
+pub fn active_window_id() -> Option<u32> {
+    focused_window().filter(|w| window_kind(*w) == Some(Kind::Normal)).or_else(|| last_window(Some(Kind::Normal)))
+}
+
+pub fn active_tab_id() -> Option<u32> {
+    active_window_id().and_then(|w| win(w, |x| x.active))
+}
+
+/// chrome.tabs.create: a tab in the current normal window (or a new window).
+pub fn ext_new_tab(url: &str, active: bool) -> Option<u32> {
+    match active_window_id() {
+        Some(w) => Some(new_tab(w, url, active)),
+        None => {
+            let w = new_window(Kind::Normal, vec![url.to_string()], 0);
+            win(w, |x| x.active)
+        }
+    }
+}
+
+pub fn navigate_tab(tab_id: u32, url: &str) {
+    match tab_browser(tab_id).and_then(|(_, b)| b.main_frame()) {
+        Some(f) => f.load_url(Some(&cs(url))),
+        None => {
+            if let Some(w) = tab_window(tab_id) {
+                win(w, |x| {
+                    if let Some(t) = x.tabs.iter_mut().find(|t| t.id == tab_id) {
+                        t.url = url.to_string();
+                    }
+                });
+            }
+        }
+    }
+}
+
+pub fn focus_tab(tab_id: u32) {
+    if let Some(w) = tab_window(tab_id) {
+        select_tab(w, tab_id);
+    }
+}
+
+pub fn close_tab_id(tab_id: u32) {
+    if let Some(w) = tab_window(tab_id) {
+        close_tab(w, tab_id);
+    }
+}
+
+/// An extension's toolbar button: open its popup under the button, or tell its background.
+pub fn ext_action(win_id: u32, id: &str, x: i32, y: i32) {
+    if win(win_id, |w| w.ext_popup.is_some()).unwrap_or(false) {
+        close_ext_popup(win_id);
+        return;
+    }
+    match crate::ext::popup_url(id) {
+        Some(url) => show_ext_popup(win_id, &url, x, y),
+        None => crate::ext::action_clicked(id, active_tab_id().and_then(tab_json)),
+    }
+}
+
+fn show_ext_popup(win_id: u32, url: &str, x: i32, y: i32) {
+    let Some(window) = win(win_id, |w| w.window.clone()).flatten() else { return };
+    close_ext_popup(win_id);
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let mut c = client();
+    let Some(view) = browser_view_create(Some(&mut c), Some(&cs(&format!("{url}{sep}xenon_popup=1"))), Some(&BrowserSettings { background_color: 0xFFFFFFFF, ..Default::default() }), None, None, Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::ExtPopup))) else { return };
+    let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
+    win(win_id, |w| w.ext_popup = Some((view.clone(), ctrl.clone(), x, y)));
+    place_ext_popup(win_id, 320, 200);
+    ctrl.set_visible(1);
+    View::from(&view).request_focus();
+}
+
+fn place_ext_popup(win_id: u32, w: i32, h: i32) {
+    let Some((ctrl, x, y, wb)) = win(win_id, |win| Some((win.ext_popup.as_ref()?.1.clone(), win.ext_popup.as_ref()?.2, win.ext_popup.as_ref()?.3, win.window.as_ref()?.bounds()))).flatten() else { return };
+    // Chrome limits popups to 800 x 600.
+    let (w, h) = (w.clamp(25, 800), h.clamp(25, 600).min(wb.height - y - 8));
+    let left = (x - w).clamp(4, (wb.width - w - 4).max(4));
+    ctrl.set_bounds(Some(&Rect { x: left, y, width: w, height: h }));
+}
+
+pub fn ext_popup_size(browser_id: i32, w: i32, h: i32) {
+    if let Some((win_id, Role::ExtPopup)) = find_browser(browser_id) {
+        place_ext_popup(win_id, w, h);
+    }
+}
+
+pub fn ext_popup_close(browser_id: i32) {
+    if let Some((win_id, Role::ExtPopup)) = find_browser(browser_id) {
+        close_ext_popup(win_id);
+    }
+}
+
+pub fn close_ext_popup(win_id: u32) {
+    let Some((view, ctrl, _, _)) = win(win_id, |w| w.ext_popup.take()).flatten() else { return };
+    ctrl.set_visible(0);
+    if let Some(h) = view.browser().and_then(|b| b.host()) {
+        h.close_browser(1);
+    }
+    ctrl.destroy();
+}
+
+pub fn ext_popup_open(win_id: u32) -> bool {
+    win(win_id, |w| w.ext_popup.is_some()).unwrap_or(false)
+}
+
+/// chrome.action.openPopup: under the extension's button in the current window.
+pub fn open_ext_popup_anywhere(id: &str) {
+    let (Some(w), Some(url)) = (active_window_id(), crate::ext::popup_url(id)) else { return };
+    let x = win(w, |x| x.window.as_ref().map(|w| w.bounds().width - 60)).flatten().unwrap_or(600);
+    show_ext_popup(w, &url, x, 88);
 }
 
 // ---------------------------------------------------------------- Session

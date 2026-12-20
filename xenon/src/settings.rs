@@ -53,6 +53,10 @@ pub struct Settings {
     pub autohide_tabs: bool,
     /// Opt-in: ask GitHub once a day whether a newer Xenon exists.
     pub check_updates: bool,
+    /// Noise in canvas/WebGL/audio readouts, per site and session (fingerprinting protection).
+    pub fingerprint_noise: bool,
+    /// Send Global Privacy Control (Sec-GPC: 1 and navigator.globalPrivacyControl).
+    pub global_privacy_control: bool,
     pub vertical_tabs: bool,
     /// Side tabs on the right edge instead of the left.
     pub tabs_right: bool,
@@ -122,6 +126,8 @@ impl Default for Settings {
             compact: false,
             autohide_tabs: false,
             check_updates: false,
+            fingerprint_noise: true,
+            global_privacy_control: true,
             vertical_tabs: false,
             tabs_right: false,
             tabs_icons: false,

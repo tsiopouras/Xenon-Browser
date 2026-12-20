@@ -16,6 +16,15 @@ Fixes:
   Opera GX, Yandex, Arc, Chromium, Thorium and their beta/dev channels, each profile by name) and the
   Firefox family (Firefox, Waterfox, LibreWolf, Floorp, Zen, from their automatic bookmark backups).
   Browsers are chosen with checkboxes that can be unselected, then imported together.
+* The toolbar now resizes when its content changes height (the find bar and info bars were clipped).
+
+New:
+* *Hide tabs until needed* (Settings › Appearance, or the main menu): with tabs on top the tab row folds
+  away until the mouse is over the toolbar; with tabs on the side the side bar shrinks to a thin edge
+  that opens when the mouse reaches it.
+* Opening an .onion address in a normal or private window offers to open it in a Tor window.
+* *Check for updates* (Settings › Privacy, off by default): once a day asks GitHub's releases API whether
+  a newer Xenon exists and shows an info bar with a download link.
 
 ## 1.1.0 (2026-12-19)
 

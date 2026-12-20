@@ -52,6 +52,10 @@ pub struct Settings {
     pub blocked_malware: u64,
     pub top_sites: Vec<TopSite>,
     pub compact: bool,
+    /// Tabs stay hidden until the mouse reaches the toolbar (top) or the left edge (side).
+    pub autohide_tabs: bool,
+    /// Opt-in: ask GitHub once a day whether a newer Xenon exists.
+    pub check_updates: bool,
     pub vertical_tabs: bool,
     pub reduced_motion: bool,
     pub unload_after_minutes: u64,
@@ -115,6 +119,8 @@ impl Default for Settings {
             blocked_malware: 0,
             top_sites: vec![],
             compact: false,
+            autohide_tabs: false,
+            check_updates: false,
             vertical_tabs: false,
             reduced_motion: false,
             unload_after_minutes: 30,

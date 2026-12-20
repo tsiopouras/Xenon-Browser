@@ -115,6 +115,11 @@ body:not(.vertical) .vside{display:none!important}
 body.vertical #bm{display:none!important}
 body.vertical .info{height:auto;min-height:36px;flex-wrap:wrap;padding:8px 6px 8px 12px;border-radius:14px}
 body.vertical #find .box{flex:1}body.vertical #find input{width:auto;flex:1}
+/* auto-hide tabs: folded state (peek) */
+body.peek:not(.vertical):not(.compact) #top{display:none}
+body.peek.vertical>*,body.peek.compact>*{visibility:hidden}
+body.peek.vertical,body.peek.compact{background:linear-gradient(var(--bar),var(--bar)) padding-box;box-shadow:inset -2px 0 color-mix(in srgb,var(--accent) 55%,transparent)}
+body.peek.compact{box-shadow:inset 0 -2px color-mix(in srgb,var(--accent) 55%,transparent)}
 /* compact: one row */
 body.compact #top{display:none}
 body.compact #toolbar{height:48px;padding:0 0 0 10px}
@@ -185,6 +190,10 @@ const $ = id => document.getElementById(id);
 const send = (cmd, o = {}) => fetch('/api/ui', {method: 'POST', body: JSON.stringify(Object.assign({cmd}, o))}).then(r => r.json()).catch(() => ({}));
 // Any click in the toolbar closes an open Xenon menu (a click on the menu button then toggles it shut).
 document.addEventListener('mousedown', () => send('menu_close'), true);
+// Auto-hide tabs: tell Xenon when the mouse arrives and leaves (it ignores this when the setting is off).
+document.documentElement.addEventListener('mouseenter', () => send('reveal', {on: true}));
+document.documentElement.addEventListener('mouseleave', () => { if (document.activeElement?.id !== 'url') send('reveal', {on: false}); });
+document.addEventListener('focusout', e => { if (e.target.id === 'url' && !document.documentElement.matches(':hover')) send('reveal', {on: false}); });
 const act = name => send('action', {name});
 const ICON = {
   lock: '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
@@ -290,6 +299,7 @@ window.xenon = {
     root.style.setProperty('--accent', w.kind === 'tor' ? '#a283f2' : w.kind === 'normal' && w.accent ? w.accent : '#5b6cff');
     document.body.classList.toggle('vertical', w.vertical);
     document.body.classList.toggle('compact', w.compact && !w.vertical);
+    document.body.classList.toggle('peek', !!w.peek);
     document.body.classList.toggle('reduced', w.reduced_motion);
     $('max').innerHTML = w.maximized ? ICON.restore : ICON.max;
     $('max').setAttribute('aria-label', w.maximized ? 'Restore' : 'Maximize');

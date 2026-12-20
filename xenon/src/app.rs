@@ -235,6 +235,7 @@ wrap_browser_process_handler! {
             }
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
+            on_ui_delayed(30_000, shell::check_for_update);
             schedule_stats_flush();
         }
 
@@ -355,6 +356,13 @@ wrap_request_handler! {
             }
             if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_)))) {
                 return 1;
+            }
+            // Outside Tor windows an .onion address can never load: offer a Tor window instead.
+            if frame.is_main() == 1 && target.starts_with("http") && settings::host_of(&target).is_some_and(|h| h.ends_with(".onion")) && shell::kind_of_browser(browser) != shell::Kind::Tor {
+                if let Some((w, t)) = shell::tab_of(browser) {
+                    on_ui(move || shell::offer_tor(w, t, &target));
+                    return 1;
+                }
             }
             0
         }

@@ -122,6 +122,7 @@ const sections = [
     toggle('force_dark_pages', 'Dark pages', 'Renders websites that have no dark mode in dark colours. Alt+Shift+D toggles it.'),
     text('dark_exceptions', 'Keep these sites light', 'example.com', 'Sites excluded from dark pages. Separate with commas.', true),
     toggle('compact', 'Compact mode', 'Tabs and address bar share one row.'),
+    toggle('autohide_tabs', 'Hide tabs until needed', 'Tabs stay out of the way and appear when your mouse reaches the toolbar, or the left edge with side tabs.'),
     toggle('show_bookmarks_bar', 'Show bookmarks bar'),
     toggle('reduced_motion', 'Reduce motion'),
     toggle('start_clock', 'Clock on start page'),
@@ -187,6 +188,7 @@ const sections = [
   ['search', 'Search', () => [
     select('search_engine', 'Search engine', st.engines.map(e => [e.id, e.name]).concat([['custom', 'Custom…']]), 'Used by the address bar and the start page.'),
     text('custom_search_url', 'Custom search URL', 'https://example.com/search?q=%s', 'Use %s for the search terms.'),
+    toggle('check_updates', 'Check for updates', 'Once a day, asks GitHub whether a newer Xenon is out and tells you. Off by default: Xenon contacts no one on its own.'),
     toggle('search_suggestions', 'Search suggestions', 'Sends what you type to your search engine. Never in incognito or Tor windows.'),
   ]],
   ['tabs', 'Tabs', () => [

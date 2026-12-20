@@ -64,6 +64,8 @@ pub enum InfobarData {
     Media(MediaAccessCallback, String, u32),
     Password { origin: String, user: zeroize::Zeroizing<String>, pass: zeroize::Zeroizing<String> },
     Info,
+    /// "open" opens the URL: in a new Tor window for Kind::Tor (onion sites), else in a new tab.
+    Open(String, Kind),
 }
 
 #[derive(Clone)]
@@ -102,6 +104,9 @@ pub struct Win {
     menu_json: Option<J>,
     menu_rect: Rect,
     menu_closed_at: Option<std::time::Instant>,
+    /// Auto-hide tabs: the mouse is over the toolbar, so the tabs are shown.
+    revealed: bool,
+    reveal_gen: u32,
 }
 
 #[derive(Default)]
@@ -406,10 +411,17 @@ wrap_window_delegate! {
 
 pub fn ui_extent(w: &Win) -> i32 {
     let s = settings::get();
+    let hidden = s.autohide_tabs && !w.revealed && !w.fullscreen;
     if w.vertical {
-        return 264;
+        // Collapsed: a thin edge strip that still receives the mouse.
+        return if hidden { 8 } else { 264 };
     }
-    let base = if s.compact { 48 } else { 88 };
+    // Collapsed: the tab row folds away (compact mode has one row, so it folds to the strip).
+    let base = match (s.compact, hidden) {
+        (true, true) => 6,
+        (true, false) | (false, true) => 48,
+        (false, false) => 88,
+    };
     let has_marks = store::bookmarks_read(|b| !b.roots[0].children.is_empty());
     let bar = if s.show_bookmarks_bar && has_marks && w.kind != Kind::Tor && !w.fullscreen { 32 } else { 0 };
     base + bar + 40 * w.infobars.iter().filter(|i| i.tab == w.active || i.tab == 0).count() as i32 + if w.find_open { 40 } else { 0 }
@@ -461,6 +473,8 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             menu_json: None,
             menu_rect: Rect::default(),
             menu_closed_at: None,
+            revealed: false,
+            reveal_gen: 0,
         });
         id
     });
@@ -678,14 +692,18 @@ pub fn select_tab(win_id: u32, tab_id: u32) {
 
 /// Recompute the UI view size (rows for bookmarks bar, info bars, find bar) and relayout.
 pub fn relayout(win_id: u32) {
-    let Some((changed, window)) = win(win_id, |w| {
+    let Some((changed, window, ui)) = win(win_id, |w| {
         let e = ui_extent(w);
         let changed = w.extent.swap(e, Ordering::Relaxed) != e;
-        (changed, w.window.clone())
+        (changed, w.window.clone(), w.ui.clone())
     }) else {
         return;
     };
     if let (true, Some(window)) = (changed, window) {
+        // Views caches preferred sizes: drop the toolbar's so the new extent is measured.
+        if let Some(ui) = ui {
+            View::from(&ui).invalidate_layout();
+        }
         window.layout();
     }
 }
@@ -978,6 +996,7 @@ fn state_json(w: &Win) -> J {
             "kind": w.kind.name(),
             "vertical": w.vertical,
             "compact": s.compact,
+            "peek": s.autohide_tabs && !w.revealed && !w.fullscreen,
             "theme": s.theme,
             "accent": s.accent,
             "maximized": w.window.as_ref().is_some_and(|x| x.is_maximized() == 1),
@@ -1229,6 +1248,45 @@ pub fn add_infobar(win_id: u32, tab: u32, text: String, actions: Vec<(&'static s
     id
 }
 
+const RELEASES_API: &str = "https://api.github.com/repos/tsiopouras/xenon-browser/releases/latest";
+
+/// Opt-in (Settings › Privacy): once a day, ask GitHub whether a newer Xenon was released.
+pub fn check_for_update() {
+    if settings::get().check_updates {
+        crate::pages::http_get(RELEASES_API, |body| {
+            let Ok(v) = serde_json::from_slice::<J>(&body) else { return };
+            let tag = v["tag_name"].as_str().unwrap_or("");
+            if !newer_version(tag, env!("CARGO_PKG_VERSION")) {
+                return;
+            }
+            let url = v["html_url"].as_str().filter(|u| u.starts_with("https://github.com/")).unwrap_or("https://github.com/tsiopouras/xenon-browser/releases/latest");
+            if let Some(w) = last_window(Some(Kind::Normal)) {
+                add_infobar(w, 0, format!("Xenon {} is available.", tag.trim_start_matches('v')), vec![("open", "Download".into())], InfobarData::Open(url.to_string(), Kind::Normal));
+            }
+        });
+    }
+    on_ui_delayed(24 * 3600 * 1000, check_for_update);
+}
+
+/// "v1.10.0" is newer than "1.9.2"; anything unparsable is not newer.
+fn newer_version(tag: &str, current: &str) -> bool {
+    let parse = |s: &str| s.trim_start_matches('v').split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<u64>>>();
+    match (parse(tag), parse(current)) {
+        (Some(a), Some(b)) => a > b,
+        _ => false,
+    }
+}
+
+/// Onion sites only exist inside Tor: offer to reopen one in a Tor window instead of failing.
+pub fn offer_tor(win_id: u32, tab: u32, url: &str) {
+    let host = settings::host_of(url).unwrap_or_default();
+    if tor::available() {
+        add_infobar(win_id, tab, format!("{host} is an onion site. It only opens over Tor."), vec![("open", "Open in Tor window".into())], InfobarData::Open(url.to_string(), Kind::Tor));
+    } else {
+        add_infobar(win_id, tab, format!("{host} is an onion site and needs Tor, which is missing from this installation."), vec![], InfobarData::Info);
+    }
+}
+
 pub fn infobar_action(win_id: u32, id: u32, action: &str) {
     let Some(bar) = win(win_id, |w| w.infobars.iter().position(|b| b.id == id).map(|i| w.infobars.remove(i))).flatten() else { return };
     let mut keep = false;
@@ -1268,6 +1326,15 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
             _ => {}
         },
         InfobarData::Info => {}
+        InfobarData::Open(url, kind) => {
+            if action == "open" {
+                if *kind == Kind::Tor {
+                    new_window(Kind::Tor, vec![url.clone()], 0);
+                } else {
+                    new_tab(win_id, url, true);
+                }
+            }
+        }
     }
     if keep {
         win(win_id, |w| w.infobars.push(bar));
@@ -1747,6 +1814,10 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
             settings::update(|s| s.vertical_tabs = !s.vertical_tabs);
             refresh_all();
         }
+        "toggle_autohide_tabs" => {
+            settings::update(|s| s.autohide_tabs = !s.autohide_tabs);
+            refresh_all();
+        }
         "pin_tab" => toggle_pin(win_id, active),
         "exit" => {
             for id in window_ids() {
@@ -1978,6 +2049,35 @@ fn menu_size(win_id: u32, h: i32) {
     }
 }
 
+/// Auto-hide tabs: show at once when the mouse arrives, hide a moment after it leaves
+/// (unless a Xenon menu or the address suggestions are open).
+/// shortcut: the toolbar resizes the page instead of overlaying it; use an overlay view if the jump bothers.
+fn set_revealed(win_id: u32, on: bool) {
+    if !settings::get().autohide_tabs {
+        return;
+    }
+    let ticket = win(win_id, |w| {
+        w.reveal_gen += 1;
+        w.reveal_gen
+    })
+    .unwrap_or(0);
+    let apply = move |on: bool| {
+        win(win_id, |w| w.revealed = on);
+        relayout(win_id);
+        mark_dirty(win_id);
+    };
+    if on {
+        apply(true);
+        return;
+    }
+    on_ui_delayed(450, move || {
+        let keep = win(win_id, |w| w.reveal_gen != ticket || w.menu_json.is_some() || !w.suggestions.is_empty()).unwrap_or(true);
+        if !keep {
+            apply(false);
+        }
+    });
+}
+
 pub fn menu_open(win_id: u32) -> bool {
     win(win_id, |w| w.menu_json.is_some()).unwrap_or(false)
 }
@@ -2063,6 +2163,10 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     let vert = settings::get().vertical_tabs;
     b.check(&m, "Tabs on the side", vert, move || {
         run_action(win_id, "toggle_tab_layout");
+    });
+    let hide = settings::get().autohide_tabs;
+    b.check(&m, "Hide tabs until needed", hide, move || {
+        run_action(win_id, "toggle_autohide_tabs");
     });
     m.add_separator();
     act!("Zoom in", "zoom_in");
@@ -2207,6 +2311,7 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         "tab_menu" => tab_menu(win_id, n("id") as u32, n("x"), n("y")),
         "menu" => main_menu(win_id, n("x"), n("y")),
         "shields_menu" => shields_menu(win_id, n("x"), n("y")),
+        "reveal" => set_revealed(win_id, cmd["on"].as_bool().unwrap_or(false)),
         "menu_pick" => menu_pick(win_id, n("id")),
         "menu_close" => hide_menu(win_id),
         "menu_size" => menu_size(win_id, n("h")),
@@ -2338,6 +2443,9 @@ mod tests {
         assert_eq!(resolve_input("file.txt", s), "https://file.txt"); // .txt looks like a TLD, as in other browsers
         assert_eq!(resolve_input("what is 1.5", s), "https://duckduckgo.com/?q=what+is+1.5");
         assert_eq!(resolve_input("abcdef.onion", s), "http://abcdef.onion");
+        assert!(newer_version("v1.10.0", "1.9.2"));
+        assert!(!newer_version("v1.2.0", "1.2.0"));
+        assert!(!newer_version("nightly", "1.2.0"));
         assert_eq!(resolve_input("xenon://settings", s), "xenon://settings");
         assert_eq!(resolve_input("v1.2", s), "https://duckduckgo.com/?q=v1.2");
     }

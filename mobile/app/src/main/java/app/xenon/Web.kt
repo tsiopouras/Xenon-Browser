@@ -143,7 +143,7 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
         return clean != null
     }
 
-    override fun onPageStarted(web: WebView, url: String, icon: Bitmap?) { tab.url = url; tab.title = ""; tab.reader = 0; b.changed(tab) }
+    override fun onPageStarted(web: WebView, url: String, icon: Bitmap?) { if (url != tab.url) tab.unsafe = false; tab.url = url; tab.title = ""; tab.reader = 0; b.changed(tab) }
 
     override fun doUpdateVisitedHistory(web: WebView, url: String, reload: Boolean) {
         tab.url = url
@@ -168,6 +168,7 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
     // Never continued: a wrong certificate means that someone else could be reading along.
     override fun onReceivedSslError(web: WebView, handler: SslErrorHandler, e: SslError) {
         handler.cancel()
+        if (e.url == tab.page) tab.unsafe = true
         if (e.url == tab.page) web.loadDataWithBaseURL(e.url, b.message("This connection is not safe", "${host(e.url)} could not prove that it is the real site, so Xenon did not open it."), "text/html", "utf-8", e.url)
     }
 

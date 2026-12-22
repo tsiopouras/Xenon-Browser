@@ -174,7 +174,7 @@ class Browser : Activity() {
         val n = Tabs.all.count { it.private == t.private }
         count.text = if (n > 99) "∞" else "$n"
         (count.parent as View).contentDescription = if (n == 1) "Tabs, 1 open" else "Tabs, $n open"
-        val secure = t.url.startsWith("https://")
+        val secure = t.url.startsWith("https://") && !t.unsafe
         address.text = if (t.isStart) "Search or enter address" else host(t.url)
         address.setTextColor(if (t.isStart) ui.muted else ui.fg)
         address.ellipsize = if (t.isStart) TextUtils.TruncateAt.END else TextUtils.TruncateAt.START

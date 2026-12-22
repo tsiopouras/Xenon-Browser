@@ -58,7 +58,7 @@ await part('Start', async () => {
 });
 await part('A web page', async () => {
   await go('127.0.0.1:8903/ads.html', '/ads.html'); ck('opens', await ev('/ads.html', 'document.title'), 'Harbour story'); shot('02-page');
-  ck('ad script blocked, own script runs', (await ev('/ads.html', 'log')).sort(), ['blocked', 'loaded']); ck('ad box hidden', await ev('/ads.html', 'getComputedStyle(ad).display'), 'none');
+  ck('ad script blocked, own script runs', (await ev('/ads.html', 'log')).sort(), ['blocked', 'loaded']); if (!ck('ad box hidden', await ev('/ads.html', 'getComputedStyle(ad).display'), 'none')) say('   ' + await ev('/ads.html', "JSON.stringify([document.adoptedStyleSheets.map(s=>s.cssRules.length),document.adoptedStyleSheets.flatMap(s=>[...s.cssRules]).filter(r=>r.cssText.includes('ad_banner')).map(r=>r.cssText.slice(0,80)),location.origin])"));
   ck('the page cannot see Xenon', await ev('/ads.html', 'typeof window.__xenon'), 'undefined');
   ck('not known as an embedded view', await ev('/ads.html', '/; wv|Version\\//.test(navigator.userAgent)'), false);
   await tap('Menu'); shot('03-menu'); ck('menu counts what was blocked', nodes().some(n => /[1-9]\d* blocked on this page/.test(n.name || ''))); await key(4);
@@ -83,7 +83,7 @@ await part('Real websites', async () => {
   await go('example.com'); ck('https page', await ev('example.com', 'document.title'), 'Example Domain'); ck('shown as secure', !/not secure/.test((await find('Address:'))?.name)); shot('11-example');
   await go('en.wikipedia.org/wiki/Xenon', 'wikipedia.org'); await sleep(3000); shot('12-wikipedia'); ck('Wikipedia', /Xenon/.test(await ev('wikipedia.org', 'document.title')));
   await go('youtube.com', 'youtube.com'); await sleep(6000); shot('13-youtube'); ck('alive', alive());
-  await go('expired.badssl.com', 'badssl'); await sleep(2500); shot('14-bad-certificate'); ck('a wrong certificate is refused', /not safe/i.test(await ev('badssl', 'document.body.innerText').catch(() => '') || nodes().map(n => n.name).join(' ')));
+  await go('expired.badssl.com', 'badssl'); await sleep(2500); shot('14-bad-certificate'); ck('and not shown as secure', /not secure/.test((await find('Address:'))?.name)); ck('a wrong certificate is refused', /not safe/i.test(await ev('badssl', 'document.body.innerText').catch(() => '') || nodes().map(n => n.name).join(' ')));
 });
 await part('Screens for everyone', async () => {
   sh('settings', 'put', 'system', 'font_scale', '2.0'); sh('cmd', 'uimode', 'night', 'yes'); await sleep(2500); await tap('Menu'); shot('15-large-dark-menu'); await key(4); await tap('Menu'); await tap('Settings'); shot('16-large-dark-settings');

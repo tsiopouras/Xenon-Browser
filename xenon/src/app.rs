@@ -87,6 +87,41 @@ fn parse_color(hex: &str) -> u32 {
     u32::from_str_radix(hex.trim_start_matches('#'), 16).map(|rgb| 0xFF00_0000 | rgb).unwrap_or(0)
 }
 
+/// Who looks up the addresses of websites. Encrypted, the network you are in cannot read or change them; it also cannot
+/// answer for names that only exist inside it, so `plain` goes back to the computer's own way until Xenon restarts.
+pub fn apply_dns(plain: bool) {
+    let Some(p) = preference_manager_get_global() else { return };
+    let url = match settings::get().dns.as_str() {
+        _ if plain => "",
+        "system" => "",
+        "mullvad" => "https://dns.mullvad.net/dns-query",
+        "cloudflare" => "https://cloudflare-dns.com/dns-query",
+        _ => "https://dns.quad9.net/dns-query",
+    };
+    set_pref(&p, "dns_over_https.templates", url.into());
+    set_pref(&p, "dns_over_https.mode", if url.is_empty() { "automatic" } else { "secure" }.into());
+}
+
+/// Maximum privacy: websites see UTC and the usual display preferences instead of this computer's. Xenon's own pages
+/// (the clock on the start page) keep the real ones.
+fn hide_system(browser: &Browser, web: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static USED: AtomicBool = AtomicBool::new(false);
+    let on = web && settings::get().max_privacy;
+    if !on && !USED.load(Ordering::Relaxed) {
+        return;
+    }
+    USED.store(true, Ordering::Relaxed);
+    let Some(h) = browser.host() else { return };
+    let send = |method: &str, params: serde_json::Value| {
+        let mut d = parse_json(Some(&cs(&params.to_string())), JsonParserOptions::default()).and_then(|v| v.dictionary());
+        h.execute_dev_tools_method(0, Some(&cs(method)), d.as_mut());
+    };
+    let usual = ["prefers-reduced-motion", "prefers-contrast", "prefers-reduced-transparency"].map(|n| serde_json::json!({"name": n, "value": if on { "no-preference" } else { "" }}));
+    send("Emulation.setTimezoneOverride", serde_json::json!({"timezoneId": if on { "UTC" } else { "" }}));
+    send("Emulation.setEmulatedMedia", serde_json::json!({"features": usual}));
+}
+
 /// Settings that Chromium itself enforces for web content.
 pub fn apply_prefs(ctx: &RequestContext) {
     use serde_json::json;
@@ -180,8 +215,16 @@ wrap_app! {
                               SpareRendererForSitePerProcess,NavigationPredictor,Prerender2,Prewarm,AdTagging,PreloadTopChromeWebUI,FencedFrames,\
                               LensOverlay,Glic,EnableCompose,LiveCaption,ChromeStructuredMetrics")),
                 );
+                let max = settings::get().max_privacy;
+                // Maximum privacy: the same frame inside two websites gets two processes, because images, styles, scripts and
+                // fonts in the memory of one are shared. Costs memory.
+                let features = format!("ClearCrossSiteCrossBrowsingContextGroupWindowName{}", if max { ",DisableProcessReuse" } else { "" });
+                // A tab's name does not travel along to another site (Chromium has this built in, but off).
+                cl.append_switch_with_value(Some(&cs("enable-features")), Some(&cs(&features)));
                 // Tabs of the same site share one renderer; different sites stay isolated from each other.
-                cl.append_switch(Some(&cs("process-per-site")));
+                if !max {
+                    cl.append_switch(Some(&cs("process-per-site")));
+                }
                 if !settings::get().google_components {
                     // Component updates (Widevine, CRLSet) come from Google servers; opt-in in Settings › Privacy.
                     cl.append_switch(Some(&cs("disable-component-update")));
@@ -229,6 +272,7 @@ wrap_browser_process_handler! {
             crate::pages::register_on(&global);
             apply_prefs(&global);
             crate::https_only::apply(&global, Kind::Normal);
+            apply_dns(false);
             crate::accounts::erase_removed();
             let url = self.initial_url.clone();
             // Sites a crash kept from being forgotten are cleared before any tab can open them.
@@ -411,10 +455,11 @@ wrap_request_handler! {
     impl RequestHandler {
         fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, _user_gesture: ::std::os::raw::c_int, _is_redirect: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
             let (Some(browser), Some(frame), Some(request)) = (browser, frame, request) else { return 0 };
+            let target = us(&request.url());
             if frame.is_main() == 1 {
                 crate::inject::refresh_if_stale(browser);
+                hide_system(browser, !target.starts_with("xenon://"));
             }
-            let target = us(&request.url());
             let current = us(&frame.url());
             // The browser UI pages never navigate away.
             if is_ui_browser(browser) && !target.starts_with("xenon://ui") {
@@ -491,16 +536,60 @@ wrap_request_handler! {
     }
 }
 
+/// Requests that pass through Xenon get their cookies from CEF, which does not know about blocked third-party cookies.
+fn cookies_allowed(browser: Option<&mut Browser>, request: Option<&mut Request>) -> i32 {
+    let Some(r) = request else { return 0 };
+    if r.resource_type().get_raw() as u32 == 0 {
+        return 1;
+    }
+    let first = us(&r.first_party_for_cookies());
+    let own = |u: &str| u.starts_with("xenon://");
+    let same = crate::forget::site_of(&first).is_some_and(|s| crate::forget::site_of(&us(&r.url())) == Some(s));
+    // Empty: a frame of another site. Xenon's own pages and extensions are nobody's third party.
+    (same || own(&first) || first.is_empty() && browser.and_then(|b| b.main_frame()).is_some_and(|f| own(&us(&f.url())))) as i32
+}
+
+wrap_cookie_access_filter! {
+    struct FirstPartyCookies;
+
+    impl CookieAccessFilter {
+        fn can_send_cookie(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _cookie: Option<&Cookie>) -> ::std::os::raw::c_int {
+            cookies_allowed(browser, request)
+        }
+
+        fn can_save_cookie(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _response: Option<&mut Response>, _cookie: Option<&Cookie>) -> ::std::os::raw::c_int {
+            cookies_allowed(browser, request)
+        }
+    }
+}
+
 wrap_resource_request_handler! {
     struct XenonResourceHandler;
 
     impl ResourceRequestHandler {
+        fn cookie_access_filter(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>) -> Option<CookieAccessFilter> {
+            settings::get().block_third_party_cookies.then(|| FirstPartyCookies::new())
+        }
+
         fn on_before_resource_load(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _callback: Option<&mut Callback>) -> ReturnValue {
             let (Some(browser), Some(request)) = (browser, request) else { return ReturnValue::CONTINUE };
             let url = us(&request.url());
             let rtype = request.resource_type().get_raw() as u32;
             if settings::get().global_privacy_control {
                 request.set_header_by_name(Some(&cs("Sec-GPC")), Some(&cs("1")), 1);
+            }
+            // The computer's model and system version are only sent when a site asks for them; it gets the usual answer.
+            for (name, value) in [("Sec-CH-UA-Arch", "\"x86\""), ("Sec-CH-UA-Bitness", "\"64\""), ("Sec-CH-UA-Platform-Version", "\"15.0.0\""), ("Sec-CH-UA-Model", "\"\""), ("Sec-CH-Device-Memory", "8"), ("Device-Memory", "8")] {
+                if settings::get().fingerprint_noise && !us(&request.header_by_name(Some(&cs(name)))).is_empty() {
+                    request.set_header_by_name(Some(&cs(name)), Some(&cs(value)), 1);
+                }
+            }
+            // Maximum privacy: a site does not learn which other site had the link to it.
+            if matches!(rtype, 0 | 1) && settings::get().max_privacy {
+                let from = us(&request.referrer_url());
+                if !from.is_empty() && crate::forget::site_of(&from) != crate::forget::site_of(&url) {
+                    request.set_referrer(None, ReferrerPolicy::NO_REFERRER);
+                }
             }
             // Navigations (main frame / sub frame): drop click-tracking parameters before the request leaves.
             if matches!(rtype, 0 | 1) && settings::get().strip_tracking_params {
@@ -865,6 +954,9 @@ wrap_load_handler! {
                 }
                 crate::offline::load_failed(browser, error_code, &url.to_string());
                 crate::https_only::load_failed(browser, frame, error_code, &url.to_string());
+                if error_code == Errorcode::NAME_NOT_RESOLVED {
+                    shell::name_not_found(browser, &url.to_string());
+                }
             }
         }
 

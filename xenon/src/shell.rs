@@ -133,6 +133,8 @@ pub enum InfobarData {
     Session(Vec<Saved>),
     /// "open" shows this offline copy in the tab.
     Copy(u64),
+    /// "dns" looks names up like other programs do until Xenon restarts, then loads this address again.
+    PlainDns(String),
     /// "open" opens the URL: in a new Tor window for Kind::Tor (onion sites), else in a new tab.
     Open(String, Kind),
     /// "update" restarts into the new version (or opens the download page); `sure`: already confirmed.
@@ -556,7 +558,7 @@ wrap_window_delegate! {
                 // Extension backgrounds are browsers too: close them, then quit once they are gone.
                 crate::ext::stop_all();
                 crate::translate::close_engine();
-                if settings::get().clear_on_exit {
+                if settings::get().signs_out() {
                     contexts().iter().for_each(|(c, _)| crate::accounts::delete_cookies(c));
                 }
                 crate::forget::clean(|| {
@@ -1815,6 +1817,17 @@ pub fn offer_tor(win_id: u32, tab: u32, url: &str) {
     }
 }
 
+/// An address has no entry. With encrypted lookups that can be a name only the network at home or work knows.
+pub fn name_not_found(browser: &Browser, url: &str) {
+    let (Some((win_id, Role::Tab(tab))), Some(host)) = (find_browser(browser.identifier()), settings::host_of(url)) else { return };
+    if settings::get().dns == "system" || window_kind(win_id) == Some(Kind::Tor) {
+        return;
+    }
+    win(win_id, |w| w.infobars.retain(|b| !(b.tab == tab && matches!(b.data, InfobarData::PlainDns(_)))));
+    let text = format!("The encrypted lookup does not know {host}. It may only exist in your own network.");
+    add_infobar(win_id, tab, text, vec![("dns", "Look it up without, until Xenon restarts".into()), ("close", "✕".into())], InfobarData::PlainDns(url.into()));
+}
+
 pub fn infobar_action(win_id: u32, id: u32, action: &str) {
     let Some(mut bar) = win(win_id, |w| w.infobars.iter().position(|b| b.id == id).map(|i| w.infobars.remove(i))).flatten() else { return };
     let mut keep = false;
@@ -1825,6 +1838,12 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
         return;
     }
     match &bar.data {
+        InfobarData::PlainDns(url) => {
+            if action == "dns" {
+                crate::app::apply_dns(true);
+                navigate(win_id, url);
+            }
+        }
         InfobarData::Permission(cb, origin, perms) => {
             let allow = action == "allow";
             if action != "close" {

@@ -1,4 +1,5 @@
-// Fingerprinting protection, injected by Xenon before a page's own scripts. Readouts that sites use to
+// Fingerprinting protection, injected by Xenon before a page's own scripts. What would describe this computer has the same
+// answer for everyone. Readouts that sites use to
 // fingerprint the device (canvas pixels, WebGL pixels, audio samples) get tiny noise that differs per
 // site and per browser session, so a fingerprint cannot be matched across sites or across restarts.
 // Pages still look and sound the same: only rarely chosen lowest bits change.
@@ -71,9 +72,51 @@
     wrap(AnalyserNode.prototype, 'getFloatFrequencyData', orig => function (arr) { orig.call(this, arr); noiseFloats(arr); });
   }
 
-  // CPU cores: report at most 8, the most common value.
-  try {
-    const cores = Math.min(navigator.hardwareConcurrency || 4, 8);
-    Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', {get: () => cores, configurable: true});
-  } catch (e) {}
+  // The computer itself: everyone reports the same, most common machine.
+  const say = (proto, name, get) => {
+    const d = proto && Object.getOwnPropertyDescriptor(proto, name);
+    if (d && d.get) Object.defineProperty(proto, name, {get, set: d.set, enumerable: d.enumerable, configurable: true});
+  };
+  const always = (proto, name, value) => say(proto, name, () => value);
+  always(Navigator.prototype, 'hardwareConcurrency', 8);
+  always(Navigator.prototype, 'deviceMemory', 8);
+  if (self.BaseAudioContext) always(AudioContext.prototype, 'baseLatency', 0.01);
+  if (performance.memory) {
+    const m = {totalJSHeapSize: 1e7, usedJSHeapSize: 1e7, jsHeapSizeLimit: 4294967296};
+    always(Performance.prototype, 'memory', m);
+    if (performance.memory !== m) Object.defineProperty(performance, 'memory', {get: () => m, configurable: true});
+  }
+  if (self.NavigatorUAData) {
+    const usual = {architecture: 'x86', bitness: '64', model: '', wow64: false, platformVersion: navigator.userAgentData.platform === 'Windows' ? '15.0.0' : ''};
+    wrap(NavigatorUAData.prototype, 'getHighEntropyValues', orig => function (...a) {
+      return orig.apply(this, a).then(v => { for (const k in usual) if (k in v) v[k] = usual[k]; return v; });
+    });
+  }
+  // Keys are named as on a US keyboard.
+  if (self.Keyboard) {
+    const keys = new Map([...'abcdefghijklmnopqrstuvwxyz'].map(c => ['Key' + c.toUpperCase(), c]).concat([...'0123456789'].map(c => ['Digit' + c, c]),
+      Object.entries({Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Slash: '/', IntlBackslash: '\\'})));
+    wrap(Keyboard.prototype, 'getLayoutMap', () => function () { return Promise.resolve(new Map(keys)); });
+  }
+  // The graphics card, by name.
+  for (const GL of [self.WebGLRenderingContext, self.WebGL2RenderingContext]) {
+    if (GL) wrap(GL.prototype, 'getParameter', orig => function (p) {
+      const v = orig.call(this, p);
+      return !v ? v : p === 37445 ? 'Google Inc. (Intel)' : p === 37446 ? 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009BC4) Direct3D11 vs_5_0 ps_5_0, D3D11)' : v;
+    });
+  }
+  // The screen is as large as the window, give or take a few pixels that differ per site. In full screen it is exact:
+  // players compare the two to know that they are.
+  if (self.Screen) {
+    const more = [seed & 7, (seed >>> 3) & 7], full = () => document.fullscreenElement || innerHeight >= outerHeight && innerWidth >= outerWidth;
+    const w = () => full() ? innerWidth : outerWidth + more[0], h = () => full() ? innerHeight : outerHeight + more[1];
+    for (const n of ['width', 'availWidth']) say(Screen.prototype, n, w);
+    for (const n of ['height', 'availHeight']) say(Screen.prototype, n, h);
+    for (const n of ['availLeft', 'availTop']) always(Screen.prototype, n, 0);
+    // Where the window is on it.
+    for (const [n, v] of [['screenX', more[0]], ['screenLeft', more[0]], ['screenY', more[1]], ['screenTop', more[1]]]) {
+      const d = Object.getOwnPropertyDescriptor(self, n);
+      if (d && d.get && d.configurable) Object.defineProperty(self, n, {get: () => v, set: d.set, enumerable: true, configurable: true});
+    }
+  }
 })

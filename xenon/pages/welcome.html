@@ -122,6 +122,7 @@ h1{font-size:34px;font-weight:750;letter-spacing:-.035em;line-height:1.08;margin
     </div>
     <div class="card">
       <div class="row"><span>Shields</span><input id="shields" class="switch" type="checkbox"></div>
+      <div class="row"><span>Maximum privacy<span class="d">Signs you out everywhere when Xenon closes. Sites see UTC as your time.</span></span><input id="max" class="switch" type="checkbox"></div>
       <div class="row"><span>Ask where to save each download</span><input id="ask" class="switch" type="checkbox"></div>
     </div>
   </section>
@@ -202,6 +203,7 @@ document.querySelectorAll('#theme button').forEach(b => b.onclick = () => set({t
 $('dark').onchange = e => set({force_dark_pages: e.target.checked});
 // Step: privacy
 $('shields').onchange = e => set({shields: e.target.checked});
+$('max').onchange = e => set({max_privacy: e.target.checked});
 $('ask').onchange = e => set({ask_download: e.target.checked});
 document.querySelectorAll('#updates button').forEach(b => b.onclick = () => set({check_updates: !!b.dataset.v}));
 // Step: import
@@ -228,7 +230,7 @@ api('state').then(st => {
   S = st.settings;
   $('autohide').checked = S.autohide_tabs; $('liquid').checked = S.liquid_tab;
   $('dark').checked = S.force_dark_pages; $('shields').checked = S.shields;
-  $('ask').checked = S.ask_download;
+  $('ask').checked = S.ask_download; $('max').checked = S.max_privacy;
   st.browsers.forEach(b => {
     const l = document.createElement('label'); l.className = 'chip';
     const c = document.createElement('input'); c.type = 'checkbox'; c.value = b;

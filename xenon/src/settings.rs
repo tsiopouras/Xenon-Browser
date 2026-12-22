@@ -72,6 +72,12 @@ pub struct Settings {
     pub restore_text: bool,
     /// Delete cookies when Xenon closes, and caches and site storage before the next start.
     pub clear_on_exit: bool,
+    /// Files websites had Xenon keep (images, scripts, fonts) are deleted when it closes: they can be used like a cookie.
+    pub clear_cache_on_exit: bool,
+    /// Who is asked for the addresses of websites, encrypted: "quad9" | "mullvad" | "cloudflare"; "system": like other programs.
+    pub dns: String,
+    /// Everything against tracking, also what is noticeable: signed out at every close, websites see UTC as the time zone.
+    pub max_privacy: bool,
     /// Ctrl+Tab jumps to the most recently used tab instead of the next one.
     pub ctrl_tab_recent: bool,
     pub vertical_tabs: bool,
@@ -184,6 +190,9 @@ impl Default for Settings {
             global_privacy_control: true,
             restore_text: true,
             clear_on_exit: false,
+            clear_cache_on_exit: true,
+            dns: "quad9".into(),
+            max_privacy: false,
             ctrl_tab_recent: false,
             vertical_tabs: false,
             tabs_right: false,
@@ -235,6 +244,11 @@ pub fn search_name(tor: bool) -> &'static str {
 }
 
 impl Settings {
+    /// Cookies and site data go when Xenon closes.
+    pub fn signs_out(&self) -> bool {
+        self.clear_on_exit || self.max_privacy
+    }
+
     pub fn is_allowlisted(&self, host: &str) -> bool {
         self.allowlist
             .iter()

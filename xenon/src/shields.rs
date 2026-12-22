@@ -170,7 +170,8 @@ const TRACKING_PARAMS: &[&str] = &[
     "igshid", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "hsa_acc", "hsa_cam", "hsa_grp", "hsa_ad", "hsa_src", "hsa_tgt",
     "hsa_kw", "hsa_mt", "hsa_net", "hsa_ver", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv",
     "rb_clickid", "s_cid", "__s", "_openstat", "srsltid", "epik", "irclickid", "wickedid", "ns_mchannel", "ns_source",
-    "ns_campaign", "ns_linkname", "ns_fee",
+    "ns_campaign", "ns_linkname", "ns_fee", "__hssc", "__hstc", "__hsfp", "hsctatracking", "ml_subscriber", "ml_subscriber_hash",
+    "_branch_match_id", "sc_cid", "scclid", "ysclid", "bsft_eid", "bsft_clkid", "unicorn_click_id", "igsh", "_kx", "mtm_cid", "vgo_ee",
 ];
 
 /// The URL without tracking parameters, or None if there were none.

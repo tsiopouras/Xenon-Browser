@@ -170,9 +170,7 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
 
     let chromium_root = root.join("Chromium");
     accounts::init(chromium_root.clone());
-    if settings::get().clear_on_exit {
-        accounts::dirs().into_iter().chain([chromium_root.join("Default")]).for_each(|d| clear_site_data(&d));
-    }
+    clear_left_behind(&chromium_root); // a crash skips the one at the end
     let settings = Settings {
         no_sandbox: 0,
         root_cache_path: CefString::from(chromium_root.to_string_lossy().as_ref()),
@@ -197,6 +195,7 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
     settings::flush();
     tor::stop();
     shutdown();
+    clear_left_behind(&chromium_root);
     update::launch_if_asked();
     0
 }
@@ -216,9 +215,27 @@ mod tests {
     }
 }
 
-/// "Clear on exit": Chromium holds these open while it runs, so they go before the next start.
+/// What websites left on the disk, as far as the settings say it goes. Chromium holds these open while it runs.
+fn clear_left_behind(root: &std::path::Path) {
+    let s = settings::get();
+    for d in accounts::dirs().into_iter().chain([root.join("Default")]) {
+        if s.signs_out() {
+            clear_site_data(&d);
+        }
+        if s.signs_out() || s.clear_cache_on_exit {
+            // "Network Persistent State" remembers other addresses of servers (Alt-Svc), which can hold a number for you.
+            for c in ["Cache", "Code Cache", "Shared Dictionary"] {
+                let _ = std::fs::remove_dir_all(d.join(c));
+            }
+            for f in ["Network Persistent State", "Network/Network Persistent State"] {
+                let _ = std::fs::remove_file(d.join(f));
+            }
+        }
+    }
+}
+
 fn clear_site_data(dir: &std::path::Path) {
-    for d in ["Cache", "Code Cache", "GPUCache", "Local Storage", "Session Storage", "IndexedDB", "Service Worker", "File System", "blob_storage", "WebStorage", "Shared Dictionary"] {
+    for d in ["GPUCache", "Local Storage", "Session Storage", "IndexedDB", "Service Worker", "File System", "blob_storage", "WebStorage", "Shared Storage"] {
         let _ = std::fs::remove_dir_all(dir.join(d));
     }
     for f in ["Network/Cookies", "Network/Cookies-journal", "Cookies", "Cookies-journal"] {

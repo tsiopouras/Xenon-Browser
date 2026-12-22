@@ -341,6 +341,9 @@ pub fn after_settings_change(old: &settings::Settings, new: &settings::Settings)
         shell::refresh_all();
         shell::usage::watch_limit();
     });
+    if new.dns != old.dns {
+        app::on_ui(|| app::apply_dns(false));
+    }
     if crate::update::wanted(&new) && !crate::update::wanted(&old) {
         app::on_ui(update::auto);
     }

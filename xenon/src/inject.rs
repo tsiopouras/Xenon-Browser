@@ -19,6 +19,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Bumped on every change: a renderer keeps the newest config it has seen (see on_context_created).
 static VERSION: AtomicU64 = AtomicU64::new(1);
 
+/// Maximum privacy: where a visitor came from is only told within the same site.
+const REFERRER_JS: &str = "const d=Object.getOwnPropertyDescriptor(Document.prototype,'referrer'),s=h=>h.split('.').slice(-2).join('.');\
+Object.defineProperty(Document.prototype,'referrer',{configurable:true,enumerable:true,get(){const r=d.get.call(this);try{return s(new URL(r).hostname)===s(location.hostname)?r:''}catch(e){return ''}}});";
 const FP_JS: &str = include_str!("../pages/inject-fp.js");
 pub const CONFIG_KEY: &str = "xenon";
 pub const MSG_CONFIG: &str = "xenon_cfg";
@@ -73,6 +76,7 @@ pub fn config(kind: Kind) -> J {
         "kind": kind.name(),
         "fp": if s.fingerprint_noise { json!(session_key()) } else { J::Null },
         "gpc": s.global_privacy_control,
+        "max": s.max_privacy,
         "gestures": crate::gestures::config(&s),
         "restyle": crate::restyle::config(&s, kind),
         "ext": crate::ext::content_scripts(kind),
@@ -196,6 +200,9 @@ pub fn script_for(cfg: &J, url: &str, main_frame: bool) -> Option<String> {
     }
     if cfg["gpc"].as_bool() == Some(true) {
         js.push_str("try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:()=>true,configurable:true});}catch(e){}\n");
+    }
+    if cfg["max"].as_bool() == Some(true) {
+        js.push_str(&format!("try{{{REFERRER_JS}}}catch(e){{}}\n"));
     }
     if main_frame && web {
         js.push_str(&format!("try{{{PAPER_JS}}}catch(e){{}}\n"));

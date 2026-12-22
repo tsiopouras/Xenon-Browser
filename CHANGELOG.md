@@ -14,6 +14,10 @@ Fixes:
 * Closing one of several windows after using a menu in it could crash Xenon.
 * The address bar no longer suggests tabs of private windows in normal windows, or the other way round.
 
+* Peek: Shift+click a link (or right-click › Peek at link) to open it in a preview over the page. Esc or a
+  click outside closes it; buttons turn it into a tab, as it is, or open it in split view (Alt+Shift+T: as a tab).
+  Shift+click used to open a new window; that stays in the right-click menu.
+
 ## 1.4.0 (2026-12-20)
 
 Extensions:

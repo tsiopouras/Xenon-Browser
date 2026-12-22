@@ -7,6 +7,7 @@
 | Theme, accent colour, compact mode, reduce motion | Settings › Appearance |
 | New / private / Tor window | Main menu, Ctrl+N / Ctrl+Shift+N / Alt+Shift+N |
 | Tab actions (pin, mute, duplicate, move, close others/right, reopen) | Right-click a tab |
+| Peek (preview a link over the page) | Shift+click a link, or right-click › Peek at link; Esc closes, Alt+Shift+T opens it as a tab |
 | Search tabs | Type in the address capsule; open tabs appear as "Switch to tab" |
 | Command bar: go to any open tab, bookmark, history page or setting, or run any action by name | Ctrl+Shift+P, main menu |
 | Bookmarks | Star in the capsule (Ctrl+D), bar (Ctrl+Shift+B), main menu, xenon://bookmarks (Ctrl+Shift+O) |

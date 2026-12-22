@@ -2,14 +2,18 @@ import { C, body, display } from '../site'
 import Reveal from './Reveal'
 
 const FEATURES = [
-  ['Shields', 'Ads and trackers, blocked with uBlock lists.'],
-  ['Extensions', 'Add Chrome’s, or write your own.'],
+  ['Shields', 'Ads, trackers and cookie pop-ups, gone.'],
+  ['Page restoration', 'Your place and your text come back.'],
+  ['Send to phone', 'Point your camera, and the page is there.'],
+  ['Listen', 'Any article, read aloud by your PC.'],
+  ['Highlights', 'Mark it once. It stays marked.'],
+  ['Focus mode', 'Distracting sites wait their turn.'],
+  ['Private translation', 'Whole pages, translated on your PC.'],
+  ['Workspaces', 'A set of tabs for each part of your day.'],
+  ['Screenshots', 'The whole page, not just the screen.'],
+  ['Read offline', 'Keep a page. No internet needed.'],
+  ['Themes', 'Your colours, your picture.'],
   ['Tor windows', 'Onion sites, one shortcut away.'],
-  ['Your layout', 'Tabs on top, left, right, or as icons.'],
-  ['Split view', 'Two tabs side by side.'],
-  ['Password vault', 'Encrypted, and only on your PC.'],
-  ['Anti-fingerprinting', 'Makes your device harder to track.'],
-  ['No account', 'No telemetry, no sign-up, ever.'],
 ]
 
 export default function Features() {

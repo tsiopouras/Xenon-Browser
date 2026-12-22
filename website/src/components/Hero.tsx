@@ -6,7 +6,7 @@ export default function Hero() {
       <div aria-hidden style={{ position: 'absolute', left: '50%', top: '-10%', transform: 'translateX(-50%)', width: '900px', maxWidth: '120vw', height: '700px', background: 'radial-gradient(ellipse at 50% 40%, rgba(113,56,184,0.22), transparent 62%)', pointerEvents: 'none' }} />
       <div style={{ position: 'relative' }}>
         <p className="rise" style={{ animationDelay: '0.05s', fontFamily: body, fontSize: '12px', letterSpacing: '0.18em', textTransform: 'uppercase', color: C.faint }}>
-          Version {VERSION} · Windows
+          Version {VERSION} · Windows and Linux
         </p>
         <h1 className="rise" style={{ animationDelay: '0.15s', margin: '22px 0 0', fontFamily: display, color: '#fff', fontSize: 'clamp(2.8rem, 7vw, 5.4rem)', lineHeight: 1, letterSpacing: '-0.05em' }}>
           <span style={{ fontWeight: 300 }}>The web,</span><br />

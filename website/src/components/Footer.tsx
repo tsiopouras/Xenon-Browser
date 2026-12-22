@@ -14,7 +14,7 @@ export default function Footer() {
         </span>
       </div>
       <div style={{ maxWidth: '1080px', margin: '28px auto 0', display: 'grid', gap: '18px' }} className="md:grid-cols-2">
-        <p id="privacy" style={small}><b style={{ color: C.muted, fontWeight: 500 }}>Privacy.</b> Xenon collects nothing: no telemetry, no crash reports, no account. Your data stays on your PC. This site has no analytics and no cookies; fonts come from Google Fonts.</p>
+        <p id="privacy" style={small}><b style={{ color: C.muted, fontWeight: 500 }}>Privacy.</b> Xenon collects nothing: no telemetry, no crash reports, no account. Your data stays on your device. This site has no analytics and no cookies; fonts come from Google Fonts.</p>
         <p id="terms" style={small}><b style={{ color: C.muted, fontWeight: 500 }}>Terms.</b> Free software under the MIT licence, provided as is, without warranty. Chromium and other bundled parts keep their own licences. Tor windows give network anonymity, not Tor Browser’s full protection.</p>
       </div>
     </footer>

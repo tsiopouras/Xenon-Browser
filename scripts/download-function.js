@@ -8,7 +8,7 @@ export async function onRequest({ request, env, params, waitUntil, next }) {
   if (!f) return next()
   const { readable, writable } = new FixedLengthStream(f.size)
   const headers = {
-    'Content-Type': 'application/octet-stream',
+    'Content-Type': params.file.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream',
     'Content-Disposition': `attachment; filename="${params.file}"`,
     'Content-Length': String(f.size),
     'Cache-Control': 'no-cache',

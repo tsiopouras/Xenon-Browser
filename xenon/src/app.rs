@@ -301,6 +301,14 @@ wrap_focus_handler! {
     struct XenonFocus;
 
     impl FocusHandler {
+        // A new overlay grabs focus while still loading: the suggestions would take it from the address
+        // bar, and a menu or the command bar would be focused but get no keys. Those two get the keyboard
+        // when their page is ready instead (push_menu, cmdbar::push).
+        fn on_set_focus(&self, browser: Option<&mut Browser>, source: FocusSource) -> ::std::os::raw::c_int {
+            let overlay = browser.is_some_and(|b| matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Popup | shell::Role::Menu | shell::Role::Command))));
+            (overlay && source == FocusSource::NAVIGATION) as i32
+        }
+
         // Focus moving anywhere else (a page, the toolbar) closes an open Xenon menu.
         fn on_got_focus(&self, browser: Option<&mut Browser>) {
             if let Some(b) = browser {
@@ -346,7 +354,7 @@ wrap_client! {
 }
 
 fn is_ui_browser(b: &Browser) -> bool {
-    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu)))
+    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command)))
 }
 
 wrap_request_handler! {
@@ -474,11 +482,15 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
-            // Escape closes an open Xenon menu, else leaves full screen, wherever keyboard focus is.
+            // Escape closes an open Xenon menu or the command bar, else leaves full screen, wherever keyboard focus is.
             if event.windows_key_code == 0x1B {
                 if let Some((win, _)) = shell::find_browser(browser.identifier()) {
                     if shell::menu_open(win) {
                         on_ui(move || shell::hide_menu(win));
+                        return 1;
+                    }
+                    if crate::cmdbar::is_open(win) {
+                        on_ui(move || crate::cmdbar::close(win, true));
                         return 1;
                     }
                     if shell::ext_popup_open(win) {

@@ -459,8 +459,46 @@ pub fn history_delete(items: &[(String, u64)]) {
     rewrite_history(&h);
 }
 
-/// Remove visits newer than `since` (0 = everything).
+// ---- tidied tabs: read and written on the rare occasions they change, never kept in memory
+
+pub fn tidied() -> Vec<Visit> {
+    std::fs::read(dir().join("tidied.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save_tidied(list: &[Visit]) {
+    if let Ok(b) = serde_json::to_vec(list) {
+        write_atomic("tidied.json", &b);
+    }
+}
+
+/// Newest first; the oldest fall off after a thousand.
+pub fn tidied_add(mut tabs: Vec<Visit>) {
+    tabs.extend(tidied());
+    tabs.truncate(1000);
+    save_tidied(&tabs);
+}
+
+/// Take one entry off the list, or all of them.
+pub fn tidied_remove(one: Option<(&str, u64)>) {
+    let mut list = tidied();
+    match one {
+        Some((url, ts)) => {
+            if let Some(i) = list.iter().position(|v| v.url == url && v.ts == ts) {
+                list.remove(i);
+            }
+        }
+        None => list.clear(),
+    }
+    save_tidied(&list);
+}
+
+/// Remove visits newer than `since` (0 = everything), and tabs tidied away since then.
 pub fn history_clear_since(since: u64) {
+    let mut kept = tidied();
+    if !kept.is_empty() {
+        kept.retain(|v| v.ts < since);
+        save_tidied(&kept);
+    }
     let mut h = HISTORY.lock().unwrap();
     h.retain(|v| v.ts < since);
     rewrite_history(&h);

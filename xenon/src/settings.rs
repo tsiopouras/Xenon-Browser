@@ -76,6 +76,8 @@ pub struct Settings {
     pub unload_after_minutes: u64,
     /// Unload background tabs while Xenon as a whole uses more than this; 0 = no limit.
     pub memory_limit_gb: u64,
+    /// Close tabs not opened for this many days and list them under History; 0 = never.
+    pub tidy_days: u64,
     pub history_days: u64,
     pub vault_lock_minutes: u64,
     /// Reader mode: "auto" (like Xenon) | "light" | "sepia" | "dark".
@@ -157,6 +159,7 @@ impl Default for Settings {
             reduced_motion: false,
             unload_after_minutes: 30,
             memory_limit_gb: 0,
+            tidy_days: 0,
             history_days: 90,
             vault_lock_minutes: 15,
             reader_theme: "auto".into(),

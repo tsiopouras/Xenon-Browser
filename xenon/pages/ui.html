@@ -411,7 +411,7 @@ function renderBars() {
   $('ring').hidden = !(d.active && d.progress >= 0);
   $('ring').style.setProperty('--p', Math.max(0, d.progress));
   $('toast').hidden = !d.toast;
-  if (d.toast) { $('toasttext').textContent = d.toast.text; $('toastopen').hidden = !d.toast.ok; $('toastopen').dataset.path = d.toast.path || ''; }
+  if (d.toast) { $('toasttext').textContent = d.toast.text; $('toastopen').hidden = !d.toast.ok; $('toastopen').dataset.path = d.toast.path || ''; $('toastopen').dataset.url = d.toast.url || ''; }
   $('vtoast').textContent = d.toast ? d.toast.text : '';
   $('vdark').style.color = S.win.dark_pages ? 'var(--accent)' : '';
 }
@@ -478,7 +478,7 @@ $('close').onclick = () => act('close_window');
 $('dl').onclick = $('vdl').onclick = () => act('downloads');
 $('vdark').onclick = () => act('toggle_dark_pages');
 $('vtop').onclick = () => act('toggle_tab_layout');
-$('toastopen').onclick = e => fetch('/api/action/download_open', {method: 'POST', body: JSON.stringify({path: e.target.dataset.path})});
+$('toastopen').onclick = e => e.target.dataset.url ? send('open_new_tab', {url: e.target.dataset.url}) : fetch('/api/action/download_open', {method: 'POST', body: JSON.stringify({path: e.target.dataset.path})});
 const anchor = (el, right) => { const r = el.getBoundingClientRect(); return {x: Math.round(right ? r.right : r.left), y: Math.round(r.bottom + 4)}; };
 $('ws').onclick = () => send('ws_menu', anchor($('ws')));
 $('menu').onclick = () => send('menu', anchor($('menu'), true));

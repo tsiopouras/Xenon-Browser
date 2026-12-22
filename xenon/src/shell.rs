@@ -379,6 +379,7 @@ wrap_window_delegate! {
             // Dropped outside the borrow: its overlays (menus, command bar) close their browsers, which call back.
             let gone = shell(|s| s.wins.iter().position(|w| w.id == self.win_id).map(|i| s.wins.remove(i)));
             drop(gone);
+            crate::forget::tab_closed();
             // Private data of incognito/Tor windows is discarded with their last window.
             if let Some(k) = kind.filter(|k| *k != Kind::Normal) {
                 if last_window(Some(k)).is_none() {
@@ -401,7 +402,7 @@ wrap_window_delegate! {
                         m.flush_store(None);
                     }
                 }
-                on_ui_delayed(400, quit_message_loop);
+                crate::forget::clean(|| on_ui_delayed(400, quit_message_loop));
             }
         }
 
@@ -851,6 +852,7 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
         }
         let t = w.tabs.remove(i);
         let gone = t.id;
+        crate::forget::tab_closed();
         on_ui_delayed(0, move || crate::ext::tab_event("onRemoved", json!({"id": gone, "windowId": win_id}), J::Null));
         if w.split.is_some_and(|(a, b)| a == t.id || b == t.id) {
             w.split = None;
@@ -1613,6 +1615,9 @@ pub fn on_address(browser: &Browser, url: &str) {
         if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
             if settings::host_of(&tab.url) != settings::host_of(url) {
                 tab.zoom = 100;
+                if w.kind == Kind::Normal {
+                    crate::forget::tab_moved(t, &tab.url, url);
+                }
             }
             tab.url = url.into();
             tab.find = (0, 0);
@@ -2018,6 +2023,12 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 crate::app::toggle_shields(b);
             }
             mark_dirty(win_id);
+        }
+        "forget_site" => {
+            let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
+            if kind == Kind::Normal {
+                crate::forget::toggle(&url);
+            }
         }
         "mute_tab" => toggle_mute(win_id, active),
         "toggle_dark_pages" => {
@@ -2544,10 +2555,12 @@ pub fn shields_menu(win_id: u32, x: i32, y: i32) {
     let site = url.starts_with("http") && s.shields;
     let on = site && !s.is_allowlisted(&host);
     let toggle = if site { b.item(&m, "Shields for this site", None, move || { run_action(win_id, "toggle_shields"); }) } else { 0 };
+    // Private windows forget everything anyway, and nothing about them may be saved.
+    let forget = if url.starts_with("http") && win(win_id, |w| w.kind) == Some(Kind::Normal) { b.item(&m, "Forget this site when I close it", None, move || { run_action(win_id, "forget_site"); }) } else { 0 };
     let dash = b.item(&m, "Privacy dashboard", None, move || { run_action(win_id, "privacy_dashboard"); });
     let (ads, trackers, malware) = shields::totals();
     b.panel = Some(json!({"kind": "shields", "host": host, "site": site, "global": s.shields, "on": on, "page": n,
-        "totals": [ads, trackers, malware], "toggle": toggle, "dashboard": dash}));
+        "totals": [ads, trackers, malware], "toggle": toggle, "forget": forget, "forgetting": crate::forget::listed(&url), "dashboard": dash}));
     show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
 }
 
@@ -2656,6 +2669,11 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
 /// Every page browser with its window kind.
 pub fn page_browsers() -> Vec<(Browser, Kind)> {
     shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter().filter_map(move |t| t.view.as_ref().and_then(|v| v.browser()).map(|b| (b, w.kind)))).collect())
+}
+
+/// (tab, address) of every tab in normal windows, loaded or not.
+pub fn normal_tabs() -> Vec<(u32, String)> {
+    shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).flat_map(|w| w.tabs.iter().map(|t| (t.id, t.url.clone()))).collect())
 }
 
 /// Page browsers plus extension popups.

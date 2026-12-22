@@ -161,6 +161,7 @@ const sections = [
     toggle('do_not_track', 'Send “Do Not Track”', 'Most sites ignore it.'),
     toggle('strip_tracking_params', 'Remove tracking from links', 'Strips utm_*, fbclid, gclid, msclkid and similar parameters from every address you open.'),
     toggle('google_components', 'Download Chromium components from Google', 'Off by default for privacy. Turn on for Netflix/Spotify-style protected video (Widevine) and Chromium’s certificate revocation list. Restart Xenon to apply.'),
+    forgetRows(),
     permissionsRows(),
     note('Xenon sends no telemetry and no crash reports.'),
   ]],
@@ -254,6 +255,12 @@ function clearRow() {
         const range = document.getElementById('clrrange').value;
         if (confirm(`Remove ${kinds.join(', ')} (${document.getElementById('clrrange').selectedOptions[0].text.toLowerCase()})? This cannot be undone.`)) act('clear_data', {kinds, range}).then(r => toast(r.error || 'Cleared'));
       }})));
+}
+function forgetRows() {
+  const sites = Object.keys(st.settings.forget_sites || {}), list = el('div', {className: 'list'});
+  if (!sites.length) list.append(el('div', {className: 'd', textContent: 'None yet. Open a site, click the shield and choose “Forget this site when I close it”.'}));
+  sites.forEach(s => list.append(el('div', {className: 'item'}, el('span', {textContent: s}), el('button', {className: 'link', textContent: 'Remove', ariaLabel: 'Stop forgetting ' + s, onclick: () => act('forget_remove', {site: s}).then(reload)}))));
+  return el('div', {className: 'row col'}, label('Sites to forget', 'When the last tab of one of these closes, its cookies and saved data are deleted and you are signed out.'), list);
 }
 function permissionsRows() {
   const p = st.settings.site_permissions || {}, origins = Object.keys(p);

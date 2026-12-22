@@ -83,6 +83,8 @@ pub struct Settings {
     pub google_components: bool,
     /// Sites excluded from forced dark mode.
     pub dark_exceptions: Vec<String>,
+    /// Sites forgotten when their last tab closes -> origins to clear (see forget.rs).
+    pub forget_sites: BTreeMap<String, Vec<String>>,
     /// origin -> [(permission bits, allowed)]; media permissions are stored shifted left by 24.
     pub site_permissions: BTreeMap<String, Vec<(u32, bool)>>,
 }
@@ -150,6 +152,7 @@ impl Default for Settings {
             strip_tracking_params: true,
             google_components: false,
             dark_exceptions: vec![],
+            forget_sites: BTreeMap::new(),
             site_permissions: BTreeMap::new(),
         }
     }
@@ -277,7 +280,7 @@ pub fn patch(json: &serde_json::Value) -> Result<Settings, String> {
     let mut current = serde_json::to_value(get()).map_err(|e| e.to_string())?;
     let obj = json.as_object().ok_or("expected object")?;
     for (k, v) in obj {
-        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites") {
+        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites") {
             continue;
         }
         let slot = current.get_mut(k).ok_or(format!("unknown setting {k}"))?;

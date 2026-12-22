@@ -250,6 +250,7 @@ fn state(browser_id: i32) -> J {
     if private {
         // Private windows never show what was browsed in normal windows.
         s.top_sites.clear();
+        s.forget_sites.clear();
     }
     let (ads, trackers, malware) = shields::totals();
     let tor_status = match tor::status() {
@@ -433,6 +434,7 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             let host = s("host");
             settings::update(|st| st.top_sites.retain(|t| t.host != host));
         }
+        "forget_remove" => crate::forget::remove(&s("site")),
         "remove_permission" => {
             let origin = s("origin");
             settings::update(|st| {

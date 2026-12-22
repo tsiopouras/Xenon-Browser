@@ -129,6 +129,7 @@ fn score_page(q: &str, title: &str, url: &str, fuzzy: bool) -> Option<i32> {
 #[derive(Default)]
 struct Ctx {
     tor: bool,
+    private: bool,
     tor_installed: bool,
     url: String,
     back: bool,
@@ -156,6 +157,7 @@ fn action_label(id: &str, label: &str, c: &Ctx, s: &settings::Settings) -> Optio
         "forward" => c.forward,
         "save_page" | "view_source" => web,
         "toggle_shields" => web && s.shields,
+        "forget_site" => web && !c.private,
         "zoom_reset" => c.zoom != 100,
         "zoom_in" => c.zoom < 500,
         "zoom_out" => c.zoom > 25,
@@ -177,6 +179,7 @@ fn action_label(id: &str, label: &str, c: &Ctx, s: &settings::Settings) -> Optio
         "toggle_tab_layout" => ("Tabs on the side".into(), Some(s.vertical_tabs)),
         "toggle_autohide_tabs" => (label.into(), Some(s.autohide_tabs)),
         "toggle_shields" => ("Shields for this site".into(), Some(!s.is_allowlisted(&settings::host_of(&c.url).unwrap_or_default()))),
+        "forget_site" => (label.into(), Some(crate::forget::listed(&c.url))),
         "fullscreen" => ("Full screen".into(), Some(c.fullscreen)),
         _ => (label.into(), None),
     })
@@ -289,7 +292,7 @@ fn refresh(win_id: u32, text: &str) {
 }
 
 fn context(w: &Win) -> Ctx {
-    let mut c = Ctx { tor: w.kind == Kind::Tor, tabs: w.tabs.len(), closed: !w.closed.is_empty(), fullscreen: w.fullscreen, zoom: 100, ..Default::default() };
+    let mut c = Ctx { tor: w.kind == Kind::Tor, private: w.kind != Kind::Normal, tabs: w.tabs.len(), closed: !w.closed.is_empty(), fullscreen: w.fullscreen, zoom: 100, ..Default::default() };
     if let Some(t) = w.tabs.iter().find(|t| t.id == w.active) {
         (c.url, c.back, c.forward, c.pinned, c.muted, c.zoom) = (t.url.clone(), t.can_back, t.can_fwd, t.pinned, t.muted, t.zoom);
     }

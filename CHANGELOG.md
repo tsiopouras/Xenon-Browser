@@ -11,6 +11,8 @@ New:
   verifies the new version, and "Restart to update" brings your windows and tabs back. *Check now* does it by hand.
 * Hide cookie pop-ups (on by default, Settings › Shields): the question is hidden, never answered. A few sites only
   let you in after an answer; there the pop-up stays.
+* Forget this site when I close it (shield button): when its last tab closes, or Xenon does, the site's cookies and
+  stored data are deleted. The list is in Settings › Privacy.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.

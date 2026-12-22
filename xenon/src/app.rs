@@ -222,40 +222,12 @@ wrap_browser_process_handler! {
             let Some(global) = request_context_get_global_context() else { return };
             crate::pages::register_on(&global);
             apply_prefs(&global);
-            let s = settings::get();
-            // After an update every window and tab comes back, whatever the startup setting.
-            let restore = std::env::args().any(|a| a == "--restore-session");
-            match (&self.initial_url, s.first_run_done) {
-                (None, _) if restore && shell::restore_session() => {}
-                (Some(u), _) => {
-                    shell::new_window(Kind::Normal, vec![u.clone()], 0);
-                }
-                (None, false) => {
-                    shell::new_window(Kind::Normal, vec!["xenon://welcome".into()], 0);
-                }
-                (None, true) => match s.startup.as_str() {
-                    "restore" => {
-                        if !shell::restore_session() {
-                            shell::new_window(Kind::Normal, vec![], 0);
-                        }
-                    }
-                    "urls" if !s.startup_urls.is_empty() => {
-                        shell::new_window(Kind::Normal, s.startup_urls.clone(), 0);
-                    }
-                    "blank" => {
-                        shell::new_window(Kind::Normal, vec!["about:blank".into()], 0);
-                    }
-                    _ => {
-                        shell::new_window(Kind::Normal, vec![], 0);
-                    }
-                },
-            }
+            let url = self.initial_url.clone();
+            // Sites a crash kept from being forgotten are cleared before any tab can open them.
+            crate::forget::clean(move || open_first_window(url));
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
             on_ui_delayed(30_000, crate::update::auto);
-            if std::env::args().any(|a| a == "--update-failed") {
-                update_failed();
-            }
             on_ui_delayed(1_500, crate::ext::start_all);
             schedule_stats_flush();
         }
@@ -292,6 +264,41 @@ wrap_browser_process_handler! {
 
 fn update_failed() {
     shell::update_bar(None, "The update could not be installed; nothing was changed. Close all Xenon windows and profiles, then try again.".into(), None, false);
+}
+
+/// What Xenon shows when it starts: the asked-for page, the last session or the start page.
+fn open_first_window(initial_url: Option<String>) {
+    let s = settings::get();
+    // After an update every window and tab comes back, whatever the startup setting.
+    let restore = std::env::args().any(|a| a == "--restore-session");
+    match (&initial_url, s.first_run_done) {
+        (None, _) if restore && shell::restore_session() => {}
+        (Some(u), _) => {
+            shell::new_window(Kind::Normal, vec![u.clone()], 0);
+        }
+        (None, false) => {
+            shell::new_window(Kind::Normal, vec!["xenon://welcome".into()], 0);
+        }
+        (None, true) => match s.startup.as_str() {
+            "restore" => {
+                if !shell::restore_session() {
+                    shell::new_window(Kind::Normal, vec![], 0);
+                }
+            }
+            "urls" if !s.startup_urls.is_empty() => {
+                shell::new_window(Kind::Normal, s.startup_urls.clone(), 0);
+            }
+            "blank" => {
+                shell::new_window(Kind::Normal, vec!["about:blank".into()], 0);
+            }
+            _ => {
+                shell::new_window(Kind::Normal, vec![], 0);
+            }
+        },
+    }
+    if std::env::args().any(|a| a == "--update-failed") {
+        update_failed();
+    }
 }
 
 fn schedule_stats_flush() {
@@ -748,6 +755,9 @@ wrap_load_handler! {
             }
             let url = us(&frame.url());
             if url.starts_with("http") {
+                if shell::kind_of_browser(browser) == Kind::Normal {
+                    crate::forget::frame_loaded(&url, &browser.main_frame().map(|f| us(&f.url())).unwrap_or_default());
+                }
                 inject_cosmetics(frame, &url);
             }
         }

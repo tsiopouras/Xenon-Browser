@@ -86,6 +86,7 @@ function renderShields(p) {
     <div class="sp-host">${head}</div><div class="sp-sub">${sub}</div>
     <div class="sp-big${p.on ? '' : ' off'}"><b>${fmt(p.page)}</b><span>blocked on this page</span></div>
     ${p.toggle ? `<div class="it" role="menuitemcheckbox" aria-checked="${p.on}" data-id="${p.toggle}"><span class="l">Shields for this site</span><span class="sw${p.on ? ' y' : ''}"></span></div>` : ''}
+    ${p.forget ? `<div class="it" role="menuitemcheckbox" aria-checked="${p.forgetting}" data-id="${p.forget}" title="Its cookies and saved data are deleted when its last tab closes. You are signed out."><span class="l">Forget this site when I close it</span><span class="sw${p.forgetting ? ' y' : ''}"></span></div>` : ''}
     <div class="sp-stats" title="Since you installed Xenon">
       <div><b>${fmt(p.totals[0])}</b><span>Ads</span></div><div><b>${fmt(p.totals[1])}</b><span>Trackers</span></div><div><b>${fmt(p.totals[2])}</b><span>Malware</span></div>
     </div>

@@ -54,5 +54,7 @@ fun resolve(text: String): String {
     val t = text.trim()
     if (Regex("^https?://.+", RegexOption.IGNORE_CASE).matches(t)) return t
     val address = Regex("^(localhost|\\d{1,3}(\\.\\d{1,3}){3}|[\\p{L}\\p{N}_-]+(\\.[\\p{L}\\p{N}_-]+)*\\.\\p{L}{2,})(:\\d+)?([/?#].*)?$").matches(t)
-    return if (address) "https://$t" else "https://www.google.com/search?q=" + android.net.Uri.encode(t)
+    // Devices at home and this phone itself have no certificates.
+    val local = Regex("^(localhost|127\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.|[^/:?#]+\\.local(?![\\p{L}\\p{N}.-]))").containsMatchIn(t)
+    return if (address) (if (local) "http://" else "https://") + t else "https://www.google.com/search?q=" + android.net.Uri.encode(t)
 }

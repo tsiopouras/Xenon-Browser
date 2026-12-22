@@ -206,7 +206,12 @@ class Browser : Activity() {
         sheet?.close()
         // What is under a sheet is out of reach for screen readers too.
         root.getChildAt(0).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        sheet = Sheet(root, ui, name) { sheet = null; root.getChildAt(0)?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO }.apply(fill)
+        sheet = Sheet(root, ui, name) {
+            sheet = null; root.getChildAt(0)?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            // The keyboard goes with the field it was for, and the page gets the keys.
+            WindowCompat.getInsetsController(window, root).hide(WindowInsetsCompat.Type.ime())
+            pages.getChildAt(0)?.requestFocus()
+        }.apply(fill)
     }
 
     private fun Sheet.item(title: String, sub: String? = null, icon: String? = null, checked: Boolean? = null, action: () -> Unit) = list.addView(ui.row(title, sub, icon, checked) { close(); action() })

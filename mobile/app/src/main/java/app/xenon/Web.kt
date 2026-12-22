@@ -157,7 +157,8 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
         val text = when (e.errorCode) {
             ERROR_HOST_LOOKUP -> "There is no site called ${host(url)}, or your phone is offline."
             ERROR_CONNECT, ERROR_TIMEOUT, ERROR_IO -> "${host(url)} did not answer."
-            else -> "${e.description}"
+            ERROR_FAILED_SSL_HANDSHAKE -> "${host(url)} could not make a secure connection."
+            else -> if ("SSL" in "${e.description}") "${host(url)} could not make a secure connection." else "${host(url)} could not be opened (${e.description.toString().removePrefix("net::")})."
         }
         // Typed addresses open over https. A few old sites only have http: going there is the user's decision.
         val plain = if (url.startsWith("https://") && e.errorCode != ERROR_HOST_LOOKUP) "http://" + url.removePrefix("https://") else null

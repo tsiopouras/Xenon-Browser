@@ -35,7 +35,7 @@ const ev = async (url, js) => {
   const ws = new WebSocket(t.webSocketDebuggerUrl);
   try { return await new Promise((ok, no) => { setTimeout(() => no(new Error('no answer')), 20000); ws.onerror = () => no(new Error('socket')); ws.onopen = () => ws.send(JSON.stringify({id: 1, method: 'Runtime.evaluate', params: {expression: js, returnByValue: true, awaitPromise: true, userGesture: true}})); ws.onmessage = m => { const r = JSON.parse(m.data); if (r.id === 1) ok(r.result?.result?.value); }; }); } finally { ws.close(); }
 };
-const go = async (text, wait) => { await tap(await find('Address:') ? 'Address:' : 'Search or enter'); type(text); await key(66); await until(async () => (await pages()).some(t => t.url.includes(wait || text)), 30000); await sleep(2500); };
+const go = async (text, wait) => { await tap(await find('Address:') ? 'Address:' : 'Search or enter'); type(text); await key(66); ck('keyboard is gone, bar is there', !!(await find('Menu'))); await until(async () => (await pages()).some(t => t.url.includes(wait || text)), 30000); await sleep(2500); };
 
 const text = 'The harbour of the town was one of the most important places for trading grain in the nineteenth century, and the old warehouses still remind people of that time today. ';
 const P = {
@@ -45,7 +45,7 @@ const P = {
 };
 http.createServer((q, r) => { const p = P[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, {'content-type': q.url.endsWith('.js') ? 'text/javascript' : 'text/html'}); r.end(p || ''); }).listen(8903, '127.0.0.1');
 adb('reverse', 'tcp:8903', 'tcp:8903');
-say(`Android ${sh('getprop', 'ro.build.version.release')}, WebView ${sh('dumpsys webviewupdate').match(/Current WebView package[^)]*\)/)?.[0]}`);
+say(`Android ${sh('getprop', 'ro.build.version.release')}, WebView ${sh('dumpsys webviewupdate').match(/Current WebView package.*: \((.*)\)/)?.[1]}`);
 
 await part('Start', async () => {
   ck('installs', /Success/.test(adb('install', '-r', apk).toString()));

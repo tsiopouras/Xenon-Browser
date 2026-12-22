@@ -82,7 +82,7 @@ function render() {
 }
 
 const colors = p => `<div class="sep"></div><div class="cs" role="radiogroup" aria-label="Colour">${p.all.map(([c, n]) => `<button role="radio" aria-checked="${c === p.color}" aria-label="${esc(n)}" title="${esc(n)}" data-c="${esc(c)}" style="--c:${esc(c || 'var(--accent)')}"></button>`).join('')}</div>`;
-m.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { stack = []; send(P.colors.cmd, Object.assign({}, P.colors, {all: 0, color: b.dataset.c})); send('menu_close'); } });
+m.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { stack = []; send(P.colors.cmd, {id: P.colors.id, color: b.dataset.c}).then(() => send('menu_close')); } });
 
 function activate(el) {
   if (!el || el.classList.contains('off')) return;

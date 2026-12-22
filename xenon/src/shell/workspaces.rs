@@ -2,10 +2,11 @@
 //! All tabs stay in `Win::tabs` and carry the id of their workspace; `arrange` keeps the tabs of a
 //! workspace together. A child module of `shell`, so it can use the window manager's internals.
 
+use super::groups::{Group, dropped, hidden};
 use super::*;
 
 /// Colours a workspace can have, with the names screen readers say. "" = the accent colour from Settings.
-const COLORS: &[(&str, &str)] =
+pub const COLORS: &[(&str, &str)] =
     &[("", "Accent colour"), ("#0a84ff", "Blue"), ("#2e9e6b", "Green"), ("#d9932b", "Amber"), ("#e05d44", "Red"), ("#c2409f", "Pink"), ("#8e6cf0", "Purple"), ("#7a8294", "Grey")];
 const NAME_MAX: usize = 40;
 
@@ -64,12 +65,21 @@ impl Spaces {
     }
 }
 
-/// Keep the tab list in order: by workspace, pinned tabs first. A tab whose workspace is unknown joins the current one.
+/// Keep the tab list in order: by workspace, pinned tabs first, tabs of a group together (where its
+/// first tab is). A tab whose workspace is unknown joins the current one; pinned tabs have no group.
 pub fn arrange(tabs: &mut [Tab], s: &Spaces) {
     for t in tabs.iter_mut().filter(|t| !s.has(t.ws)) {
         t.ws = s.cur;
     }
+    for t in tabs.iter_mut().filter(|t| t.pinned) {
+        t.group = 0;
+    }
     tabs.sort_by_key(|t| (s.list.iter().position(|x| x.id == t.ws), !t.pinned)); // stable
+    if tabs.iter().any(|t| t.group != 0) {
+        let place: Vec<(u32, usize)> =
+            tabs.iter().enumerate().map(|(i, t)| (t.id, if t.group == 0 { i } else { tabs.iter().position(|x| x.group == t.group && x.ws == t.ws).unwrap_or(i) })).collect();
+        tabs.sort_by_key(|t| place.iter().find(|p| p.0 == t.id).map(|p| p.1));
+    }
 }
 
 /// Move a tab to position `to` among the tabs of its workspace.
@@ -79,13 +89,15 @@ pub fn reorder(tabs: &mut Vec<Tab>, s: &Spaces, id: u32, to: usize) {
     let first = tabs.iter().position(|x| x.ws == t.ws).unwrap_or(0);
     let n = tabs.iter().filter(|x| x.ws == t.ws).count();
     tabs.insert(first + to.min(n), t);
+    dropped(tabs, id);
     arrange(tabs, s);
 }
 
-/// The tab of `ws` to show once the tab at index `i` is gone: the one to the right, else to the left.
-pub fn successor(tabs: &[Tab], i: usize, ws: u32) -> Option<u32> {
-    let here = |t: &&Tab| t.ws == ws;
-    tabs.iter().skip(i).find(here).or_else(|| tabs[..i].iter().rev().find(here)).map(|t| t.id)
+/// The tab of `ws` to show once the tab at index `i` is gone: the one to the right, else to the left,
+/// and one inside a collapsed group only if there is no other.
+pub fn successor(tabs: &[Tab], groups: &[Group], i: usize, ws: u32) -> Option<u32> {
+    let near = |ok: &dyn Fn(&&Tab) -> bool| tabs.iter().skip(i).find(ok).or_else(|| tabs[..i].iter().rev().find(ok)).map(|t| t.id);
+    near(&|t| t.ws == ws && !hidden(t, groups, 0)).or_else(|| near(&|t| t.ws == ws))
 }
 
 /// The tab to show when switching to `ws`: the one it was left on, else the last used one.
@@ -149,15 +161,15 @@ fn create(win_id: u32, tab: Option<u32>) {
         move_to(win_id, t, ws);
     }
     switch(win_id, ws);
-    on_ui_delayed(60, move || rename(win_id)); // once the toolbar shows the workspace button (see flush)
+    on_ui_delayed(60, move || rename(win_id, 0)); // once the toolbar shows the workspace button (see flush)
 }
 
-/// Turn the name in the toolbar into a text box.
-fn rename(win_id: u32) {
+/// Turn a name in the toolbar into a text box: a group's, or the workspace's (`group` 0).
+pub fn rename(win_id: u32, group: u32) {
     let Some(ui) = win(win_id, |w| w.ui.clone()).flatten() else { return };
     ui.request_focus();
     if let Some(f) = ui.browser().and_then(|b| b.main_frame()) {
-        f.execute_java_script(Some(&cs("window.xenon&&xenon.rename()")), None, 0);
+        f.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.rename({group})"))), None, 0);
     }
 }
 
@@ -169,8 +181,9 @@ fn move_to(win_id: u32, tab: u32, ws: u32) {
         }
         let mut t = w.tabs.remove(i);
         t.ws = ws;
+        t.group = 0;
         w.tabs.push(t);
-        let next = if w.active == tab { successor(&w.tabs, i, w.spaces.cur) } else { Some(w.active) };
+        let next = if w.active == tab { successor(&w.tabs, &w.groups, i, w.spaces.cur) } else { Some(w.active) };
         arrange(&mut w.tabs, &w.spaces);
         if w.split.is_some_and(|(a, b)| a == tab || b == tab) {
             w.split = None;
@@ -221,6 +234,9 @@ fn delete(win_id: u32, ws: u32, to: u32, close: bool) {
 
 /// Commands from the toolbar and menu pages.
 pub fn command(win_id: u32, cmd: &J, x: i32, y: i32) -> J {
+    if let Some(r) = groups::command(win_id, cmd, x, y) {
+        return r;
+    }
     if window_kind(win_id) != Some(Kind::Normal) {
         return json!({"error": "normal windows only"});
     }
@@ -242,7 +258,7 @@ pub fn command(win_id: u32, cmd: &J, x: i32, y: i32) -> J {
 }
 
 /// Apply a name (kept if left empty) and a colour from the palette.
-fn edit(name: &mut String, color: &mut String, cmd: &J) {
+pub fn edit(name: &mut String, color: &mut String, cmd: &J) {
     if let Some(s) = cmd["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         *name = s.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect();
     }
@@ -254,7 +270,7 @@ fn edit(name: &mut String, color: &mut String, cmd: &J) {
 // ---------------------------------------------------------------- Menus
 
 /// Colour dot next to a menu item (`on` = the current one).
-fn dot(b: &mut MenuBuilder, item: i32, color: &str, on: bool) {
+pub(super) fn dot(b: &mut MenuBuilder, item: i32, color: &str, on: bool) {
     b.panel.get_or_insert_with(|| json!({"dots": {}}))["dots"][item.to_string()] = json!({"color": color, "on": on});
 }
 
@@ -303,7 +319,7 @@ fn menu(win_id: u32, x: i32, y: i32) {
     let Some((s, blank)) = win(win_id, |w| (w.spaces.clone(), w.tabs.iter().filter(|t| t.ws == w.spaces.cur).all(|t| is_blank(&t.url)))) else { return };
     let ws = s.cur;
     m.add_separator();
-    b.item(&m, &format!("Rename {}", s.name(ws)), None, move || rename(win_id));
+    b.item(&m, &format!("Rename {}", s.name(ws)), None, move || rename(win_id, 0));
     if let Some(to) = s.list.iter().rev().map(|x| x.id).find(|i| *i < ws).or(s.list.iter().map(|x| x.id).find(|i| *i != ws)) {
         b.item(&m, &format!("Delete {}{}", s.name(ws), if blank { "" } else { "…" }), None, move || {
             if blank { delete(win_id, ws, to, true) } else { delete_menu(win_id, ws, to, x, y) }
@@ -381,25 +397,30 @@ pub fn parked() -> Vec<J> {
 /// A window is closing while others stay open.
 pub fn park(w: &Win) {
     if w.kind == Kind::Normal && w.spaces.list.len() > 1 {
-        PARKED.with(|p| p.borrow_mut().push(save(&w.tabs, w.active, &w.spaces)));
+        PARKED.with(|p| p.borrow_mut().push(save(&w.tabs, w.active, &w.spaces, &w.groups)));
     }
 }
 
 /// A window for session.json. The current workspace is the one of the active tab.
-pub fn save(tabs: &[Tab], active: u32, s: &Spaces) -> J {
+pub fn save(tabs: &[Tab], active: u32, s: &Spaces, groups: &[Group]) -> J {
     let tabs: Vec<&Tab> = tabs.iter().filter(|t| !t.url.is_empty()).collect();
     let index = |id: u32| tabs.iter().position(|t| t.id == id);
     json!({
-        "tabs": tabs.iter().map(|t| json!({"url": t.url, "pinned": t.pinned, "ws": t.ws})).collect::<Vec<_>>(),
+        "tabs": tabs.iter().map(|t| json!({"url": t.url, "pinned": t.pinned, "ws": t.ws, "group": t.group})).collect::<Vec<_>>(),
         "active": index(active).unwrap_or(0),
         "workspaces": s.list.iter().map(|x| json!({"id": x.id, "name": x.name, "color": x.color, "active": index(x.active)})).collect::<Vec<_>>(),
+        "groups": groups.iter().filter(|g| tabs.iter().any(|t| t.group == g.id)).map(Group::save).collect::<Vec<_>>(),
     })
 }
 
 /// A window read from session.json (files from before workspaces have only url and pinned).
+type SavedTab = (String, bool, u32, u32);
+
 pub struct Saved {
-    tabs: Vec<(String, bool, u32)>,
+    /// Address, pinned, workspace, group.
+    tabs: Vec<SavedTab>,
     active: usize,
+    groups: Vec<Group>,
     /// `Workspace::active` is an index into `tabs` here, plus 1.
     spaces: Spaces,
 }
@@ -420,33 +441,40 @@ impl Saved {
             spaces = Spaces::default();
         }
         let first = spaces.list[0].id;
+        let mut groups: Vec<Group> = vec![];
+        for g in w["groups"].as_array().into_iter().flatten().filter_map(Group::parse) {
+            if groups.iter().all(|x| x.id != g.id) {
+                groups.push(g);
+            }
+        }
+        let group = |j: &J| Some(id(&j["group"])).filter(|i| groups.iter().any(|g| g.id == *i)).unwrap_or(0);
         let tabs: Vec<_> = w["tabs"]
             .as_array()?
             .iter()
-            .map(|t| (t["url"].as_str().unwrap_or("").to_string(), t["pinned"].as_bool().unwrap_or(false), Some(id(&t["ws"])).filter(|x| spaces.has(*x)).unwrap_or(first)))
+            .map(|t| (t["url"].as_str().unwrap_or("").to_string(), t["pinned"].as_bool().unwrap_or(false), Some(id(&t["ws"])).filter(|x| spaces.has(*x)).unwrap_or(first), group(t)))
             .filter(|t| !t.0.is_empty())
             .collect();
         let active = (w["active"].as_u64().unwrap_or(0) as usize).min(tabs.len().checked_sub(1)?);
         spaces.cur = tabs[active].2;
-        Some(Saved { tabs, active, spaces })
+        Some(Saved { tabs, active, groups, spaces })
     }
 
     /// Give freshly created tabs (one per saved tab, same order) what was saved about them.
-    fn apply(mut self, tabs: &mut [Tab]) -> Spaces {
+    fn apply(mut self, tabs: &mut [Tab]) -> (Spaces, Vec<Group>) {
         for x in &mut self.spaces.list {
             x.active = tabs.get((x.active as usize).wrapping_sub(1)).map_or(0, |t| t.id);
         }
         for (t, s) in tabs.iter_mut().zip(&self.tabs) {
-            (t.pinned, t.ws) = (s.1, s.2);
+            (t.pinned, t.ws, t.group) = (s.1, s.2, s.3);
         }
         arrange(tabs, &self.spaces);
-        self.spaces
+        (self.spaces, self.groups)
     }
 
     /// Open the window: every tab is restored unloaded except the active one.
     pub fn open(self) -> u32 {
         let id = new_window(Kind::Normal, self.tabs.iter().map(|t| t.0.clone()).collect(), self.active);
-        win(id, |w| w.spaces = self.apply(&mut w.tabs));
+        win(id, |w| (w.spaces, w.groups) = self.apply(&mut w.tabs));
         mark_dirty(id);
         id
     }
@@ -454,9 +482,9 @@ impl Saved {
     /// Put `urls` in the current workspace and show the first; ones that are already there are reused.
     fn show(&mut self, urls: &[String]) {
         for u in urls.iter().rev() {
-            let same = |t: &(String, bool, u32)| t.2 == self.spaces.cur && t.0.trim_end_matches('/') == u.trim_end_matches('/');
+            let same = |t: &SavedTab| t.2 == self.spaces.cur && t.0.trim_end_matches('/') == u.trim_end_matches('/');
             self.active = self.tabs.iter().position(same).unwrap_or_else(|| {
-                self.tabs.push((u.clone(), false, self.spaces.cur));
+                self.tabs.push((u.clone(), false, self.spaces.cur, 0));
                 self.tabs.len() - 1
             });
         }
@@ -517,10 +545,33 @@ mod tests {
     #[test]
     fn closing_stays_in_the_workspace() {
         let t = tabs(&[(1, 1, false), (2, 1, false), (3, 2, false)]);
-        assert_eq!(successor(&t, 1, 1), Some(2));
-        assert_eq!(successor(&t, 2, 1), Some(2)); // the last one closed: go left, not into workspace 2
-        assert_eq!(successor(&t, 2, 3), None);
-        assert_eq!(successor(&t, 3, 1), Some(2));
+        assert_eq!(successor(&t, &[], 1, 1), Some(2));
+        assert_eq!(successor(&t, &[], 2, 1), Some(2)); // the last one closed: go left, not into workspace 2
+        assert_eq!(successor(&t, &[], 2, 3), None);
+        assert_eq!(successor(&t, &[], 3, 1), Some(2));
+    }
+
+    #[test]
+    fn groups_stay_together() {
+        let s = three();
+        let mut t = tabs(&[(1, 1, false), (2, 1, false), (3, 1, false), (4, 1, false), (5, 1, false)]);
+        (t[1].group, t[3].group) = (7, 7);
+        arrange(&mut t, &s);
+        assert_eq!(ids(&t), [1, 2, 4, 3, 5]);
+        reorder(&mut t, &s, 5, 2); // between 2 and 4: joins
+        assert_eq!((ids(&t), t[2].group), (vec![1, 2, 5, 4, 3], 7));
+        reorder(&mut t, &s, 5, 0); // away: leaves
+        assert_eq!((ids(&t), t[0].group), (vec![5, 1, 2, 4, 3], 0));
+        reorder(&mut t, &s, 3, 2); // next to a group, not in it
+        assert_eq!((ids(&t), t[2].group), (vec![5, 1, 3, 2, 4], 0));
+        reorder(&mut t, &s, 2, 4); // within the group
+        assert_eq!((ids(&t), t[4].group), (vec![5, 1, 3, 4, 2], 7));
+        let g = [Group { collapsed: true, ..Group::new(7) }];
+        assert_eq!(successor(&t, &g, 3, 1), Some(3)); // not into the collapsed group
+        assert_eq!(successor(&t[3..], &g, 0, 1), Some(4)); // unless nothing else is left
+        t[3].pinned = true;
+        arrange(&mut t, &s);
+        assert_eq!((ids(&t), t[0].group), (vec![4, 5, 1, 3, 2], 0));
     }
 
     #[test]
@@ -554,16 +605,20 @@ mod tests {
         let x = &mut s.list[2];
         edit(&mut x.name, &mut x.color, &json!({"name": "  ", "color": "red;}"}));
         assert_eq!((s.list[1].name.as_str(), s.list[1].color.as_str(), s.list[2].name.as_str(), s.list[2].color.as_str()), ("School", "#2e9e6b", "Workspace 3", "#2e9e6b"));
-        let t = tabs(&[(11, 1, true), (12, 1, false), (13, 2, false), (14, 2, false)]);
+        let mut t = tabs(&[(11, 1, true), (12, 1, false), (13, 2, false), (14, 2, false)]);
+        t[2].group = 5;
+        let groups = [Group::new(4), Group { collapsed: true, name: "Maths".into(), ..Group::new(5) }];
         s.list[0].active = 12;
         s.cur = 2;
-        let j = save(&t, 14, &s);
+        let j = save(&t, 14, &s, &groups);
+        assert_eq!(j["groups"].as_array().map(Vec::len), Some(1)); // group 4 has no tabs
         let saved = Saved::parse(&j).unwrap();
         assert_eq!((saved.active, saved.spaces.cur), (3, 2));
         let mut fresh: Vec<Tab> = saved.tabs.iter().enumerate().map(|(i, t)| Tab::new(i as u32 + 1, &t.0, "")).collect();
-        let back = saved.apply(&mut fresh);
+        let (back, folded) = saved.apply(&mut fresh);
+        assert!(folded[0] == groups[1] && hidden(&fresh[2], &folded, 4) && !hidden(&fresh[2], &folded, 3));
         assert_eq!(back.list[0].active, 2);
-        assert_eq!(save(&fresh, 4, &back), j);
+        assert_eq!(save(&fresh, 4, &back, &folded), j);
         assert_eq!(j["workspaces"][2]["name"], "Workspace 3"); // empty workspaces survive too
     }
 
@@ -579,7 +634,7 @@ mod tests {
 
     #[test]
     fn startup_pages_open_in_front_once() {
-        let mut s = Saved::parse(&save(&tabs(&[(1, 1, false), (2, 2, false)]), 2, &three())).unwrap();
+        let mut s = Saved::parse(&save(&tabs(&[(1, 1, false), (2, 2, false)]), 2, &three(), &[])).unwrap();
         let start = ["xenon://start".to_string()];
         s.show(&start);
         assert_eq!((s.tabs.len(), s.active, s.tabs[2].2), (3, 2, 2));

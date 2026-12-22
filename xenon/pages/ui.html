@@ -48,7 +48,8 @@ body.menu .drag{-webkit-app-region:no-drag}
 #exts .bd{position:absolute;right:-1px;bottom:1px;min-width:12px;height:12px;padding:0 3px;border-radius:6px;font-size:9px;font-weight:700;line-height:12px;color:#fff;background:#d93b3b}
 .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:r .7s linear infinite;flex:none}
 @keyframes r{to{transform:rotate(360deg)}}
-.tab.drop-before::before{content:"";position:absolute;left:-3px;top:5px;bottom:5px;width:2px;border-radius:1px;background:var(--accent)}
+.grp{position:relative}
+.tab.drop-before::before,.grp.drop-before::before{content:"";position:absolute;inset:5px auto 5px -3px!important;width:2px!important;height:auto!important;border-radius:1px;background:var(--accent)!important}
 /* workspace button: only there when the window has more than one */
 #ws{display:flex;align-items:center;gap:7px;height:28px;padding:0 9px;border-radius:9px;color:var(--muted);font-size:12.5px;flex:none;transition:background .15s ease,color .15s ease}
 #ws:hover{background:var(--hover);color:var(--fg)}
@@ -59,6 +60,23 @@ body.vertical #ws{margin:0 2px 6px;height:30px;padding:0 10px}
 body.vertical #ws span{max-width:none}
 body.mini #ws{justify-content:center;padding:0}
 body.mini #ws span{display:none}
+/* tab groups: a coloured label in front of the tabs, which carry a line in the same colour */
+.grp{display:flex;align-items:center;gap:7px;flex:none;height:22px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:600;background:color-mix(in srgb,var(--c) 24%,transparent);transition:background .15s ease;-webkit-app-region:no-drag}
+.grp:hover{background:color-mix(in srgb,var(--c) 36%,transparent)}
+.grp b{font-weight:600;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grp span{color:var(--muted);font-weight:500}
+.grp i{display:none;width:9px;height:9px;border-radius:3px;background:var(--c);flex:none}
+.tab.ing::before{content:"";position:absolute;left:9px;right:9px;bottom:0;height:2px;border-radius:1px;background:var(--c)}
+#vtabs .grp{height:30px;padding:0 10px;border-radius:10px;background:none;font-size:12.5px}
+#vtabs .grp:hover{background:var(--hover)}
+#vtabs .grp i{display:block;margin:0 3px}
+#vtabs .grp b{max-width:none;flex:1;text-align:left}
+#vtabs .tab.ing{margin-left:12px}
+#vtabs .tab.ing::before{left:-6px;right:auto;top:0;bottom:-2px;height:auto;width:2px}
+body.mini #vtabs .grp{justify-content:center;padding:0}
+body.mini .grp b{display:none}
+body.mini #vtabs .tab.ing{margin-left:0}
+body.mini #vtabs .tab.ing::before{left:-2px}
 #newtab{width:28px;height:28px;flex:none;margin:0 52px 0 8px} /* room after the last tab, and a drag area after + */
 .caption{display:flex;height:100%;align-items:stretch;margin-left:auto}
 .caption button{width:44px;display:grid;place-items:center}
@@ -261,7 +279,21 @@ function favicon(t) {
   if ((t.url || '').startsWith('xenon://')) return '<img src="/assets/logo.svg" alt="">';
   return `<span class="fav">${esc((t.title || '?')[0])}</span>`;
 }
-const tabHtml = (t, i) => `<div class="tab${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.unloaded ? ' unloaded' : ''}" role="tab" tabindex="0" aria-selected="${t.active}" draggable="true" data-id="${t.id}" data-i="${i}" title="${esc(t.title)}${t.url ? '\n' + esc(t.url) : ''}">${favicon(t)}<span class="t">${esc(t.title)}</span>${t.split ? '<svg class="m sp" viewBox="0 0 16 16" aria-label="In split view"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M8 3.5v9"/></svg>' : ''}${t.muted ? ICON.muted : ''}<button class="x" tabindex="-1" aria-label="Close tab"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
+// The tabs of the strip: a label in front of each group, and only the active tab of a collapsed one.
+function strip(pick) {
+  let last = 0;
+  return S.tabs.map((t, i) => {
+    if (!pick(t)) return '';
+    const g = t.group && S.groups.find(g => g.id === t.group), first = g && t.group !== last;
+    last = t.group;
+    return (first ? grpHtml(g, i) : '') + (g && g.collapsed && !t.active ? '' : tabHtml(t, i, g));
+  }).join('');
+}
+function grpHtml(g, i) {
+  const n = S.tabs.filter(t => t.group === g.id).length, label = `${g.name}, ${n} tab${n === 1 ? '' : 's'}`;
+  return `<button class="grp" data-g="${g.id}" data-i="${i}" style="--c:${esc(g.color)}" aria-expanded="${!g.collapsed}" aria-label="${esc(label)}" title="${esc(label)}"><i></i><b>${esc(g.name)}</b>${g.collapsed ? `<span>${n}</span>` : ''}</button>`;
+}
+const tabHtml = (t, i, g) => `<div class="tab${g ? ' ing' : ''}${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.unloaded ? ' unloaded' : ''}" ${g ? `style="--c:${esc(g.color)}" ` : ''}role="tab" tabindex="0" aria-selected="${t.active}" draggable="true" data-id="${t.id}" data-i="${i}" title="${esc(t.title)}${t.url ? '\n' + esc(t.url) : ''}">${favicon(t)}<span class="t">${esc(t.title)}</span>${t.split ? '<svg class="m sp" viewBox="0 0 16 16" aria-label="In split view"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M8 3.5v9"/></svg>' : ''}${t.muted ? ICON.muted : ''}<button class="x" tabindex="-1" aria-label="Close tab"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
 
 // Liquid tab: move the glass pane onto the active tab. The first placement jumps; later ones glide.
 let sliding = false;
@@ -295,13 +327,13 @@ function placeStrip() {
 function renderTabs() {
   if (vertical()) {
     $('tabs').innerHTML = '';
-    $('pins').innerHTML = S.tabs.map((t, i) => t.pinned ? tabHtml(t, i) : '').join('');
-    $('vtabs').innerHTML = S.tabs.map((t, i) => t.pinned ? '' : tabHtml(t, i)).join('');
+    $('pins').innerHTML = strip(t => t.pinned);
+    $('vtabs').innerHTML = strip(t => !t.pinned);
     return;
   }
   $('pins').innerHTML = $('vtabs').innerHTML = '';
   placeStrip();
-  $('tabs').innerHTML = S.tabs.map(tabHtml).join('');
+  $('tabs').innerHTML = strip(() => true);
 }
 
 // Workspace button, in front of the tabs in every layout; switching slides the new tabs in.
@@ -321,11 +353,11 @@ function renderWorkspace(before) {
   Promise.allSettled(anims.map(a => a.finished)).then(() => { sliding = false; placeGlass(); });
 }
 
-// Rename in place: a text box over the element `el`. Enter or clicking elsewhere saves, Escape cancels.
+// Rename in place: a text box over the element `el()`. Enter or clicking elsewhere saves, Escape cancels.
 let renamed = null;
 function rename(el, name, done) {
   if (name == null) return;
-  const i = $('rename'), place = () => { const r = el.getBoundingClientRect(); i.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px`; };
+  const i = $('rename'), place = () => { const r = el()?.getBoundingClientRect(); if (!r) return; i.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px`; };
   renamed = done;
   i.value = name; i.hidden = false; place(); i.focus(); i.select();
   if (S.win.mini || S.win.peek) { send('reveal', {on: true}); setTimeout(place, 150); }
@@ -379,7 +411,10 @@ function renderBars() {
 }
 
 window.xenon = {
-  rename() { rename($('ws'), S.ws?.name, name => send('ws_edit', {name})); },
+  rename(id) {
+    if (id) rename(() => document.querySelector(`.grp[data-g="${id}"]`), S.groups.find(g => g.id === id)?.name, name => send('group_edit', {id, name}));
+    else rename(() => $('ws'), S.ws?.name, name => send('ws_edit', {name}));
+  },
   state(s) {
     const before = S && S.ws;
     S = s;
@@ -414,12 +449,13 @@ for (const box of [$('tabs'), $('pins'), $('vtabs')]) {
     if (e.button === 1) { e.preventDefault(); send('tab_close', {id}); return; }
     if (e.button === 0 && !e.target.closest('.x')) send('tab_select', {id});
   });
+  box.addEventListener('click', async e => { const g = e.target.closest('.grp'); if (!g) return; const key = !e.detail, id = g.dataset.g; await send('group_toggle', {id: +id}); if (key) setTimeout(() => box.querySelector(`.grp[data-g="${id}"]`)?.focus(), 60); });
   box.addEventListener('click', e => { const x = e.target.closest('.x'); if (x) send('tab_close', {id: +x.closest('.tab').dataset.id}); });
-  box.addEventListener('contextmenu', e => { const t = e.target.closest('.tab'); e.preventDefault(); if (t) send('tab_menu', {id: +t.dataset.id, x: e.clientX, y: e.clientY}); });
+  box.addEventListener('contextmenu', e => { const t = e.target.closest('.tab'), g = e.target.closest('.grp'); e.preventDefault(); if (g) send('group_menu', Object.assign({id: +g.dataset.g}, anchor(g))); if (t) send('tab_menu', {id: +t.dataset.id, x: e.clientX, y: e.clientY}); });
   box.addEventListener('keydown', e => { const t = e.target.closest('.tab'); if (t && (e.key === 'Enter' || e.key === ' ')) send('tab_select', {id: +t.dataset.id}); if (t && e.key === 'Delete') send('tab_close', {id: +t.dataset.id}); });
   box.addEventListener('dragstart', e => { const t = e.target.closest('.tab'); if (t) { dragId = +t.dataset.id; e.dataTransfer.effectAllowed = 'move'; } });
-  box.addEventListener('dragover', e => { e.preventDefault(); document.querySelectorAll('.drop-before').forEach(x => x.classList.remove('drop-before')); const t = e.target.closest('.tab'); if (t) t.classList.add('drop-before'); });
-  box.addEventListener('drop', e => { e.preventDefault(); const t = e.target.closest('.tab'); const to = t ? +t.dataset.i : S.tabs.length; const from = S.tabs.findIndex(x => x.id === dragId); document.querySelectorAll('.drop-before').forEach(x => x.classList.remove('drop-before')); if (dragId != null) send('tab_move', {id: dragId, to: from < to ? to - 1 : to}); dragId = null; });
+  box.addEventListener('dragover', e => { e.preventDefault(); document.querySelectorAll('.drop-before').forEach(x => x.classList.remove('drop-before')); const t = e.target.closest('[data-i]'); if (t) t.classList.add('drop-before'); });
+  box.addEventListener('drop', e => { e.preventDefault(); const t = e.target.closest('[data-i]'); const to = t ? +t.dataset.i : S.tabs.length; const from = S.tabs.findIndex(x => x.id === dragId); document.querySelectorAll('.drop-before').forEach(x => x.classList.remove('drop-before')); if (dragId != null) send('tab_move', {id: dragId, to: from < to ? to - 1 : to}); dragId = null; });
 }
 $('top').addEventListener('dblclick', e => { if (e.target === $('top') || e.target === $('tabs')) act('maximize'); });
 $('newtab').onclick = $('vnew').onclick = () => act('new_tab');

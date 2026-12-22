@@ -5,6 +5,8 @@
 New:
 * Workspaces: keep several named, coloured sets of tabs in one window and switch between them. They come back
   after a restart whatever "On startup" is set to; closing a window keeps its workspaces (main menu › Workspaces › Reopen).
+* Tab groups: give tabs a shared name and colour and fold them away with a click on the label. The tab you are on
+  stays visible, and groups come back after a restart.
 
 Fixes:
 * Closing a window did nothing if you had typed in its address bar while another window was open.

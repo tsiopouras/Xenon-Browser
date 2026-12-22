@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod groups;
 pub mod workspaces;
+use groups::Group;
 use workspaces::{Saved, Spaces, arrange};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -54,6 +56,8 @@ pub struct Tab {
     pub find: (i32, i32),
     /// The workspace it belongs to.
     pub ws: u32,
+    /// Its tab group, 0 = none.
+    pub group: u32,
 }
 
 impl Tab {
@@ -75,6 +79,7 @@ impl Tab {
             unloading: false,
             find: (0, 0),
             ws: 0,
+            group: 0,
         }
     }
 }
@@ -122,6 +127,7 @@ pub struct Win {
     pub selected: i32,
     pub suggest_text: String,
     pub spaces: Spaces,
+    groups: Vec<Group>,
     /// Closed tabs: address, title, workspace.
     pub closed: Vec<(String, String, u32)>,
     pub toast: Option<J>,
@@ -548,6 +554,7 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             selected: -1,
             suggest_text: String::new(),
             spaces: Spaces::default(),
+            groups: vec![],
             closed: vec![],
             toast: None,
             focus_address: false,
@@ -702,12 +709,13 @@ fn add_tab_with_view(win_id: u32, view: BrowserView, activate: bool, opener: u32
     }
 }
 
-/// New tabs open right after the tab they come from (`opener`, 0 = just the current tab), in its workspace.
+/// New tabs open right after the tab they come from (`opener`, 0 = just the current tab), in its workspace
+/// and group.
 fn place_after(w: &mut Win, tid: u32, opener: u32) {
     let after = if opener != 0 { opener } else { w.active };
     if let (Some(cur), Some(newi)) = (w.tabs.iter().position(|t| t.id == after), w.tabs.iter().position(|t| t.id == tid)) {
         if opener != 0 {
-            w.tabs[newi].ws = w.tabs[cur].ws;
+            (w.tabs[newi].ws, w.tabs[newi].group) = (w.tabs[cur].ws, w.tabs[cur].group);
         }
         let t = w.tabs.remove(newi);
         let cur = if newi < cur { cur - 1 } else { cur };
@@ -873,7 +881,7 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
         w.infobars.retain(|b| b.tab != tab_id);
         if w.active == tab_id {
             // Like other browsers: activate the tab to the right, else the left one.
-            w.active = workspaces::successor(&w.tabs, i, w.spaces.cur).unwrap_or(0);
+            w.active = workspaces::successor(&w.tabs, &w.groups, i, w.spaces.cur).unwrap_or(0);
         }
         Some((t.view, w.content.clone(), false, w.tabs.is_empty() && w.spaces.list.len() < 2, w.window.clone()))
     })
@@ -1185,6 +1193,7 @@ fn state_json(w: &Win) -> J {
         },
         "exts": if w.kind == Kind::Normal { crate::ext::toolbar_json() } else { json!([]) },
         "ws": workspaces::state(&w.spaces),
+        "groups": groups::shown(&w.tabs, &w.groups, w.spaces.cur).map(Group::save).collect::<Vec<_>>(),
         "tabs": w.tabs.iter().filter(|t| t.ws == w.spaces.cur).map(|t| json!({
             "id": t.id,
             "title": if t.title.is_empty() { tab_fallback_title(&t.url) } else { t.title.clone() },
@@ -1194,6 +1203,7 @@ fn state_json(w: &Win) -> J {
             "pinned": t.pinned,
             "split": w.split.is_some_and(|(a, b)| a == t.id || b == t.id),
             "muted": t.muted,
+            "group": t.group,
             "active": t.id == w.active,
             "unloaded": t.view.is_none(),
         })).collect::<Vec<_>>(),
@@ -1906,7 +1916,7 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         }
         "next_tab" | "previous_tab" | "last_tab" | "tab_1" | "tab_2" | "tab_3" | "tab_4" | "tab_5" | "tab_6" | "tab_7" | "tab_8" => {
             let target = win(win_id, |w| {
-                let tabs: Vec<&Tab> = w.tabs.iter().filter(|t| t.ws == w.spaces.cur).collect();
+                let tabs: Vec<&Tab> = w.tabs.iter().filter(|t| t.ws == w.spaces.cur && !groups::hidden(t, &w.groups, w.active)).collect();
                 let n = tabs.len();
                 let i = tabs.iter().position(|t| t.id == w.active).unwrap_or(0);
                 let recent = (action == "next_tab" && settings::get().ctrl_tab_recent)
@@ -2489,6 +2499,7 @@ pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
     b.item(&m, if pinned { "Unpin" } else { "Pin" }, None, move || toggle_pin(win_id, tab_id));
     b.item(&m, if muted { "Unmute site" } else { "Mute site" }, None, move || toggle_mute(win_id, tab_id));
     b.item(&m, "Move to new window", None, move || move_to_new_window(win_id, tab_id));
+    groups::tab_menu_items(&mut b, &m, win_id, tab_id);
     workspaces::tab_menu_items(&mut b, &m, win_id, tab_id);
     if tab_id != active && win(win_id, |w| w.tabs.iter().any(|t| t.id == tab_id && t.view.is_some())).unwrap_or(false) {
         b.item(&m, "Unload to free memory", None, move || unload_tab(win_id, tab_id));
@@ -2649,7 +2660,7 @@ pub fn tab_json(tab_id: u32) -> Option<J> {
             Some(json!({
                 "id": t.id, "index": i, "windowId": w.id, "url": t.url, "title": if t.title.is_empty() { tab_fallback_title(&t.url) } else { t.title.clone() },
                 "active": w.active == t.id, "highlighted": w.active == t.id, "pinned": t.pinned, "incognito": false, "audible": false,
-                "mutedInfo": {"muted": t.muted}, "status": if t.loading { "loading" } else { "complete" }, "favIconUrl": t.favicon, "discarded": t.view.is_none(),
+                "mutedInfo": {"muted": t.muted}, "status": if t.loading { "loading" } else { "complete" }, "favIconUrl": t.favicon, "discarded": t.view.is_none(), "groupId": if t.group == 0 { -1 } else { t.group as i64 },
             }))
         })
     })
@@ -2791,7 +2802,7 @@ pub fn load_session() -> Vec<Saved> {
 }
 
 fn session_json() -> J {
-    let open: Vec<J> = shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).map(|w| workspaces::save(&w.tabs, w.active, &w.spaces)).collect());
+    let open: Vec<J> = shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).map(|w| workspaces::save(&w.tabs, w.active, &w.spaces, &w.groups)).collect());
     J::Array(workspaces::parked().into_iter().chain(open).collect())
 }
 

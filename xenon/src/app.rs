@@ -584,6 +584,7 @@ const M_TOR: i32 = 26504;
 const M_COPY_LINK: i32 = 26505;
 const M_PEEK: i32 = 26506;
 const M_PANEL: i32 = 26507;
+const M_PHONE: i32 = 26508;
 const M_IMAGE_TAB: i32 = 26510;
 const M_IMAGE_SAVE: i32 = 26511;
 const M_IMAGE_COPY: i32 = 26512;
@@ -629,6 +630,9 @@ wrap_context_menu_handler! {
                     add(M_TOR, "Open link in Tor window");
                 }
                 add(M_COPY_LINK, "Copy link address");
+                if link.starts_with("http") {
+                    add(M_PHONE, "Send link to phone");
+                }
             }
             if params.media_type() == ContextMenuMediaType::IMAGE && !src.is_empty() {
                 add(M_IMAGE_TAB, "Open image in new tab");
@@ -699,6 +703,11 @@ wrap_context_menu_handler! {
                     shell::new_window(Kind::Tor, vec![link], 0);
                 }
                 M_COPY_LINK => crate::winintegration::set_clipboard(&link),
+                M_PHONE => {
+                    if let Some((w, _)) = shell::tab_of(browser) {
+                        shell::phone_code(w, &link);
+                    }
+                }
                 M_IMAGE_TAB => shell::open_in_new_tab_of(browser, &src, true),
                 M_IMAGE_SAVE => {
                     if let Some(h) = browser.host() {

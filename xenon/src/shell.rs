@@ -2434,6 +2434,12 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 crate::translate::toggle(b);
             }
         }
+        "send_to_phone" => {
+            let url = win(win_id, |w| w.page().map(|t| t.url.clone())).flatten().unwrap_or_default();
+            if url.starts_with("http") {
+                phone_code(win_id, &url);
+            }
+        }
         "restyle" => {
             if let Some(b) = &browser {
                 crate::restyle::toggle(win_id, b);
@@ -3140,6 +3146,9 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         act!(label, "translate_page");
     }
     act!("Find in page…", "find");
+    if win(win_id, |w| w.page().is_some_and(|t| t.url.starts_with("http"))).unwrap_or(false) {
+        act!("Send to phone", "send_to_phone");
+    }
     if let Some(zoom) = b.sub(&m, "Zoom") {
         for (label, action) in [("Zoom in", "zoom_in"), ("Zoom out", "zoom_out"), ("Actual size", "zoom_reset")] {
             let k = keys_for(action);
@@ -3272,6 +3281,49 @@ pub fn shields_menu(win_id: u32, x: i32, y: i32) {
     b.panel = Some(json!({"kind": "shields", "host": host, "site": site, "global": s.shields, "on": on, "page": n,
         "totals": [ads, trackers, malware], "toggle": toggle, "forget": forget, "forgetting": crate::forget::listed(&url), "dashboard": dash}));
     show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
+}
+
+/// "Send to phone": the address as a QR code, which every phone's camera opens. Nothing goes over the network.
+pub fn phone_code(win_id: u32, url: &str) {
+    let Some(mut b) = MenuBuilder::new() else { return };
+    let m = b.model.clone();
+    let url = shields::strip_tracking(url).unwrap_or_else(|| url.to_string());
+    let copy = b.item(&m, "Copy address", None, {
+        let url = url.clone();
+        move || crate::winintegration::set_clipboard(&url)
+    });
+    let tor = win(win_id, |w| w.kind) == Some(Kind::Tor);
+    let code = qr_path(&url);
+    b.panel = Some(json!({"kind": "phone", "host": settings::host_of(&url), "code": code.map(|(size, path)| json!({"size": size, "path": path})), "tor": tor, "copy": copy}));
+    let Some((x, y)) = win(win_id, |w| {
+        // Opened from a menu that has just closed.
+        w.menu_closed_at = None;
+        w.page_area().map(|r| (r.x + r.width - 12, r.y + 8))
+    })
+    .flatten() else {
+        return;
+    };
+    show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
+    // The menu this was picked from gives the keyboard back to the page a moment after it closes.
+    on_ui_delayed(80, move || focus_menu(win_id));
+}
+
+/// A QR code as an SVG path of unit squares, and its size with the blank edge scanners need.
+/// None when the address is so long that a phone could not read the code off a screen.
+fn qr_path(text: &str) -> Option<(i32, String)> {
+    if text.len() > 900 {
+        return None;
+    }
+    let q = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Low).ok()?;
+    let mut path = String::new();
+    for y in 0..q.size() {
+        for x in 0..q.size() {
+            if q.get_module(x, y) {
+                path.push_str(&format!("M{} {}h1v1h-1z", x + 4, y + 4));
+            }
+        }
+    }
+    Some((q.size() + 8, path))
 }
 
 pub fn bookmark_folder_menu(win_id: u32, folder: u64, x: i32, y: i32) {
@@ -3630,6 +3682,13 @@ mod tests {
 
     #[test]
     fn accelerator_parsing_for_menus() {
+    }
+
+    #[test]
+    fn phone_codes() {
+        let (size, path) = qr_path("https://example.com/").unwrap();
+        assert_eq!((size, path.starts_with("M4 4h1v1h-1z")), (25 + 8, true)); // version 2, the corner square starts after the blank edge
+        assert!(qr_path(&format!("https://example.com/{}", "a".repeat(900))).is_none());
     }
 
     #[test]

@@ -7,6 +7,8 @@ New:
   was, still holds what you typed, and its Back and Forward go on where they were. Passwords, card numbers and codes are
   never kept; typed text is encrypted for your Windows account and can be turned off (Settings › General).
 * After a crash Xenon offers to bring your tabs back.
+* Send to phone (main menu, or right-click a link): a code on the screen that your phone's camera opens. No account, and
+  nothing goes over the internet.
 
 ## 1.5.0 (2026-12-22)
 

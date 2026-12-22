@@ -12,6 +12,10 @@ New:
 * Peek: Shift+click a link (or right-click › Peek at link) to open it in a preview over the page. Esc or a
   click outside closes it; buttons turn it into a tab, as it is, or open it in split view (Alt+Shift+T: as a tab).
   Shift+click used to open a new window; that stays in the right-click menu.
+* Workspaces: keep several named, coloured sets of tabs in one window and switch between them. They come back
+  after a restart whatever "On startup" is set to; closing a window keeps its workspaces (main menu › Workspaces › Reopen).
+* Tab groups: give tabs a shared name and colour and fold them away with a click on the label. The tab you are on
+  stays visible, and groups come back after a restart.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.
@@ -22,6 +26,8 @@ Fixes:
 * The installer unpacks first and swaps the files afterwards, so a full disk no longer leaves a broken Xenon.
 * A window could stay open on Exit after typing in the address bar, and Exit with several windows
   only remembered the last one.
+* A menu could vanish the moment it opened.
+* With the side bar on the right, menus and suggestions opened at the left edge of the window.
 
 ## 1.4.0 (2026-12-20)
 

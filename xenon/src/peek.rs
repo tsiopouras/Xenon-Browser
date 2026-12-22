@@ -87,7 +87,7 @@ pub fn open_view(win_id: u32, view: BrowserView, url: &str) {
     let page = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1);
     shell::expect_peek(None);
     let Some(page) = page else { return shell::close_overlay(&back.0, &back.1) };
-    let mut tab = shell::blank_tab(id, url, "");
+    let mut tab = crate::shell::Tab::new(id, url, "");
     tab.view = Some(view);
     shell::win(win_id, |w| {
         let active = w.active;

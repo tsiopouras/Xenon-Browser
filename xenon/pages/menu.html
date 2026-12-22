@@ -41,6 +41,14 @@ body{border:1px solid var(--line);border-radius:12px;max-height:100vh;overflow-y
 .sp-stats span{color:var(--muted);font-size:11px}
 .sp .it{margin:0 -4px}
 .sep{height:1px;background:var(--line);margin:4px 8px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--accent);flex:none}
+.now{color:var(--muted);display:grid}
+.ttl{padding:9px 10px 7px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Colour choice */
+.cs{display:flex;justify-content:space-between;padding:10px 12px 9px}
+.cs button{width:18px;height:18px;padding:0;border:0;border-radius:50%;background:var(--c)}
+.cs button[aria-checked=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--c)}
+.cs button:focus-visible{outline:2px solid var(--fg);outline-offset:3px}
 </style>
 </head>
 <body role="menu" aria-label="Menu">
@@ -49,8 +57,10 @@ body{border:1px solid var(--line);border-radius:12px;max-height:100vh;overflow-y
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const send = (cmd, o = {}) => fetch('/api/ui', {method: 'POST', body: JSON.stringify(Object.assign({cmd}, o))});
 const CHEV = '<svg viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"/></svg>';
+const TICK = '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+const dot = id => P.dots?.[id] ? `<span class="dot" style="background:${esc(P.dots[id].color)}"></span>` : '';
 const BACK = '<svg viewBox="0 0 16 16"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>';
-let stack = [], cur = -1;  // stack of {label, items}; cur = keyboard-highlighted row
+let P = {}, stack = [], cur = -1;  // stack of {label, items}; cur = keyboard-highlighted row
 const m = document.getElementById('m');
 
 function rows() { return [...m.querySelectorAll('.it:not(.off)')]; }
@@ -58,17 +68,21 @@ function hi(i) { const r = rows(); r.forEach(e => e.classList.remove('on')); cur
 
 function render() {
   const top = stack[stack.length - 1];
-  let h = stack.length > 1 ? `<div class="it back" data-back="1"><span class="c">${BACK}</span><span class="l">${esc(top.label)}</span></div><div class="sep"></div>` : '';
+  let h = stack.length > 1 ? `<div class="it back" data-back="1"><span class="c">${BACK}</span><span class="l">${esc(top.label)}</span></div><div class="sep"></div>` : P.title ? `<div class="ttl">${esc(P.title)}</div>` : '';
   h += top.items.map((it, i) => {
     if (it.sep) return '<div class="sep"></div>';
     if (it.items) return `<div class="it" role="menuitem" aria-haspopup="true" data-sub="${i}"><span class="l">${esc(it.label)}</span><span class="chev">${CHEV}</span></div>`;
     const role = it.checked != null ? `menuitemcheckbox" aria-checked="${!!it.checked}` : 'menuitem';
-    return `<div class="it${it.enabled === false ? ' off' : ''}" role="${role}" data-id="${it.id}"><span class="l">${esc(it.label)}</span>${it.checked != null ? `<span class="sw${it.checked ? ' y' : ''}"></span>` : it.keys ? `<span class="k">${esc(it.keys)}</span>` : ''}</div>`;
+    return `<div class="it${it.enabled === false ? ' off' : ''}" role="${role}" data-id="${it.id}">${dot(it.id)}<span class="l">${esc(it.label)}</span>${P.dots?.[it.id]?.on ? `<span class="now" aria-label="Current">${TICK}</span>` : it.checked != null ? `<span class="sw${it.checked ? ' y' : ''}"></span>` : it.keys ? `<span class="k">${esc(it.keys)}</span>` : ''}</div>`;
   }).join('');
+  if (P.colors && stack.length === 1) h += colors(P.colors);
   m.innerHTML = h;
   cur = -1;
   send('menu_size', {h: Math.ceil(m.getBoundingClientRect().height) + 2});
 }
+
+const colors = p => `<div class="sep"></div><div class="cs" role="radiogroup" aria-label="Colour">${p.all.map(([c, n]) => `<button role="radio" aria-checked="${c === p.color}" aria-label="${esc(n)}" title="${esc(n)}" data-c="${esc(c)}" style="--c:${esc(c || 'var(--accent)')}"></button>`).join('')}</div>`;
+m.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { stack = []; send(P.colors.cmd, {id: P.colors.id, color: b.dataset.c}).then(() => send('menu_close')); } });
 
 function activate(el) {
   if (!el || el.classList.contains('off')) return;
@@ -100,6 +114,7 @@ window.xenon = {
     const r = document.documentElement;
     r.dataset.theme = p.theme; r.dataset.kind = p.kind;
     if (p.accent) r.style.setProperty('--accent', p.accent);
+    P = p.panel || {};
     stack = [{label: '', items: p.items}];
     if (p.panel && p.panel.kind === 'shields') renderShields(p.panel); else render();
     window.focus();
@@ -110,6 +125,7 @@ m.addEventListener('mouseleave', () => { rows().forEach(e => e.classList.remove(
 m.addEventListener('click', e => activate(e.target.closest('.it')));
 document.addEventListener('keydown', e => {
   const r = rows();
+  if (e.target.dataset?.c != null && (e.key === 'Enter' || e.key === ' ')) return;
   if (e.key === 'ArrowDown') hi(cur + 1);
   else if (e.key === 'ArrowUp') hi(cur < 0 ? -1 : cur - 1);
   else if (e.key === 'Enter' || e.key === ' ' || (e.key === 'ArrowRight' && r[cur]?.dataset.sub != null)) activate(r[cur]);

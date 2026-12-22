@@ -460,7 +460,7 @@ pub fn run_action(win_id: u32, action: &str) {
         // These would change the tab beside it.
         "pin_tab" | "open_in_panel" => {}
         "back" | "forward" | "reload" | "reload_hard" | "stop" | "find" | "print" | "save_page" | "view_source" | "dev_tools" | "zoom_in" | "zoom_out" | "zoom_reset" | "popout_video" | "reader_mode" | "restyle"
-        | "toggle_shields" | "bookmark_page" | "duplicate_tab" | "send_to_phone" | "listen" => {
+        | "toggle_shields" | "bookmark_page" | "duplicate_tab" | "send_to_phone" | "listen" | "highlight" => {
             win(win_id, |w| w.side.acting = true);
             super::run_action(win_id, action);
             win(win_id, |w| w.side.acting = false);

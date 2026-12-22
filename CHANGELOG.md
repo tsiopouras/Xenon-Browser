@@ -13,6 +13,8 @@ New:
   on them wait, and return where they were when the time is up. The list is in Settings › Focus mode.
 * Listen to this page (main menu or command bar): reads the article, or the text you selected, aloud and marks the sentence
   it is at. Uses the voices of your computer; nothing is sent anywhere. Works in reader mode too.
+* Highlights and notes: select text, then right-click › Highlight or Alt+Shift+H. It is still marked on your next visit; click
+  it to add a note, change the colour or remove it. All of them are under Bookmarks › Highlights and notes.
 
 ## 1.5.0 (2026-12-22)
 

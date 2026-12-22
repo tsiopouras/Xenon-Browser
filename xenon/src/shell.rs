@@ -2008,6 +2008,7 @@ pub fn on_address(browser: &Browser, url: &str) {
         w.infobars.retain(|b| b.tab != t || matches!(b.data, InfobarData::Password { .. }));
     });
     note_history(browser);
+    crate::marks::page_ready(browser); // single-page sites change only the address
     relayout(w);
     mark_dirty(w);
     schedule_session_save();
@@ -2441,6 +2442,12 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 crate::translate::toggle(b);
             }
         }
+        "highlight" => {
+            if let Some(b) = &browser {
+                crate::marks::add(win_id, b);
+            }
+        }
+        "highlights" => open_url("xenon://highlights"),
         "listen" => {
             if let Some(b) = &browser {
                 crate::listen::toggle(b);
@@ -2704,6 +2711,10 @@ fn page_tab<R>(browser: &Browser, f: impl FnOnce(&mut Tab) -> R) -> Option<R> {
     let r = win(w, |w| w.tab_mut(t).map(f)).flatten();
     mark_dirty(w);
     r
+}
+
+pub fn title_of(browser: &Browser) -> String {
+    page_tab(browser, |t| t.title.clone()).unwrap_or_default()
 }
 
 pub fn page_lang(browser: &Browser) -> String {
@@ -3124,6 +3135,9 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         let k = keys_for("bookmarks");
         b.item(&bm, "Bookmark manager", k.as_deref(), move || {
             run_action(win_id, "bookmarks");
+        });
+        b.item(&bm, "Highlights and notes", None, move || {
+            run_action(win_id, "highlights");
         });
         let marks = store::bookmarks_read(|x| x.flat());
         if !marks.is_empty() {

@@ -15,6 +15,10 @@ fn dir() -> &'static Path {
     DIR.get().map(PathBuf::as_path).unwrap_or(Path::new("."))
 }
 
+pub fn read(name: &str) -> Option<Vec<u8>> {
+    std::fs::read(dir().join(name)).ok()
+}
+
 pub fn write_atomic(name: &str, bytes: &[u8]) {
     let p = dir().join(name);
     let tmp = p.with_extension("tmp");

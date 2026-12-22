@@ -592,6 +592,7 @@ const M_COPY_LINK: i32 = 26505;
 const M_PEEK: i32 = 26506;
 const M_PANEL: i32 = 26507;
 const M_PHONE: i32 = 26508;
+const M_MARK: i32 = 26509;
 const M_IMAGE_TAB: i32 = 26510;
 const M_IMAGE_SAVE: i32 = 26511;
 const M_IMAGE_COPY: i32 = 26512;
@@ -653,6 +654,9 @@ wrap_context_menu_handler! {
                 let short: String = sel.trim().chars().take(24).collect();
                 let engine = settings::search_name(shell::kind_of_browser(browser) == shell::Kind::Tor);
                 add(M_SEARCH, &format!("Search {engine} for “{short}”"));
+                if shell::kind_of_browser(browser) == Kind::Normal && params.is_editable() == 0 && us(&params.page_url()).starts_with("http") {
+                    add(M_MARK, "Highlight");
+                }
             }
             if params.is_editable() == 1 {
                 add(M_GENERATE, "Generate strong password");
@@ -710,6 +714,11 @@ wrap_context_menu_handler! {
                     shell::new_window(Kind::Tor, vec![link], 0);
                 }
                 M_COPY_LINK => crate::winintegration::set_clipboard(&link),
+                M_MARK => {
+                    if let Some((w, _)) = shell::tab_of(browser) {
+                        crate::marks::add(w, browser);
+                    }
+                }
                 M_PHONE => {
                     if let Some((w, _)) = shell::tab_of(browser) {
                         shell::phone_code(w, &link);
@@ -834,6 +843,7 @@ wrap_load_handler! {
                 shell::set_reader_state(browser, 0);
                 crate::inject::refresh_if_stale(browser);
                 crate::restore::page_started(browser, frame);
+                crate::marks::page_ready(browser);
             }
             let url = us(&frame.url());
             if url.starts_with("http") {

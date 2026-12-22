@@ -123,6 +123,7 @@ pub fn from_renderer(b: &Browser, m: &ProcessMessage) -> bool {
         crate::restyle::MSG => crate::restyle::on_page(b, m),
         crate::restore::MSG => crate::restore::on_page(b, m),
         crate::listen::MSG => crate::listen::on_page(b, m),
+        crate::marks::MSG => crate::marks::on_page(b, m),
         MSG_VIDEO => crate::shell::on_video(b, m.argument_list().is_some_and(|a| a.bool(0) == 1)),
         _ => return false,
     }
@@ -296,6 +297,12 @@ wrap_render_process_handler! {
             if name == crate::restyle::MSG {
                 if let Some(f) = frame {
                     crate::restyle::on_browser(f, m);
+                }
+                return 1;
+            }
+            if name == crate::marks::MSG {
+                if let Some(f) = frame {
+                    crate::marks::on_browser(f, m);
                 }
                 return 1;
             }

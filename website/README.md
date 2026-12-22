@@ -1,6 +1,7 @@
 # Xenon website
 
-Landing page for Xenon: Vite, React 19, TypeScript, Tailwind CSS v4 and framer-motion.
+Landing page for Xenon: Vite, React 19, TypeScript and Tailwind CSS v4. The build renders the page to
+plain HTML and CSS (`scripts/prerender.js`), so visitors download no JavaScript.
 
 ```bash
 npm install

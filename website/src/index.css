@@ -18,6 +18,11 @@
   #root { width: 100%; min-height: 100svh; }
   ::selection { background: rgba(113, 56, 184, 0.6); }
   a:focus-visible, button:focus-visible { outline: 2px solid #B99AEF; outline-offset: 3px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+  .rise { animation: rise .9s cubic-bezier(.22, 1, .36, 1) backwards; }
+  @supports (animation-timeline: view()) {
+    .reveal { animation: rise linear backwards; animation-timeline: view(); animation-range: entry 0% entry 90%; }
+  }
   .toplink { transition: color .2s; }
   .toplink:hover { color: #fff !important; }
   .btn { transition: transform .2s, background-color .2s, box-shadow .2s; }

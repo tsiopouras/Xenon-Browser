@@ -21,8 +21,8 @@ export default function Features() {
         </h2>
       </Reveal>
       <div style={{ maxWidth: '880px', margin: '64px auto 0', display: 'grid', columnGap: '64px' }} className="md:grid-cols-2">
-        {FEATURES.map(([t, d], i) => (
-          <Reveal key={t} delay={(i % 2) * 0.06}>
+        {FEATURES.map(([t, d]) => (
+          <Reveal key={t}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '20px', padding: '20px 0', borderBottom: `1px solid ${C.line}` }}>
               <span style={{ fontFamily: display, fontWeight: 600, fontSize: '15px', color: '#fff', whiteSpace: 'nowrap' }}>{t}</span>
               <span style={{ fontFamily: body, fontSize: '13.5px', color: C.muted, textAlign: 'right' }}>{d}</span>

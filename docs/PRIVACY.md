@@ -64,6 +64,10 @@ at the cost of regular contact with Google's update servers.
   off because sites that only offer http then ask first, and one whose https never answers takes a few seconds to
   do so. Local network addresses, `localhost` and `.onion` are exempt. "Continue without encryption" lasts until
   Xenon closes (private windows: until the last one closes). Certificate checks are never relaxed.
+* **Accounts**. Each has its own cookies, storage and cache on disk, so a site cannot tell from those that two
+  accounts are the same person; it still sees the same IP address and device. History, bookmarks and saved
+  passwords are shared. Forgetting a site and clearing browsing data reach every account. A removed account is
+  signed out at once and its folder deleted at the next start.
 
 ## Not covered yet
 

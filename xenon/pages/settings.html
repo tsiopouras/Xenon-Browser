@@ -49,6 +49,8 @@ details[open] summary::before{transform:rotate(45deg)}
 .pill.ok{color:#22a06b}.pill.bad{color:#e5484d}
 .list{display:flex;flex-direction:column}
 .item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;gap:10px;border-top:1px solid var(--line)}
+.adot~input{flex:1;min-width:0}
+.adot{width:10px;height:10px;border-radius:50%;flex:none}
 .item:first-child{border-top:none}
 .kbd{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--hover);padding:3px 8px;border-radius:7px}
 .inline{display:flex;gap:8px;align-items:center}
@@ -162,6 +164,7 @@ const sections = [
     toggle('do_not_track', 'Send “Do Not Track”', 'Most sites ignore it.'),
     toggle('strip_tracking_params', 'Remove tracking from links', 'Strips utm_*, fbclid, gclid, msclkid and similar parameters from every address you open.'),
     toggle('google_components', 'Download Chromium components from Google', 'Off by default for privacy. Turn on for Netflix/Spotify-style protected video (Widevine) and Chromium’s certificate revocation list. Restart Xenon to apply.'),
+    accountRows(),
     forgetRows(),
     permissionsRows(),
     note('Xenon sends no telemetry and no crash reports.'),
@@ -257,6 +260,14 @@ function clearRow() {
         const range = document.getElementById('clrrange').value;
         if (confirm(`Remove ${kinds.join(', ')} (${document.getElementById('clrrange').selectedOptions[0].text.toLowerCase()})? This cannot be undone.`)) act('clear_data', {kinds, range}).then(r => toast(r.error || 'Cleared'));
       }})));
+}
+function accountRows() {
+  const list = el('div', {className: 'list'});
+  (st.settings.accounts || []).forEach(a => list.append(el('div', {className: 'item'},
+    el('i', {className: 'adot', style: `background:${a.color}`}),
+    el('input', {type: 'text', value: a.name, maxLength: 40, ariaLabel: 'Account name', onchange: e => act('account_rename', {id: a.id, name: e.target.value}).then(reload)}),
+    el('button', {className: 'link', textContent: 'Remove', ariaLabel: 'Remove ' + a.name, onclick: () => { if (confirm(`Remove “${a.name}”? Its tabs close and it is signed out everywhere.`)) act('account_remove', {id: a.id}).then(reload); }}))));
+  return el('div', {className: 'row col'}, label('Accounts', 'Be signed in to a site twice. Right-click a tab and choose “Open in account”: each account has its own cookies and saved data, and links opened from its tabs stay in it.'), list, el('div', {}, el('button', {textContent: 'New account', onclick: () => act('account_new', {}).then(reload)})));
 }
 function forgetRows() {
   const sites = Object.keys(st.settings.forget_sites || {}), list = el('div', {className: 'list'});

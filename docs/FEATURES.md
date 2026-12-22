@@ -10,6 +10,8 @@
 | Peek (preview a link over the page) | Shift+click a link, or right-click › Peek at link; Esc closes, Alt+Shift+T opens it as a tab |
 | Workspaces (named, coloured sets of tabs in one window) | Main menu › New workspace (Alt+Shift+W), or right-click a tab › Move to workspace; then the workspace button next to the tabs. Alt+Shift+Left / Right to switch |
 | Tab groups (name, colour, fold away) | Right-click a tab › Add to new group; click the group's label to fold it, right-click it for more; drag tabs in and out |
+| Accounts (signed in to one site twice) | Right-click a tab › Open in account; a coloured ring on the tab and the account's name in the address bar show which. Settings › Privacy |
+| Tidy old tabs (forgotten tabs move to a list) | Settings › Tabs; the list is History › Tidied tabs |
 | Search tabs | Type in the address capsule; open tabs appear as "Switch to tab" |
 | Command bar: go to any open tab, bookmark, history page or setting, or run any action by name | Ctrl+Shift+P, main menu |
 | Bookmarks | Star in the capsule (Ctrl+D), bar (Ctrl+Shift+B), main menu, xenon://bookmarks (Ctrl+Shift+O) |

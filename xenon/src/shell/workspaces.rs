@@ -412,7 +412,7 @@ pub fn save(tabs: &[Tab], active: u32, s: &Spaces, groups: &[Group]) -> J {
     let tabs: Vec<&Tab> = tabs.iter().filter(|t| !t.url.is_empty()).collect();
     let index = |id: u32| tabs.iter().position(|t| t.id == id);
     json!({
-        "tabs": tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "pinned": t.pinned, "ws": t.ws, "group": t.group, "used": t.used})).collect::<Vec<_>>(),
+        "tabs": tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "pinned": t.pinned, "ws": t.ws, "group": t.group, "used": t.used, "acct": t.acct})).collect::<Vec<_>>(),
         "active": index(active).unwrap_or(0),
         "saved": store::now(),
         "workspaces": s.list.iter().map(|x| json!({"id": x.id, "name": x.name, "color": x.color, "active": index(x.active)})).collect::<Vec<_>>(),
@@ -429,6 +429,7 @@ struct SavedTab {
     ws: u32,
     group: u32,
     used: u64,
+    acct: u32,
 }
 
 pub struct Saved {
@@ -464,11 +465,12 @@ impl Saved {
         let group = |j: &J| Some(id(&j["group"])).filter(|i| groups.iter().any(|g| g.id == *i)).unwrap_or(0);
         let now = store::now();
         let used = |t: &J| t["used"].as_u64().map_or(now, |u| crate::tidy::used_after_break(u, w["saved"].as_u64().unwrap_or(now), now));
+        let accounts = crate::accounts::ids();
         let text = |j: &J| j.as_str().unwrap_or("").to_string();
         let tabs: Vec<_> = w["tabs"]
             .as_array()?
             .iter()
-            .map(|t| SavedTab { url: text(&t["url"]), title: text(&t["title"]), pinned: t["pinned"].as_bool().unwrap_or(false), ws: Some(id(&t["ws"])).filter(|x| spaces.has(*x)).unwrap_or(first), group: group(t), used: used(t) })
+            .map(|t| SavedTab { url: text(&t["url"]), title: text(&t["title"]), pinned: t["pinned"].as_bool().unwrap_or(false), ws: Some(id(&t["ws"])).filter(|x| spaces.has(*x)).unwrap_or(first), group: group(t), used: used(t), acct: Some(id(&t["acct"])).filter(|a| accounts.contains(a)).unwrap_or(0) })
             .filter(|t| !t.url.is_empty())
             .collect();
         let active = (w["active"].as_u64().unwrap_or(0) as usize).min(tabs.len().checked_sub(1)?);
@@ -494,7 +496,7 @@ impl Saved {
 
     /// Open the window: every tab is restored unloaded except the active one.
     pub fn open(self) -> u32 {
-        let id = new_window(Kind::Normal, self.tabs.iter().map(|t| t.url.clone()).collect(), self.active);
+        let id = new_window_with(Kind::Normal, self.tabs.iter().map(|t| (t.url.clone(), t.acct)).collect(), self.active);
         win(id, |w| (w.spaces, w.groups) = self.apply(&mut w.tabs));
         mark_dirty(id);
         id

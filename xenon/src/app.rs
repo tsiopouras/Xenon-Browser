@@ -96,6 +96,7 @@ pub fn apply_prefs(ctx: &RequestContext) {
     set_pref(ctx, "enable_do_not_track", json!(s.do_not_track));
     // No DNS prefetching or preconnecting to sites you have not opened.
     set_pref(ctx, "net.network_prediction_options", json!(2));
+    set_pref(ctx, "translate.enabled", json!(false)); // Google Translate: fetches its model from Google
     set_pref(ctx, "safebrowsing.enabled", json!(false)); // needs Google API keys; Shields' lists are used instead
     // Chromium's internal default engine only drives its background features; Xenon's address bar
     // searches with Google itself. With Google here Chromium starts an "AI Mode" eligibility request
@@ -170,7 +171,7 @@ wrap_app! {
                 // predictor, prerender, prewarming or ad tagging, no AI/lens/caption services.
                 cl.append_switch_with_value(
                     Some(&cs("disable-features")),
-                    Some(&cs("HttpDiskCachePrewarming,NetworkTimeServiceQuerying,PreconnectToSearch,SearchPrefetchServicePrefetching,OptimizationHints,AutofillServerCommunication,MediaRouter,\
+                    Some(&cs("Translate,TranslateRankerQuery,TranslateRankerEnforcement,HttpDiskCachePrewarming,NetworkTimeServiceQuerying,PreconnectToSearch,SearchPrefetchServicePrefetching,OptimizationHints,AutofillServerCommunication,MediaRouter,\
                               SpareRendererForSitePerProcess,NavigationPredictor,Prerender2,Prewarm,AdTagging,PreloadTopChromeWebUI,FencedFrames,\
                               LensOverlay,Glic,EnableCompose,LiveCaption,ChromeStructuredMetrics")),
                 );
@@ -223,6 +224,7 @@ wrap_browser_process_handler! {
             crate::pages::register_on(&global);
             apply_prefs(&global);
             crate::https_only::apply(&global, Kind::Normal);
+            crate::accounts::erase_removed();
             let url = self.initial_url.clone();
             // Sites a crash kept from being forgotten are cleared before any tab can open them.
             crate::forget::clean(move || open_first_window(url));
@@ -651,7 +653,8 @@ wrap_context_menu_handler! {
                     }
                 }
                 M_NEW_WINDOW => {
-                    shell::new_window(shell::kind_of_browser(browser), vec![link], 0);
+                    let acct = shell::tab_of(browser).map_or(0, |(w, t)| shell::account_of(w, t));
+                    shell::new_window_with(shell::kind_of_browser(browser), vec![(link, acct)], 0);
                 }
                 M_INCOGNITO => {
                     shell::new_window(Kind::Incognito, vec![link], 0);

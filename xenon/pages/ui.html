@@ -98,6 +98,7 @@ body:not(.vertical){box-shadow:inset 0 -1px var(--line)}
 .dot.insecure{background:var(--bad)}.dot.xenon{background:var(--accent)}.dot.local{background:var(--muted)}
 #sec{color:var(--muted);display:grid;place-items:center}
 #sec svg{width:14px;height:14px}
+#acctchip{text-transform:none;letter-spacing:0;max-width:130px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chip{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:9px;background:var(--chip);color:#fff;letter-spacing:.03em;text-transform:uppercase}
 .cbtn{height:26px;min-width:26px;padding:0 7px;border-radius:8px;transition:background .15s,color .15s;display:flex;align-items:center;justify-content:center;gap:5px;color:var(--muted)}
 .cbtn:hover{background:var(--hover);color:var(--fg)}
@@ -215,6 +216,7 @@ body.compact .caption-slot{display:flex!important;height:100%}
     <span class="site" id="site"></span>
     <input id="url" spellcheck="false" autocomplete="off" aria-label="Address and search bar" placeholder="Search or enter address">
     <span id="kindchip" class="chip" hidden></span>
+    <span id="acctchip" class="chip" hidden></span>
     <button class="cbtn" id="zoom" title="Reset zoom" hidden></button>
     <button class="cbtn" id="reader" title="Reader mode (F9)" aria-label="Reader mode" hidden><svg viewBox="0 0 16 16"><path d="M3 3.5h10M3 6.5h10M3 9.5h10M3 12.5h6"/></svg></button>
     <button class="cbtn" id="pop" title="Pop out video (Alt+Shift+O)" aria-label="Pop out video" hidden><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><rect x="8" y="8" width="4" height="3" rx=".8" fill="currentColor"/></svg></button>
@@ -275,7 +277,12 @@ let S = null, editing = false, dragId = null, findTimer = 0, suggestTimer = 0, p
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const vertical = () => document.body.classList.contains('vertical');
 
+// A tab of another account has a ring in the account's colour around its icon.
 function favicon(t) {
+  const i = siteIcon(t);
+  return t.acct ? i.replace(/^<\w+/, `$& style="box-shadow:0 0 0 2px ${esc(t.acct.color)}"`) : i;
+}
+function siteIcon(t) {
   if (t.loading) return '<span class="spin"></span>';
   if (t.favicon) return `<img src="${esc(t.favicon)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'fav',textContent:${JSON.stringify((t.title || '?')[0])}}))">`;
   if ((t.url || '').startsWith('xenon://')) return '<img src="/assets/logo.svg" alt="">';
@@ -295,7 +302,7 @@ function grpHtml(g, i) {
   const n = S.tabs.filter(t => t.group === g.id).length, label = `${g.name}, ${n} tab${n === 1 ? '' : 's'}`;
   return `<button class="grp" data-g="${g.id}" data-i="${i}" style="--c:${esc(g.color)}" aria-expanded="${!g.collapsed}" aria-label="${esc(label)}" title="${esc(label)}"><i></i><b>${esc(g.name)}</b>${g.collapsed ? `<span>${n}</span>` : ''}</button>`;
 }
-const tabHtml = (t, i, g) => `<div class="tab${g ? ' ing' : ''}${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.unloaded ? ' unloaded' : ''}" ${g ? `style="--c:${esc(g.color)}" ` : ''}role="tab" tabindex="0" aria-selected="${t.active}" draggable="true" data-id="${t.id}" data-i="${i}" title="${esc(t.title)}${t.url ? '\n' + esc(t.url) : ''}">${favicon(t)}<span class="t">${esc(t.title)}</span>${t.split ? '<svg class="m sp" viewBox="0 0 16 16" aria-label="In split view"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M8 3.5v9"/></svg>' : ''}${t.muted ? ICON.muted : ''}<button class="x" tabindex="-1" aria-label="Close tab"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
+const tabHtml = (t, i, g) => `<div class="tab${g ? ' ing' : ''}${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.unloaded ? ' unloaded' : ''}" ${g ? `style="--c:${esc(g.color)}" ` : ''}role="tab" tabindex="0" aria-selected="${t.active}" draggable="true" data-id="${t.id}" data-i="${i}" title="${esc(t.title)}${t.acct ? '\n' + esc(t.acct.name) : ''}${t.url ? '\n' + esc(t.url) : ''}">${favicon(t)}<span class="t">${esc(t.title)}</span>${t.split ? '<svg class="m sp" viewBox="0 0 16 16" aria-label="In split view"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M8 3.5v9"/></svg>' : ''}${t.muted ? ICON.muted : ''}<button class="x" tabindex="-1" aria-label="Close tab"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
 
 // Liquid tab: move the glass pane onto the active tab. The first placement jumps; later ones glide.
 let sliding = false;
@@ -439,6 +446,9 @@ window.xenon = {
     document.body.classList.toggle('reduced', w.reduced_motion);
     $('max').innerHTML = w.maximized ? ICON.restore : ICON.max;
     $('max').setAttribute('aria-label', w.maximized ? 'Restore' : 'Maximize');
+    const acct = S.tabs.find(t => t.active)?.acct;
+    $('acctchip').hidden = !acct;
+    if (acct) { $('acctchip').textContent = acct.name; $('acctchip').title = `Signed in separately: ${acct.name}`; $('acctchip').style.background = acct.color; }
     $('kindchip').hidden = w.kind === 'normal';
     $('kindchip').textContent = w.kind === 'tor' ? 'Tor' : 'Private';
     renderTabs(); renderWorkspace(before); renderAddress(); renderBars();

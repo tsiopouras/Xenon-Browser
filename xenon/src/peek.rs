@@ -67,7 +67,7 @@ pub fn open(win_id: u32, url: &str) {
         return shell::navigate(win_id, url);
     }
     let Some(kind) = shell::window_kind(win_id) else { return };
-    if let Some(view) = shell::new_page_view(win_id, kind, url) {
+    if let Some(view) = shell::new_page_view(win_id, kind, shell::page_account(win_id), url) {
         open_view(win_id, view, url);
     }
 }
@@ -89,6 +89,7 @@ pub fn open_view(win_id: u32, view: BrowserView, url: &str) {
     let Some(page) = page else { return shell::close_overlay(&back.0, &back.1) };
     let mut tab = crate::shell::Tab::new(id, url, "");
     tab.view = Some(view);
+    tab.acct = shell::page_account(win_id);
     shell::win(win_id, |w| {
         let active = w.active;
         w.find_open = false;

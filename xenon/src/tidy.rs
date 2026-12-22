@@ -15,7 +15,8 @@ pub fn used_after_break(used: u64, saved: u64, now: u64) -> u64 {
 }
 
 fn is_old(t: &Tab, keep: &[u32], now: u64, days: u64) -> bool {
-    !t.pinned && t.group == 0 && !keep.contains(&t.id) && now.saturating_sub(t.used) > days * DAY
+    // The list does not know accounts: a tab of another one would come back signed in as the main one.
+    !t.pinned && t.group == 0 && t.acct == 0 && !keep.contains(&t.id) && now.saturating_sub(t.used) > days * DAY
 }
 
 /// Runs with the memory saver's one-minute check.

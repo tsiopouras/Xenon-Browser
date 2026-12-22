@@ -255,6 +255,7 @@ fn state(browser_id: i32) -> J {
         // Private windows never show what was browsed in normal windows.
         s.top_sites.clear();
         s.forget_sites.clear();
+        s.accounts.clear();
     }
     let (ads, trackers, malware) = shields::totals();
     let tor_status = match tor::status() {
@@ -300,10 +301,10 @@ fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
         shields::reload();
     }
     let _ = on_ui_sync(move || {
-        if let Some(ctx) = request_context_get_global_context() {
-            app::apply_prefs(&ctx);
-        }
         for (ctx, kind) in shell::contexts() {
+            if kind == shell::Kind::Normal {
+                app::apply_prefs(&ctx);
+            }
             crate::https_only::apply(&ctx, kind);
         }
         shell::refresh_all();
@@ -343,30 +344,13 @@ fn clear_data(kinds: &[String], since: u64) -> J {
     let cookies = has("cookies");
     let cache = has("cache");
     let _ = on_ui_sync(move || {
-        if cookies {
-            if let Some(cm) = cookie_manager_get_global_manager(None) {
-                if since == 0 {
-                    cm.delete_cookies(None, None, None);
-                } else {
-                    for o in &origins {
-                        cm.delete_cookies(Some(&cs(o)), None, None);
-                    }
-                }
-            }
-        }
-        // Cache and site storage are cleared through Chromium's DevTools protocol on a normal tab.
-        if let Some(h) = shell::any_normal_browser().and_then(|b| b.host()) {
-            if cache {
-                h.execute_dev_tools_method(0, Some(&cs("Network.clearBrowserCache")), None);
-            }
+        for a in std::iter::once(0).chain(crate::accounts::ids()) {
             if cookies {
-                for o in &origins {
-                    if let Some(d) = dictionary_value_create() {
-                        d.set_string(Some(&cs("origin")), Some(&cs(o)));
-                        d.set_string(Some(&cs("storageTypes")), Some(&cs("all")));
-                        h.execute_dev_tools_method(0, Some(&cs("Storage.clearDataForOrigin")), Some(&mut d.clone()));
-                    }
-                }
+                let sites = (since > 0).then(|| origins.iter().filter_map(|o| crate::forget::site_of(o)).collect());
+                crate::forget::wipe(a, sites, origins.clone(), |_| ());
+            }
+            if cache {
+                crate::accounts::with(a, |ctx| ctx.clear_http_cache(Some(&mut crate::accounts::Ignore::new())));
             }
         }
     });
@@ -448,6 +432,17 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
                     crate::https_only::allow(&b, &url);
                 }
             });
+        }
+        "account_new" => {
+            crate::accounts::create();
+        }
+        "account_rename" => {
+            let (a, name) = (id("id") as u32, s("name"));
+            let _ = on_ui_sync(move || crate::accounts::rename(a, &name));
+        }
+        "account_remove" => {
+            let a = id("id") as u32;
+            let _ = on_ui_sync(move || crate::accounts::remove(a));
         }
         "forget_remove" => crate::forget::remove(&s("site")),
         "remove_permission" => {

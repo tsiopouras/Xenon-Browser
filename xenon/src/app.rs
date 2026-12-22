@@ -43,6 +43,12 @@ pub fn on_ui(f: impl FnOnce() + Send + 'static) {
     post_task(ThreadId::UI, Some(&mut task));
 }
 
+/// For disk work and downloads that must not hold up the UI.
+pub fn on_file_thread(f: impl FnOnce() + Send + 'static) {
+    let mut task = FnTask::new(Arc::new(Mutex::new(Some(Box::new(f)))));
+    post_task(ThreadId::FILE_BACKGROUND, Some(&mut task));
+}
+
 pub fn on_ui_delayed(ms: i64, f: impl FnOnce() + Send + 'static) {
     let mut task = FnTask::new(Arc::new(Mutex::new(Some(Box::new(f)))));
     post_delayed_task(ThreadId::UI, Some(&mut task), ms);
@@ -217,7 +223,10 @@ wrap_browser_process_handler! {
             crate::pages::register_on(&global);
             apply_prefs(&global);
             let s = settings::get();
+            // After an update every window and tab comes back, whatever the startup setting.
+            let restore = std::env::args().any(|a| a == "--restore-session");
             match (&self.initial_url, s.first_run_done) {
+                (None, _) if restore && shell::restore_session() => {}
                 (Some(u), _) => {
                     shell::new_window(Kind::Normal, vec![u.clone()], 0);
                 }
@@ -243,7 +252,10 @@ wrap_browser_process_handler! {
             }
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
-            on_ui_delayed(30_000, shell::check_for_update);
+            on_ui_delayed(30_000, crate::update::auto);
+            if std::env::args().any(|a| a == "--update-failed") {
+                update_failed();
+            }
             on_ui_delayed(1_500, crate::ext::start_all);
             schedule_stats_flush();
         }
@@ -255,11 +267,18 @@ wrap_browser_process_handler! {
         fn on_already_running_app_relaunch(&self, command_line: Option<&mut CommandLine>, _current_directory: Option<&CefString>) -> ::std::os::raw::c_int {
             // A second Xenon.exe was started (e.g. a link clicked in another app): open it here.
             let mut args = CefStringList::new();
+            let mut failed = false;
             if let Some(cl) = command_line {
+                failed = cl.has_switch(Some(&cs("update-failed"))) == 1;
                 cl.arguments(Some(&mut args));
             }
             let mut argv = vec![String::new()];
             argv.extend(args);
+            if failed {
+                // The installer gave up because this Xenon was running again.
+                update_failed();
+                return 1;
+            }
             match crate::url_from_args(&argv) {
                 Some(u) => shell::open_url(&u),
                 None => {
@@ -269,6 +288,10 @@ wrap_browser_process_handler! {
             1
         }
     }
+}
+
+fn update_failed() {
+    shell::update_bar(None, "The update could not be installed; nothing was changed. Close all Xenon windows and profiles, then try again.".into(), None, false);
 }
 
 fn schedule_stats_flush() {
@@ -491,7 +514,10 @@ wrap_keyboard_handler! {
             if event.windows_key_code == 0x1B {
                 if let Some((win, role)) = shell::find_browser(browser.identifier()) {
                     if shell::menu_open(win) {
-                        on_ui(move || shell::hide_menu(win));
+                        on_ui(move || {
+                            shell::hide_menu(win);
+                            shell::focus_page(win);
+                        });
                         return 1;
                     }
                     if crate::cmdbar::is_open(win) {

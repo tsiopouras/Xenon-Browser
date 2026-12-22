@@ -2352,7 +2352,6 @@ pub fn set_orientation(win_id: u32, vertical: bool) {
         w.vertical = vertical;
         w.right = right;
         w.vertical_flag.store(vertical, Ordering::Relaxed);
-        w.extent.store(ui_extent(w), Ordering::Relaxed);
         (w.window.clone(), w.body.clone(), w.ui.clone(), changed)
     }) else {
         return;

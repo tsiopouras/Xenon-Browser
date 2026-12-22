@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.0 (not released yet)
+
+Stricter from the start, for new installs (existing settings stay as they are):
+* Search suggestions are off: what you type is not sent to Google before you press Enter.
+* Always use secure connections is on.
+* Automatic updates are on. The welcome screens still ask, and nothing is sent before that.
+
+Fixes:
+* A page of Xenon could open dead, without its content and without saving anything: the welcome screens, the start page,
+  most likely also the empty menus of earlier versions. Xenon refused the first request of a page Chromium had not named yet.
+* Switching tab hiding or compact mode off could leave the page lying over the bar, or an empty strip beside it.
+* Icons only: the tabs and the + are in the middle, without a stray scroll bar.
+
 ## 1.6.0 (2026-12-22)
 
 New:

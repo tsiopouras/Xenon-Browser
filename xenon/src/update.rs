@@ -119,10 +119,15 @@ fn matches(path: &Path, sha: &str) -> bool {
 
 // ---------------------------------------------------------------- Checking and downloading
 
-/// At startup, daily from then on, and when the setting is switched on. Does nothing while it is off.
+/// A new user is asked on the welcome screens, so nothing happens before those are done.
+pub fn wanted(s: &settings::Settings) -> bool {
+    s.check_updates && s.first_run_done
+}
+
+/// At startup, daily from then on, and when it becomes wanted. Does nothing while it is not.
 pub fn auto() {
     static TIMER: AtomicBool = AtomicBool::new(false);
-    if !settings::get().check_updates {
+    if !wanted(&settings::get()) {
         if status() == Status::Idle {
             cleanup();
         }

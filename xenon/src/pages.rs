@@ -341,7 +341,7 @@ pub fn after_settings_change(old: &settings::Settings, new: &settings::Settings)
         shell::refresh_all();
         shell::usage::watch_limit();
     });
-    if new.check_updates && !old.check_updates {
+    if crate::update::wanted(&new) && !crate::update::wanted(&old) {
         app::on_ui(update::auto);
     }
 }
@@ -855,12 +855,13 @@ wrap_scheme_handler_factory! {
                 // Everything else (websites): only web_accessible_resources.
                 let own = frame_host == host || request.resource_type().get_raw() as u32 == 0 || frame_host == "ui" || frame_host == "extensions";
                 if path == "api/ext" {
-                    if !own || us(&request.method()) != "POST" {
+                    let asker = frame.as_ref().filter(|f| us(&f.url()).is_empty()).map(|f| Asker { frame: (**f).clone(), ext: Some(host.clone()) });
+                    if !own && asker.is_none() || us(&request.method()) != "POST" {
                         return Some(XenonResource::new(Arc::new(Mutex::new(Some(error(403, "forbidden")))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))));
                     }
                     let body = post_body(request);
                     let bid = browser.map(|b| b.identifier()).unwrap_or(-1);
-                    return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((format!("ext-api/{id}"), "POST".into(), body, bid))))));
+                    return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((format!("ext-api/{id}"), "POST".into(), body, bid, asker))))));
                 }
                 let reply = match crate::ext::serve(&id, &path, own) {
                     Some((mime, body)) => Reply { status: 200, mime, body, favicons: false, ext: true },
@@ -871,14 +872,15 @@ wrap_scheme_handler_factory! {
             // The translator's page works for web pages: it may read its engine and language packs, and nothing may read them but it.
             let translator = frame_host == "translate" && host == "translate" && us(&request.method()) == "GET";
             if let Some(file) = path.strip_prefix("pack/").filter(|_| translator) {
-                return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((format!("translate-pack/{file}"), "GET".into(), vec![], -1))))));
+                return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((format!("translate-pack/{file}"), "GET".into(), vec![], -1, None))))));
             }
             if (frame_host.starts_with("ext-") || frame_host == "translate") && path.starts_with("api/") || host == "translate" && !path.is_empty() && !translator {
                 return Some(XenonResource::new(Arc::new(Mutex::new(Some(error(403, "forbidden")))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))));
             }
             let reply = if let Some(path) = path.strip_prefix("api/").map(String::from) {
                 let origin = us(&request.header_by_name(Some(&cs("Origin"))));
-                let from_xenon = frame.as_ref().is_some_and(|f| us(&f.url()).starts_with("xenon://")) && (origin.is_empty() || origin.starts_with("xenon://"));
+                let asker = frame.as_ref().filter(|f| us(&f.url()).is_empty()).map(|f| Asker { frame: (**f).clone(), ext: None });
+                let from_xenon = (asker.is_some() || frame.as_ref().is_some_and(|f| may_ask(&us(&f.url()), None))) && (origin.is_empty() || origin.starts_with("xenon://"));
                 if !from_xenon || request.resource_type().get_raw() as u32 == 0 {
                     error(403, "forbidden")
                 } else {
@@ -886,7 +888,7 @@ wrap_scheme_handler_factory! {
                     let body = post_body(request);
                     let id = browser.map(|b| b.identifier()).unwrap_or(-1);
                     // Work happens off the IO thread (some calls wait for the UI thread or spawn sc.exe).
-                    return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((path, method, body, id))))));
+                    return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((path, method, body, id, asker))))));
                 }
             } else {
                 static_route(&host, &path).unwrap_or_else(|| Reply { status: 404, mime: "text/html", body: b"<h1>Not found</h1>".to_vec(), favicons: false, ext: false })
@@ -896,7 +898,7 @@ wrap_scheme_handler_factory! {
     }
 }
 
-type Pending = Option<(String, String, Vec<u8>, i32)>;
+type Pending = Option<(String, String, Vec<u8>, i32, Option<Asker>)>;
 
 type PickedTx = Arc<Mutex<Option<std::sync::mpsc::Sender<Vec<String>>>>>;
 
@@ -915,6 +917,38 @@ wrap_run_file_dialog_callback! {
     }
 }
 
+/// A page that asks before Chromium has said which page it is: its address is still empty then, which happens to the
+/// first request of a page that has just opened. Refusing would leave that page dead, so the answer waits.
+struct Asker {
+    frame: Frame,
+    /// The extension page it has to be, or one of Xenon's own.
+    ext: Option<String>,
+}
+// SAFETY: CEF frames are reference counted; `url` and `is_valid` may be called on any thread of the browser process.
+unsafe impl Send for Asker {}
+
+impl Asker {
+    fn allowed(&self) -> bool {
+        for _ in 0..150 {
+            let url = us(&self.frame.url());
+            if !url.is_empty() {
+                return may_ask(&url, self.ext.as_deref());
+            }
+            if self.frame.is_valid() == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    }
+}
+
+/// May the page at `url` use the API of the extension page `ext`, or else Xenon's own?
+fn may_ask(url: &str, ext: Option<&str>) -> bool {
+    let host = route(url).0;
+    url.starts_with("xenon://") && ext.map_or(!host.starts_with("ext-") && host != "translate", |e| host == e)
+}
+
 struct SendCallback(Callback);
 // SAFETY: CEF callbacks are reference counted and documented as callable from any thread.
 unsafe impl Send for SendCallback {}
@@ -931,13 +965,13 @@ wrap_resource_handler! {
             let Some(handle) = handle_request else { return 0 };
             match self.pending.lock().unwrap().take() {
                 None => *handle = 1,
-                Some((path, method, body, id)) => {
+                Some((path, method, body, id, asker)) => {
                     *handle = 0;
                     let Some(cb) = callback.map(|c| SendCallback(c.clone())) else { return 0 };
                     let slot = self.reply.clone();
                     std::thread::spawn(move || {
                         let cb = cb;
-                        *slot.lock().unwrap() = Some(api(&path, &method, &body, id));
+                        *slot.lock().unwrap() = Some(if asker.is_none_or(|a| a.allowed()) { api(&path, &method, &body, id) } else { error(403, "forbidden") });
                         cb.0.cont();
                     });
                 }
@@ -1064,6 +1098,14 @@ pub fn update_filter_lists(force: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_may_ask() {
+        assert!(may_ask("xenon://welcome/", None) && may_ask("xenon://ui/menu", None));
+        assert!(!may_ask("https://example.com/?xenon://ui", None) && !may_ask("about:blank", None) && !may_ask("", None));
+        assert!(!may_ask("xenon://ext-abc/popup.html", None) && !may_ask("xenon://translate/", None));
+        assert!(may_ask("xenon://ext-abc/popup.html", Some("ext-abc")) && !may_ask("xenon://ext-other/", Some("ext-abc")) && !may_ask("xenon://ui/", Some("ext-abc")));
+    }
 
     #[test]
     fn routes_and_encoding() {

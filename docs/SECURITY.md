@@ -5,7 +5,7 @@
 * **No telemetry.** Xenon sends nothing about you, and Chromium crash reporting is not configured.
   Chromium's background traffic to Google is switched off; [PRIVACY.md](PRIVACY.md) has the measured
   before/after. The requests Xenon itself makes are filter-list updates (easylist.to,
-  malware-filter.gitlab.io) every 4 days, and search suggestions to your chosen engine only if enabled,
+  malware-filter.gitlab.io) every 4 days, a daily look for a new version unless switched off, and search suggestions to your chosen engine only if enabled,
   never from private or Tor windows. Chromium's component updater (CRLSet, Widevine) is opt-in.
 * **The xenon:// API** answers only Xenon's own pages: the requesting frame must be a `xenon://` page
   and no foreign `Origin` is accepted. Websites cannot link into `xenon://` pages, and `xenon://ui` cannot
@@ -19,7 +19,7 @@
   none of the stored usernames' sites, passwords or notes in plaintext.
 * **Autofill** fills the first saved login for the page's origin into the main frame, the way other
   browsers do; page scripts can read filled fields. Saving is offered only in normal windows.
-* **Updates** are opt-in. The installer comes only from `xenon-download.pages.dev` over HTTPS and must match
+* **Updates** are on by default; the first start asks. The installer comes only from `xenon-download.pages.dev` over HTTPS and must match
   `SHA256SUMS.txt`, checked after the download and again right before it runs; versions never go down.
   That checksum comes from the same site, so it catches damaged files, not someone who took over that site or its Cloudflare or GitHub account.
 * **Downloads** go to the chosen folder with sanitized names and are never overwritten. "Delete file"

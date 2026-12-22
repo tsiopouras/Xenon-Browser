@@ -39,9 +39,9 @@ at the cost of regular contact with Google's update servers.
 ## Still contacted when you use features
 
 * The sites you visit.
-* Your search engine: when you search, and while typing if *search suggestions* is on (never in private or Tor windows).
+* Your search engine: when you search, and while typing if you switched on *Search suggestions* (off by default; never in private or Tor windows).
 * `easylist.to`, `malware-filter.gitlab.io` and `raw.githubusercontent.com` (uBlock Origin lists, Brave's scriptlets) every 4 days, for filter-list updates.
-* `xenon-download.pages.dev` (Xenon's download site, hosted by Cloudflare): once a day if you turned on *Update automatically*, or when you press *Check now*. No cookies are sent.
+* `xenon-download.pages.dev` (Xenon's download site, hosted by Cloudflare): once a day unless you switched off *Update automatically* (the welcome screens ask, and nothing is sent before that), or when you press *Check now*. It sees your IP address. No cookies are sent.
 * Favicons of open tabs, from the site that declared them.
 * `storage.googleapis.com` (Mozilla's storage for translation language packs), only when you press *Download* for a language
   pack. It learns which language pair you asked for and your IP address, not the page. No cookies are sent.
@@ -62,9 +62,8 @@ at the cost of regular contact with Google's update servers.
   cache storage, service workers. If a tab goes on to another site, the data stays 5 more minutes, so that
   signing in through another site works. Not deleted: history, saved passwords, permissions, cached files (images,
   scripts), and what embedded frames from other companies stored while inside the site.
-* **Always use secure connections** (off by default). Chromium's HTTPS-only mode with Xenon's own question. It is
-  off because sites that only offer http then ask first, and one whose https never answers takes a few seconds to
-  do so. Local network addresses, `localhost` and `.onion` are exempt. "Continue without encryption" lasts until
+* **Always use secure connections** (on by default). Chromium's HTTPS-only mode with Xenon's own question.
+  Sites that only offer http ask first, and one whose https never answers takes a few seconds to do so. Local network addresses, `localhost` and `.onion` are exempt. "Continue without encryption" lasts until
   Xenon closes (private windows: until the last one closes). Certificate checks are never relaxed.
 * **Page translation**. The text is translated by a program on your PC, in a process of its own that has no way to the
   internet, and is never sent, stored or logged. In Tor windows Xenon does not download language packs, because its own

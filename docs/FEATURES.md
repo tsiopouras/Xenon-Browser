@@ -39,6 +39,6 @@
 | VPN | Settings › VPN (WireGuard for Windows required) |
 | Tor | Settings › Tor, Tor windows |
 | Profiles | Settings › Profiles |
-| Updates (opt-in; portable copies get a download link) | First-run screen, Settings › About |
+| Updates (on by default, asked at first start; portable copies get a download link) | First-run screen, Settings › About |
 | Default browser | First-run screen, Settings › General |
 | Import | First-run screen, xenon://bookmarks (browsers / HTML / JSON), xenon://passwords (CSV) |

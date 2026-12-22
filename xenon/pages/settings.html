@@ -518,7 +518,7 @@ function updateRows() {
     b.onclick = () => act1 ? act('update_act') : act('update_check').then(u => u.state && show(u));
     if (busy) setTimeout(() => r.isConnected && api('action/update_status', {}).then(show), 500);
   };
-  const auto = toggle('check_updates', 'Update automatically', 'Once a day, asks xenon-download.pages.dev for a newer Xenon, downloads it and tells you when it is ready. Off by default: Xenon contacts no one on its own.');
+  const auto = toggle('check_updates', 'Update automatically', 'Once a day, asks xenon-download.pages.dev for a newer Xenon, downloads it and tells you when it is ready. Switched off, Xenon never asks on its own.');
   auto.addEventListener('change', () => setTimeout(() => api('action/update_status', {}).then(show), 300));
   setTimeout(show, 0, st.update);
   return [r, auto];

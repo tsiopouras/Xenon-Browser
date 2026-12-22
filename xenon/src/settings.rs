@@ -62,7 +62,7 @@ pub struct Settings {
     pub compact: bool,
     /// Tabs stay hidden until the mouse reaches the toolbar (top) or the left edge (side).
     pub autohide_tabs: bool,
-    /// Opt-in: once a day, ask Xenon's download site for a newer version and download it.
+    /// On unless switched off, and never before the welcome screens asked: once a day, ask Xenon's download site for a newer version and download it.
     pub check_updates: bool,
     /// Noise in canvas/WebGL/audio readouts, per site and session (fingerprinting protection).
     pub fingerprint_noise: bool,
@@ -140,7 +140,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             first_run_done: false,
-            search_suggestions: true,
+            search_suggestions: false,
             startup: "start".into(),
             startup_urls: vec![],
             homepage: "xenon://start".into(),
@@ -170,7 +170,7 @@ impl Default for Settings {
             hardware_acceleration: true,
             block_third_party_cookies: true,
             webrtc_protect: true,
-            https_only: false,
+            https_only: true,
             shortcuts: BTreeMap::new(),
             vpn_config: String::new(),
             blocked_ads: 0,
@@ -179,7 +179,7 @@ impl Default for Settings {
             top_sites: vec![],
             compact: false,
             autohide_tabs: false,
-            check_updates: false,
+            check_updates: true,
             fingerprint_noise: true,
             global_privacy_control: true,
             restore_text: true,

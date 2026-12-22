@@ -4,7 +4,7 @@
 //! websites into xenon:// is refused in app.rs.
 
 use crate::app::{self, cs, on_ui_sync, us};
-use crate::{settings, shell, shields, shortcuts, store, tor, vault, vpn, winintegration};
+use crate::{settings, shell, shields, shortcuts, store, tor, update, vault, vpn, winintegration};
 use cef::*;
 use serde_json::{Value as J, json};
 use std::sync::{Arc, Mutex};
@@ -280,6 +280,7 @@ fn state(browser_id: i32) -> J {
         "profiles": profiles(),
         "profile": crate::profile_name(),
         "vault": { "exists": vault::exists(), "unlocked": vault::is_unlocked() },
+        "update": update::status_json(),
         "about": {
             "version": env!("CARGO_PKG_VERSION"),
             "chromium": format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR, sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH),
@@ -299,6 +300,9 @@ fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
         }
         shell::refresh_all();
     });
+    if new.check_updates && !old.check_updates {
+        app::on_ui(update::auto);
+    }
 }
 
 /// Clear browsing data. `since` = unix seconds (0 = all time).
@@ -402,6 +406,20 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         }
         "vpn_disconnect" => vpn::disconnect(&s("name"))?,
         "default_browser" => winintegration::open_default_apps()?,
+        "update_check" => {
+            let tor = on_ui_sync(move || shell::find_browser(browser_id).and_then(|(w, _)| shell::window_kind(w))).flatten() == Some(shell::Kind::Tor);
+            if tor {
+                return Err("Tor windows only connect over Tor. Check from a normal window.".into());
+            }
+            update::check();
+            return Ok(update::status_json());
+        }
+        "update_status" => return Ok(update::status_json()),
+        "update_act" => app::on_ui(move || {
+            if let Some((w, _)) = shell::find_browser(browser_id) {
+                update::act(w, false);
+            }
+        }),
         "update_lists" => {
             let _ = on_ui_sync(|| update_filter_lists(true));
         }

@@ -7,12 +7,17 @@ New:
   your other windows. Also in the menu, on right-click and as Alt+Shift+O. Not for players embedded from another site.
 * Command bar (Ctrl+Shift+P or the main menu): type to jump to an open tab, bookmark, history page or
   setting, or to run any browser action by name. Anything else is opened as an address or searched.
+* Updates: if you say yes in the setup or in Settings › About, Xenon checks GitHub once a day, downloads and
+  verifies the new version, and "Restart to update" brings your windows and tabs back. *Check now* does it by hand.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.
 * Xenon's menus work with the keyboard (arrows, Enter, shortcuts) from the first time they open.
 * Closing one of several windows after using a menu in it could crash Xenon.
 * The address bar no longer suggests tabs of private windows in normal windows, or the other way round.
+* The installer unpacks first and swaps the files afterwards, so a full disk no longer leaves a broken Xenon.
+* A window could stay open on Exit after typing in the address bar, and Exit with several windows
+  only remembered the last one.
 
 ## 1.4.0 (2026-12-20)
 

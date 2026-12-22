@@ -68,6 +68,8 @@ pub enum InfobarData {
     Info,
     /// "open" opens the URL: in a new Tor window for Kind::Tor (onion sites), else in a new tab.
     Open(String, Kind),
+    /// "update" restarts into the new version (or opens the download page); `sure`: already confirmed.
+    Update { sure: bool },
 }
 
 #[derive(Clone)]
@@ -131,6 +133,8 @@ struct Shell {
     incognito_ctx: Option<RequestContext>,
     tor_ctx: Option<RequestContext>,
     quitting: bool,
+    /// Exit was chosen (a page may still refuse to close).
+    exit_at: Option<Instant>,
     /// browser id -> (window, role), filled when CEF creates each browser.
     ids: std::collections::HashMap<i32, (u32, Role)>,
 }
@@ -403,8 +407,15 @@ wrap_window_delegate! {
 
         fn can_close(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int {
             win(self.win_id, |w| w.closing = true);
+            // The suggestions overlay closes only itself, never the window, so waiting for it would leave the window open.
+            if let Some((view, ctrl)) = win(self.win_id, |w| w.popup.take()).flatten() {
+                if let Some(h) = view.browser().and_then(|b| b.host()) {
+                    h.close_browser(1);
+                }
+                ctrl.destroy();
+            }
             let views: Vec<BrowserView> = win(self.win_id, |w| {
-                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.ui.clone()).chain(w.popup.as_ref().map(|p| p.0.clone())).collect()
+                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.ui.clone()).collect()
             })
             .unwrap_or_default();
             let mut all = true;
@@ -1406,33 +1417,22 @@ pub fn add_infobar(win_id: u32, tab: u32, text: String, actions: Vec<(&'static s
     id
 }
 
-const RELEASES_API: &str = "https://api.github.com/repos/tsiopouras/xenon-browser/releases/latest";
-
-/// Opt-in (Settings › Privacy): once a day, ask GitHub whether a newer Xenon was released.
-pub fn check_for_update() {
-    if settings::get().check_updates {
-        crate::pages::http_get(RELEASES_API, |body| {
-            let Ok(v) = serde_json::from_slice::<J>(&body) else { return };
-            let tag = v["tag_name"].as_str().unwrap_or("");
-            if !newer_version(tag, env!("CARGO_PKG_VERSION")) {
-                return;
-            }
-            let url = v["html_url"].as_str().filter(|u| u.starts_with("https://github.com/")).unwrap_or("https://github.com/tsiopouras/xenon-browser/releases/latest");
-            if let Some(w) = last_window(Some(Kind::Normal)) {
-                add_infobar(w, 0, format!("Xenon {} is available.", tag.trim_start_matches('v')), vec![("open", "Download".into())], InfobarData::Open(url.to_string(), Kind::Normal));
-            }
-        });
+/// The one bar about updates (update.rs), in `win_id` or the newest normal window.
+pub fn update_bar(win_id: Option<u32>, text: String, action: Option<&str>, sure: bool) {
+    let Some(w) = win_id.or_else(|| last_window(Some(Kind::Normal))) else { return };
+    for id in window_ids() {
+        if win(id, |w| w.infobars.extract_if(.., |b| matches!(b.data, InfobarData::Update { .. })).count()).unwrap_or(0) > 0 {
+            relayout(id);
+            mark_dirty(id);
+        }
     }
-    on_ui_delayed(24 * 3600 * 1000, check_for_update);
+    let actions = action.map(|a| ("update", a.to_string())).into_iter().chain([("close", "✕".to_string())]).collect();
+    add_infobar(w, 0, text, actions, InfobarData::Update { sure });
 }
 
-/// "v1.10.0" is newer than "1.9.2"; anything unparsable is not newer.
-fn newer_version(tag: &str, current: &str) -> bool {
-    let parse = |s: &str| s.trim_start_matches('v').split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<u64>>>();
-    match (parse(tag), parse(current)) {
-        (Some(a), Some(b)) => a > b,
-        _ => false,
-    }
+/// Private windows are not restored after a restart, and running downloads stop.
+pub fn restart_loses_something() -> bool {
+    shell(|s| s.wins.iter().any(|w| w.kind != Kind::Normal)) || store::downloads().iter().any(|d| d.state == "in_progress")
 }
 
 /// Onion sites only exist inside Tor: offer to reopen one in a Tor window instead of failing.
@@ -1484,6 +1484,11 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
             _ => {}
         },
         InfobarData::Info => {}
+        InfobarData::Update { sure } => {
+            if action == "update" {
+                crate::update::act(win_id, *sure);
+            }
+        }
         InfobarData::Open(url, kind) => {
             if action == "open" {
                 if *kind == Kind::Tor {
@@ -2030,6 +2035,9 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         }
         "pin_tab" => toggle_pin(win_id, active),
         "exit" => {
+            // Windows close one after the other: keep the session with all of them, not what is left at the end.
+            save_session_now();
+            shell(|s| s.exit_at = Some(Instant::now()));
             for id in window_ids() {
                 if let Some(w) = win(id, |w| w.window.clone()).flatten() {
                     w.close();
@@ -2836,6 +2844,9 @@ fn session_json() -> J {
 }
 
 pub fn save_session_now() {
+    if shell(|s| s.exit_at).is_some_and(|t| t.elapsed().as_secs() < 120) {
+        return;
+    }
     let j = session_json();
     let _ = std::fs::write(session_file(), j.to_string());
 }
@@ -2897,9 +2908,6 @@ mod tests {
         assert_eq!(resolve_input("!GH xenon", s), "https://github.com/search?q=xenon");
         assert_eq!(resolve_input("!nope x", s), "https://duckduckgo.com/?q=%21nope+x");
         assert_eq!(resolve_input("abcdef.onion", s), "http://abcdef.onion");
-        assert!(newer_version("v1.10.0", "1.9.2"));
-        assert!(!newer_version("v1.2.0", "1.2.0"));
-        assert!(!newer_version("nightly", "1.2.0"));
         assert_eq!(resolve_input("xenon://settings", s), "xenon://settings");
         assert_eq!(resolve_input("v1.2", s), "https://duckduckgo.com/?q=v1.2");
     }

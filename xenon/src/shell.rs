@@ -78,6 +78,8 @@ pub struct Tab {
     pub group: u32,
     /// The account it is signed in with (`accounts`), 0 = the main one.
     pub acct: u32,
+    /// Where its page was, what was typed and its Back and Forward.
+    pub keep: crate::restore::Keep,
 }
 
 impl Tab {
@@ -109,6 +111,7 @@ impl Tab {
             ws: 0,
             group: 0,
             acct: 0,
+            keep: Default::default(),
         }
     }
 }
@@ -126,6 +129,10 @@ pub enum InfobarData {
     Media(MediaAccessCallback, String, u32),
     Password { origin: String, user: zeroize::Zeroizing<String>, pass: zeroize::Zeroizing<String> },
     Info,
+    /// The windows of a session that ended in a crash.
+    Session(Vec<Saved>),
+    /// "open" shows this offline copy in the tab.
+    Copy(u64),
     /// "open" opens the URL: in a new Tor window for Kind::Tor (onion sites), else in a new tab.
     Open(String, Kind),
     /// "update" restarts into the new version (or opens the download page); `sure`: already confirmed.
@@ -167,7 +174,7 @@ pub struct Win {
     pub spaces: Spaces,
     groups: Vec<Group>,
     /// Closed tabs: address, title, workspace.
-    pub closed: Vec<(String, String, u32, u32)>,
+    pub closed: Vec<(String, String, u32, u32, crate::restore::Keep)>,
     pub toast: Option<J>,
     pub focus_address: bool,
     pub fullscreen: bool,
@@ -243,6 +250,8 @@ struct Shell {
     quitting: bool,
     /// Exit was chosen (a page may still refuse to close).
     exit_at: Option<Instant>,
+    /// A save is coming because a page was scrolled or typed in.
+    keep_pending: bool,
     /// browser id -> (window, role), filled when CEF creates each browser.
     ids: std::collections::HashMap<i32, (u32, Role)>,
 }
@@ -880,6 +889,7 @@ fn ensure_view(win_id: u32, tab_id: u32) {
     content.add_child_view(Some(&mut View::from(&view)));
     win(win_id, |w| {
         if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
+            t.keep.fresh();
             t.view = Some(view.clone());
         }
     });
@@ -1105,7 +1115,7 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
             w.split = None;
         }
         if w.kind == Kind::Normal && t.url.starts_with("http") {
-            w.closed.push((t.url.clone(), t.title.clone(), t.ws, t.acct));
+            w.closed.push((t.url.clone(), t.title.clone(), t.ws, t.acct, t.keep.clone()));
         }
         w.infobars.retain(|b| b.tab != tab_id);
         if w.active == tab_id {
@@ -1160,19 +1170,26 @@ pub fn drop_unloaded(win_id: u32, ids: &[u32]) -> Vec<Tab> {
 }
 
 pub fn restore_closed_tab(win_id: u32) {
-    if let Some((url, _, ws, acct)) = win(win_id, |w| w.closed.pop()).flatten() {
+    if let Some((url, _, ws, acct, keep)) = win(win_id, |w| w.closed.pop()).flatten() {
         // Back where it was closed, if that workspace still exists.
         win(win_id, |w| w.spaces.enter(ws, w.active));
-        open_in_account(win_id, &url, acct, 0);
+        let t = open_in_account(win_id, &url, acct, 0);
+        win(win_id, |w| {
+            if let Some(tab) = w.tab_mut(t) {
+                tab.keep = keep;
+                tab.keep.fresh();
+            }
+        });
     }
 }
 
 /// Open `url` in a new tab of an account, next to `beside` (0 = at the end).
-fn open_in_account(win_id: u32, url: &str, acct: u32, beside: u32) {
+fn open_in_account(win_id: u32, url: &str, acct: u32, beside: u32) -> u32 {
     let t = push_tab(win_id, url, "");
     set_account(win_id, t, acct);
     win(win_id, |w| place_after(w, t, beside));
     select_tab(win_id, t);
+    t
 }
 
 /// An account is being removed: its tabs close, and closed ones can no longer come back.
@@ -1467,6 +1484,7 @@ fn state_json(w: &Win) -> J {
     let active = w.page();
     let url = active.map(|t| t.url.clone()).unwrap_or_default();
     let host = settings::host_of(&url).unwrap_or_default();
+    let saved = crate::offline::at(&url);
     let blocked = active.and_then(|t| t.view.as_ref()).and_then(|v| v.browser()).map(|b| shields::tab_count(b.identifier())).unwrap_or(0);
     let bookmarked = store::bookmarks_read(|b| b.find_url(&url).is_some());
     let bar: Vec<J> = if s.show_bookmarks_bar && w.kind != Kind::Tor {
@@ -1495,6 +1513,7 @@ fn state_json(w: &Win) -> J {
             "liquid": s.liquid_tab && !s.reduced_motion,
             "theme": s.theme,
             "accent": s.accent,
+            "tint": s.tint,
             "maximized": w.window.as_ref().is_some_and(|x| x.is_maximized() == 1),
             "active": w.window.as_ref().is_some_and(|x| x.is_active() == 1),
             "fullscreen": w.fullscreen,
@@ -1521,7 +1540,8 @@ fn state_json(w: &Win) -> J {
             "unloaded": t.view.is_none(),
         })).collect::<Vec<_>>(),
         "page": {
-            "url": display_url(&url),
+            "url": saved.as_ref().map_or_else(|| display_url(&url), |c| c.url.clone()),
+            "saved": saved.is_some(),
             "host": host,
             "secure": if url.starts_with("https://") { "secure" } else if url.starts_with("http://") { "insecure" } else if url.starts_with("xenon://") { "xenon" } else { "local" },
             "loading": active.is_some_and(|t| t.loading),
@@ -1620,15 +1640,11 @@ pub fn suggest(win_id: u32, text: &str, x: i32, y: i32, width: i32) {
 }
 
 fn show_popup(win_id: u32, x: i32, y: i32, width: i32) {
-    let Some((window, popup, n, kind)) = win(win_id, |w| (w.window.clone(), w.popup.as_ref().map(|p| p.1.clone()), w.suggestions.len(), w.kind)) else { return };
-    let Some(window) = window else { return };
+    let Some((popup, n)) = win(win_id, |w| (w.popup.as_ref().map(|p| p.1.clone()), w.suggestions.len())) else { return };
     let ctrl = match popup {
         Some(c) => c,
         None => {
-            let mut ctx = context_for(kind);
-            let mut c = client();
-            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/popup")), Some(&view_settings(true)), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Popup))) else { return };
-            let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
+            let Some((view, ctrl)) = new_overlay(win_id, "xenon://ui/popup", Role::Popup) else { return };
             win(win_id, |w| w.popup = Some((view, ctrl.clone())));
             ctrl
         }
@@ -1753,6 +1769,13 @@ pub fn add_infobar(win_id: u32, tab: u32, text: String, actions: Vec<(&'static s
     id
 }
 
+/// A line of text above the page of the window in front, until it is closed.
+pub fn notice(text: &str) {
+    if let Some(w) = last_window(None) {
+        add_infobar(w, 0, text.into(), vec![("close", "✕".into())], InfobarData::Info);
+    }
+}
+
 pub fn set_infobar_text(win_id: u32, id: u32, text: String) {
     win(win_id, |w| w.infobars.iter_mut().filter(|b| b.id == id).for_each(|b| b.text = text.clone()));
     mark_dirty(win_id);
@@ -1793,8 +1816,14 @@ pub fn offer_tor(win_id: u32, tab: u32, url: &str) {
 }
 
 pub fn infobar_action(win_id: u32, id: u32, action: &str) {
-    let Some(bar) = win(win_id, |w| w.infobars.iter().position(|b| b.id == id).map(|i| w.infobars.remove(i))).flatten() else { return };
+    let Some(mut bar) = win(win_id, |w| w.infobars.iter().position(|b| b.id == id).map(|i| w.infobars.remove(i))).flatten() else { return };
     let mut keep = false;
+    if let InfobarData::Session(sess) = &mut bar.data {
+        if action == "restore" {
+            bring_back(win_id, std::mem::take(sess));
+        }
+        return;
+    }
     match &bar.data {
         InfobarData::Permission(cb, origin, perms) => {
             let allow = action == "allow";
@@ -1830,7 +1859,12 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
             }
             _ => {}
         },
-        InfobarData::Info => {}
+        InfobarData::Info | InfobarData::Session(_) => {}
+        InfobarData::Copy(id) => {
+            if let Some((_, b)) = tab_browser(bar.tab).filter(|_| action == "open") {
+                crate::offline::show_in(&b, *id);
+            }
+        }
         InfobarData::Translate(packs) => crate::translate::bar_action(win_id, action, packs),
         InfobarData::Update { sure } => {
             if action == "update" {
@@ -1983,13 +2017,100 @@ pub fn on_address(browser: &Browser, url: &str) {
         // Permission prompts belong to the page that asked.
         w.infobars.retain(|b| b.tab != t || matches!(b.data, InfobarData::Password { .. }));
     });
+    note_history(browser);
+    crate::marks::page_ready(browser); // single-page sites change only the address
     relayout(w);
     mark_dirty(w);
     schedule_session_save();
 }
 
+/// Bring the tab's Back and Forward up to date with Chromium's.
+fn note_history(browser: &Browser) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    let (list, at) = crate::restore::entries(browser);
+    // Xenon's crash page stands in for the page that crashed.
+    if list.get(at).is_none_or(|e| e.0.starts_with("xenon://crashed")) {
+        return;
+    }
+    win(w, |w| {
+        if let Some(tab) = w.tab_mut(t) {
+            tab.keep.seen(list, at);
+            (tab.can_back, tab.can_fwd) = (tab.keep.can(-1), tab.keep.can(1));
+        }
+    });
+}
+
+/// Back (-1) or Forward (1), also past the point where the tab was restored.
+fn go(browser: &Browser, by: isize) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    match win(w, |w| w.tab_mut(t).and_then(|t| t.keep.go(by))).flatten() {
+        Some(crate::restore::Go::Load(url)) => {
+            if let Some(f) = browser.main_frame() {
+                f.load_url(Some(&cs(&url)));
+            }
+        }
+        Some(crate::restore::Go::Native) if by < 0 => browser.go_back(),
+        Some(crate::restore::Go::Native) => browser.go_forward(),
+        None => {}
+    }
+}
+
+/// The page told where it is scrolled to and what was typed.
+pub fn set_page_kept(browser: &Browser, page: String) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    win(w, |w| w.tab_mut(t).map(|t| t.keep.page = page));
+    // Not at every pause in scrolling: a crash loses at most these seconds.
+    if !shell(|s| std::mem::replace(&mut s.keep_pending, true)) {
+        on_ui_delayed(5000, || {
+            shell(|s| s.keep_pending = false);
+            schedule_session_save();
+        });
+    }
+}
+
+/// What a page that starts at `url` gets back, once.
+pub fn take_page_kept(browser: &Browser, url: &str) -> Option<String> {
+    let (w, t) = tab_of(browser)?;
+    win(w, |w| {
+        let keep = &mut w.tab_mut(t)?.keep;
+        let same = std::mem::take(&mut keep.back) && serde_json::from_str::<J>(&keep.page).is_ok_and(|p| p["u"] == url);
+        same.then(|| keep.page.clone())
+    })
+    .flatten()
+}
+
+pub fn page_crashed(browser: &Browser) {
+    if let Some((w, t)) = tab_of(browser) {
+        win(w, |w| w.tab_mut(t).map(|t| t.keep.back = true));
+    }
+}
+
+/// After a crash: the tabs of the last session, for the taking.
+pub fn offer_session(sess: Vec<Saved>) {
+    let Some(w) = last_window(Some(Kind::Normal)) else { return };
+    let n: usize = sess.iter().map(Saved::len).sum();
+    let what = if n == 1 { "Bring back 1 tab".to_string() } else { format!("Bring back {n} tabs") };
+    add_infobar(w, 0, "Xenon was not closed properly last time.".into(), vec![("restore", what), ("close", "✕".into())], InfobarData::Session(sess));
+}
+
+fn bring_back(win_id: u32, sess: Vec<Saved>) {
+    for w in sess {
+        w.open();
+    }
+    // The window that asked was only there to start with.
+    let only_start = win(win_id, |w| w.tabs.len() == 1 && w.spaces.list.len() < 2 && w.tabs[0].url.trim_end_matches('/') == "xenon://start").unwrap_or(false);
+    match win(win_id, |w| w.active) {
+        Some(t) if only_start => close_tab(win_id, t),
+        _ => {
+            relayout(win_id);
+            mark_dirty(win_id);
+        }
+    }
+}
+
 pub fn on_title(browser: &Browser, title: &str) {
     let Some((w, t)) = tab_of(browser) else { return };
+    note_history(browser);
     let (url, kind) = win(w, |w| {
         let tab = w.tab_mut(t);
         let url = tab.map(|tab| {
@@ -2044,8 +2165,9 @@ pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
     win(w, |w| {
         if let Some(tab) = w.tab_mut(t) {
             tab.loading = loading;
-            tab.can_back = back;
-            tab.can_fwd = fwd;
+            // Ours reach further back than Chromium's in a restored tab.
+            tab.can_back = if tab.keep.list.is_empty() { back } else { tab.keep.can(-1) };
+            tab.can_fwd = if tab.keep.list.is_empty() { fwd } else { tab.keep.can(1) };
         }
     });
     mark_dirty(w);
@@ -2197,6 +2319,15 @@ pub fn set_toast(win_id: u32, toast: J) {
     });
 }
 
+/// The menus and the like are loaded anew in the new colours; the toolbar fetches them itself.
+pub fn theme_changed() {
+    for id in window_ids() {
+        drop_overlays(id);
+        mark_dirty(id);
+        on_ui_delayed(1000, move || warm_overlays(id));
+    }
+}
+
 pub fn refresh_all() {
     let vertical = settings::get().vertical_tabs;
     for id in window_ids() {
@@ -2330,6 +2461,41 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 crate::translate::toggle(b);
             }
         }
+        "save_offline" => {
+            if let Some(b) = &browser {
+                crate::offline::save(win_id, b);
+            }
+        }
+        "offline" => open_url("xenon://offline"),
+        "screenshot" => {
+            if let Some(b) = &browser {
+                crate::capture::page(win_id, b);
+            }
+        }
+        "highlight" => {
+            if let Some(b) = &browser {
+                crate::marks::add(win_id, b);
+            }
+        }
+        "highlights" => open_url("xenon://highlights"),
+        "listen" => {
+            if let Some(b) = &browser {
+                crate::listen::toggle(b);
+            }
+        }
+        "focus_mode" => {
+            if crate::focus::on() {
+                crate::focus::stop();
+            } else {
+                crate::focus::start(settings::get().focus_minutes);
+            }
+        }
+        "send_to_phone" => {
+            let url = win(win_id, |w| w.page().map(|t| t.url.clone())).flatten().unwrap_or_default();
+            if url.starts_with("http") {
+                phone_code(win_id, &url);
+            }
+        }
         "restyle" => {
             if let Some(b) = &browser {
                 crate::restyle::toggle(win_id, b);
@@ -2423,12 +2589,12 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         }
         "back" => {
             if let Some(b) = &browser {
-                b.go_back()
+                go(b, -1)
             }
         }
         "forward" => {
             if let Some(b) = &browser {
-                b.go_forward()
+                go(b, 1)
             }
         }
         "home" => navigate(win_id, &settings::get().homepage),
@@ -2575,6 +2741,10 @@ fn page_tab<R>(browser: &Browser, f: impl FnOnce(&mut Tab) -> R) -> Option<R> {
     let r = win(w, |w| w.tab_mut(t).map(f)).flatten();
     mark_dirty(w);
     r
+}
+
+pub fn title_of(browser: &Browser) -> String {
+    page_tab(browser, |t| t.title.clone()).unwrap_or_default()
 }
 
 pub fn page_lang(browser: &Browser) -> String {
@@ -2746,7 +2916,8 @@ pub(crate) fn new_overlay(win_id: u32, url: &str, role: Role) -> Option<(Browser
     let (window, kind) = win(win_id, |w| (w.window.clone(), w.kind))?;
     let mut delegate = UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, role);
     let view = browser_view_create(Some(&mut client()), Some(&cs(url)), Some(&view_settings(true)), None, context_for(kind).as_mut(), Some(&mut delegate))?;
-    let ctrl = window?.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)?;
+    // The suggestions never take the keyboard from the address bar.
+    let ctrl = window?.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, (role != Role::Popup) as i32)?;
     Some((view, ctrl))
 }
 
@@ -2768,6 +2939,21 @@ pub(crate) fn drop_overlays(win_id: u32) {
     let old = win(win_id, |w| [w.menu.take(), w.popup.take(), w.cmdbar.take_view()]);
     for (view, ctrl) in old.into_iter().flatten().flatten() {
         close_overlay(&view, &ctrl);
+    }
+}
+
+/// Load the suggestions and menu pages before they are needed. For its first seconds a new page's requests can get
+/// stuck when the PC is busy: a menu loaded on the first click then stays empty.
+fn warm_overlays(win_id: u32) {
+    if win(win_id, |w| w.popup.is_none()).unwrap_or(false) {
+        if let Some(o) = new_overlay(win_id, "xenon://ui/popup", Role::Popup) {
+            win(win_id, |w| w.popup = Some(o));
+        }
+    }
+    if win(win_id, |w| w.menu.is_none()).unwrap_or(false) {
+        if let Some(o) = new_overlay(win_id, "xenon://ui/menu", Role::Menu) {
+            win(win_id, |w| w.menu = Some(o));
+        }
     }
 }
 
@@ -2980,6 +3166,9 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         b.item(&bm, "Bookmark manager", k.as_deref(), move || {
             run_action(win_id, "bookmarks");
         });
+        b.item(&bm, "Highlights and notes", None, move || {
+            run_action(win_id, "highlights");
+        });
         let marks = store::bookmarks_read(|x| x.flat());
         if !marks.is_empty() {
             bm.add_separator();
@@ -2992,6 +3181,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     }
     act!("History", "history");
     act!("Downloads", "downloads");
+    act!("Offline pages", "offline");
     act!("Passwords", "passwords");
     act!("Extensions", "extensions");
     m.add_separator();
@@ -3007,6 +3197,9 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     b.check(&m, "Hide tabs until needed", hide, move || {
         run_action(win_id, "toggle_autohide_tabs");
     });
+    b.check(&m, "Focus mode", crate::focus::on(), move || {
+        run_action(win_id, "focus_mode");
+    });
     m.add_separator();
     if win(win_id, |w| w.page().is_some_and(|t| t.video)).unwrap_or(false) {
         act!("Pop out video", "popout_video");
@@ -3020,6 +3213,16 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         act!(label, "translate_page");
     }
     act!("Find in page…", "find");
+    if win(win_id, |w| w.page().is_some_and(|t| t.url.starts_with("http"))).unwrap_or(false) {
+        if let Some(page) = b.sub(&m, "This page") {
+            for (label, action) in [("Screenshot", "screenshot"), ("Listen", "listen"), ("Send to phone", "send_to_phone"), ("Save for offline", "save_offline")] {
+                let k = keys_for(action);
+                b.item(&page, label, k.as_deref(), move || {
+                    run_action(win_id, action);
+                });
+            }
+        }
+    }
     if let Some(zoom) = b.sub(&m, "Zoom") {
         for (label, action) in [("Zoom in", "zoom_in"), ("Zoom out", "zoom_out"), ("Actual size", "zoom_reset")] {
             let k = keys_for(action);
@@ -3122,7 +3325,9 @@ fn account_items(b: &mut MenuBuilder, m: &Menu, win_id: u32, tab: u32) {
     let main = crate::accounts::Account { id: 0, name: "Main account".into(), ..Default::default() };
     for a in std::iter::once(main).chain(settings::get().accounts).filter(|a| a.id != now) {
         let url = url.clone();
-        let i = b.item(&sub, &a.name, None, move || open_in_account(win_id, &url, a.id, tab));
+        let i = b.item(&sub, &a.name, None, move || {
+            open_in_account(win_id, &url, a.id, tab);
+        });
         workspaces::dot(b, i, &a.color, false);
     }
     sub.add_separator();
@@ -3150,6 +3355,49 @@ pub fn shields_menu(win_id: u32, x: i32, y: i32) {
     b.panel = Some(json!({"kind": "shields", "host": host, "site": site, "global": s.shields, "on": on, "page": n,
         "totals": [ads, trackers, malware], "toggle": toggle, "forget": forget, "forgetting": crate::forget::listed(&url), "dashboard": dash}));
     show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
+}
+
+/// "Send to phone": the address as a QR code, which every phone's camera opens. Nothing goes over the network.
+pub fn phone_code(win_id: u32, url: &str) {
+    let Some(mut b) = MenuBuilder::new() else { return };
+    let m = b.model.clone();
+    let url = shields::strip_tracking(url).unwrap_or_else(|| url.to_string());
+    let copy = b.item(&m, "Copy address", None, {
+        let url = url.clone();
+        move || crate::winintegration::set_clipboard(&url)
+    });
+    let tor = win(win_id, |w| w.kind) == Some(Kind::Tor);
+    let code = qr_path(&url);
+    b.panel = Some(json!({"kind": "phone", "host": settings::host_of(&url), "code": code.map(|(size, path)| json!({"size": size, "path": path})), "tor": tor, "copy": copy}));
+    let Some((x, y)) = win(win_id, |w| {
+        // Opened from a menu that has just closed.
+        w.menu_closed_at = None;
+        w.page_area().map(|r| (r.x + r.width - 12, r.y + 8))
+    })
+    .flatten() else {
+        return;
+    };
+    // The menu this was picked from still counts as having the keyboard, and asking for it again would do nothing.
+    focus_page(win_id);
+    show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
+}
+
+/// A QR code as an SVG path of unit squares, and its size with the blank edge scanners need.
+/// None when the address is so long that a phone could not read the code off a screen.
+fn qr_path(text: &str) -> Option<(i32, String)> {
+    if text.len() > 900 {
+        return None;
+    }
+    let q = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Low).ok()?;
+    let mut path = String::new();
+    for y in 0..q.size() {
+        for x in 0..q.size() {
+            if q.get_module(x, y) {
+                path.push_str(&format!("M{} {}h1v1h-1z", x + 4, y + 4));
+            }
+        }
+    }
+    Some((q.size() + 8, path))
 }
 
 pub fn bookmark_folder_menu(win_id: u32, folder: u64, x: i32, y: i32) {
@@ -3216,6 +3464,9 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
                 crate::peek::sync(win_id);
             } else {
                 mark_dirty(win_id);
+                if role == Role::Ui {
+                    on_ui_delayed(1000, move || warm_overlays(win_id));
+                }
             }
         }
         "tab_select" => {
@@ -3505,6 +3756,13 @@ mod tests {
 
     #[test]
     fn accelerator_parsing_for_menus() {
+    }
+
+    #[test]
+    fn phone_codes() {
+        let (size, path) = qr_path("https://example.com/").unwrap();
+        assert_eq!((size, path.starts_with("M4 4h1v1h-1z")), (25 + 8, true)); // version 2, the corner square starts after the blank edge
+        assert!(qr_path(&format!("https://example.com/{}", "a".repeat(900))).is_none());
     }
 
     #[test]

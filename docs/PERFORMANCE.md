@@ -5,14 +5,18 @@
 Linux harness: Xvfb, software rendering, 4 vCPU, the same code as Windows. Fresh profiles.
 Memory is the summed PSS of every process that runs the program's file (`tests/harness/pss.py`, which goes by
 `/proc/<pid>/exe`): one tab read 19 s after start, five tabs read 15 s after opening four local pages next to the
-start page. Two runs each.
+start page. Four runs of Xenon, three of Chrome.
 
 | | Xenon 1.5.0 | Chrome for Testing 158.0.8127.88 |
 |---|---|---|
-| 1 tab, idle | 391 and 396 MB, 9 processes | 473 and 477 MB, 15 processes |
-| 5 tabs (start page + four pages of one local site) | 412 and 417 MB, 9 processes | 487 and 490 MB, 17 processes |
+| 1 tab, idle | 423 to 425 MB, 9 processes | 473 to 477 MB, 15 processes |
+| 5 tabs (start page + four pages of one local site) | 447 to 451 MB, 9 processes | 487 to 495 MB, 17 processes |
 
-That is about 17 % less with one tab and 15 % less with five. Xenon 1.4.0 measured the same way: 427 and 403 MB (one run).
+That is about a tenth less than Chrome.
+
+**Second correction (2026-12-22):** for a few hours this page gave 391 to 396 MB and 412 to 417 MB. The same build measured
+again that afternoon gave 419 and 442 MB in every run, while Chrome stayed the same. The reason was not found, so the higher
+numbers count. The final 1.5.0 adds 5 MB for menus that are loaded before they are needed.
 
 **Correction (2026-12-22):** earlier versions of this page gave 248 and 264 MB, "half of Chrome". The script looked
 for processes by the name they were started with and missed Xenon's main process (about 130 MB) and one more. Chrome

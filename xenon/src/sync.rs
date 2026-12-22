@@ -274,14 +274,14 @@ impl Build<'_> {
 /// Left out on purpose: folders, VPN, site permissions, updates, anything that depends on the PC, and settings that
 /// would delete data or loosen the vault on another PC (history_days, clear_on_exit, tidy_days, vault_lock_minutes).
 const VALUES: &[&str] = &[
-    "search_suggestions", "startup", "startup_urls", "homepage", "show_home_button", "new_tab", "start_clock", "start_top_sites",
+    "search_suggestions", "startup", "startup_urls", "restore_text", "homepage", "show_home_button", "new_tab", "start_clock", "tint", "start_top_sites",
     "start_bookmarks", "theme", "accent", "show_bookmarks_bar", "shields", "list_ads", "list_trackers", "list_malware", "list_cookies", "https_only",
     "block_third_party_cookies", "webrtc_protect", "compact", "autohide_tabs", "fingerprint_noise", "global_privacy_control",
     "ctrl_tab_recent", "vertical_tabs", "tabs_right", "tabs_icons", "liquid_tab", "reduced_motion", "reader_theme", "reader_size",
     "reader_width", "reader_sans", "do_not_track", "force_dark_pages", "strip_tracking_params", "mouse_gestures", "gestures", "translate_to",
 ];
 /// Merged item by item, so additions on two PCs both stay. custom_rules is one rule per line.
-const LISTS: &[&str] = &["custom_rules", "allowlist", "dark_exceptions", "gesture_exceptions", "translate_always"];
+const LISTS: &[&str] = &["custom_rules", "allowlist", "focus_sites", "dark_exceptions", "gesture_exceptions", "translate_always"];
 
 fn is_st(k: &str) -> bool {
     match k.get(..5) {

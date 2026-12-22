@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Screenshot</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+body{height:auto;min-height:100%;background:var(--hover)}
+.edit{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:4px;align-items:center;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+.edit button{border:0;background:none;border-radius:9px;height:34px;min-width:34px;padding:0 10px;display:grid;place-items:center;color:var(--fg)}
+.edit button:hover:not(:disabled){background:var(--hover)}
+.edit button:disabled{opacity:.35}
+.edit button[aria-pressed=true]{background:var(--hover);color:var(--accent)}
+.edit button.primary{background:var(--accent);color:#fff;padding:0 16px}
+.edit svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.edit i{width:1px;height:20px;background:var(--line);margin:0 6px}
+.c{min-width:22px!important;width:22px;height:22px!important;padding:0!important;border-radius:50%!important;background:var(--c)!important;margin:0 3px}
+.c[aria-checked=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+main{padding:26px;display:grid;justify-items:center;gap:10px}
+canvas{max-width:100%;display:block;box-shadow:0 2px 18px rgba(0,0,0,.18);cursor:crosshair;touch-action:none;background:#fff}
+p{color:var(--muted);font-size:13px;margin:0}
+</style>
+</head>
+<body>
+<div class="edit" role="toolbar" aria-label="Edit the screenshot">
+  <button data-crop="all">Whole page</button><button data-crop="view">Visible part</button><i></i>
+  <span id="tools" style="display:contents"></span><i></i><span id="colours" role="radiogroup" aria-label="Colour" style="display:contents"></span><i></i>
+  <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 16 16"><path d="M6 3.5L2.8 6.7 6 9.9M3 6.7h6.2a3.4 3.4 0 0 1 0 6.8H6.5"/></svg></button><i></i>
+  <button id="copy">Copy</button><button id="save" class="primary">Save</button>
+</div>
+<main><canvas id="c" aria-label="Screenshot"></canvas><p id="note" hidden></p></main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const $ = id => document.getElementById(id);
+const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3200); };
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const TOOLS = [['crop', 'Cut out a part', 'M4.5 1.5v10h10M1.5 4.5h10v10'], ['pen', 'Draw', 'M3 13l.8-3.2L11 2.6l2.4 2.4-7.2 7.2z'], ['arrow', 'Arrow', 'M3 13L13 3M7 3h6v6'], ['box', 'Box', 'M2.5 3.5h11v9h-11z'], ['hide', 'Cover something private', 'M2 2l12 12M6.5 6.6a2 2 0 0 0 2.9 2.8M4 4.8C2.6 5.8 1.8 7.2 1.5 8c.8 2 3 4.5 6.5 4.5 1.3 0 2.400-.3 3.300-.9M6.700 3.600C7.100 3.500 7.500 3.500 8 3.500c3.500 0 5.700 2.500 6.500 4.500-.3.7-.8 1.500-1.500 2.300']];
+const COLOURS = ['#e5484d', '#ffb224', '#30a46c', '#5b6cff', '#16171c'];
+let tool = 'crop', colour = COLOURS[0], about = {}, base = null, full = null, crop = null, ops = [], now = null;
+const c = $('c'), g = c.getContext('2d');
+fetch('/api/state').then(r => r.json()).then(st => {
+  document.documentElement.dataset.theme = st.settings.force_dark_pages ? 'dark' : st.settings.theme;
+  if (st.settings.accent) document.documentElement.style.setProperty('--accent', st.settings.accent);
+});
+// Everything is in pixels of the picture; the canvas shows the part that was cut out.
+const at = e => { const r = c.getBoundingClientRect(), s = crop.w / r.width; return {x: crop.x + (e.clientX - r.left) * s, y: crop.y + (e.clientY - r.top) * s}; };
+const rect = (a, b) => ({x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y)});
+const inside = r => { const x = Math.max(0, Math.round(r.x)), y = Math.max(0, Math.round(r.y)); return {x, y, w: Math.min(base.width, Math.round(r.x + r.w)) - x, h: Math.min(base.height, Math.round(r.y + r.h)) - y}; };
+/** One plain colour, the average of what was there: nothing underneath can be made out again. */
+function cover(r) {
+  const k = new OffscreenCanvas(1, 1), q = k.getContext('2d');
+  q.imageSmoothingQuality = 'high'; q.drawImage(base, r.x, r.y, Math.max(1, r.w), Math.max(1, r.h), 0, 0, 1, 1);
+  const [R, G, B] = q.getImageData(0, 0, 1, 1).data;
+  return `rgb(${R},${G},${B})`;
+}
+function paint(g, o) {
+  const w = Math.max(3, about.dpr * 3.5);
+  g.strokeStyle = g.fillStyle = o.colour; g.lineWidth = w; g.lineCap = g.lineJoin = 'round';
+  g.beginPath();
+  if (o.tool === 'pen') { o.points.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); if (o.points.length === 1) g.lineTo(o.points[0].x + .1, o.points[0].y); g.stroke(); }
+  if (o.tool === 'arrow') {
+    const a = Math.atan2(o.b.y - o.a.y, o.b.x - o.a.x), n = Math.min(w * 5, Math.hypot(o.b.x - o.a.x, o.b.y - o.a.y));
+    g.moveTo(o.a.x, o.a.y); g.lineTo(o.b.x, o.b.y);
+    for (const s of [-1, 1]) { g.moveTo(o.b.x, o.b.y); g.lineTo(o.b.x - n * Math.cos(a + s * .5), o.b.y - n * Math.sin(a + s * .5)); }
+    g.stroke();
+  }
+  if (o.tool === 'box') { const r = rect(o.a, o.b); g.strokeRect(r.x, r.y, r.w, r.h); }
+  if (o.tool === 'hide') { const r = inside(rect(o.a, o.b)); if (r.w > 0 && r.h > 0) { g.fillStyle = cover(r); g.fillRect(r.x, r.y, r.w, r.h); } }
+}
+function draw(to = g) {
+  to.canvas.width = crop.w; to.canvas.height = crop.h;
+  to.translate(-crop.x, -crop.y);
+  to.drawImage(base, 0, 0);
+  for (const o of ops) if (o.tool !== 'crop') paint(to, o);
+  if (to !== g) return;
+  if (now && now.tool !== 'crop') paint(to, now);
+  if (now?.tool === 'crop' && now.b) { const r = rect(now.a, now.b); g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.rect(crop.x, crop.y, crop.w, crop.h); g.rect(r.x, r.y, r.w, r.h); g.fill('evenodd'); }
+  c.style.width = crop.w / about.dpr + 'px';
+  $('undo').disabled = !ops.length;
+}
+const add = o => { ops.push(o); if (o.tool === 'crop') { o.was = crop; crop = o.to; } draw(); };
+const undo = () => { const o = ops.pop(); if (o?.tool === 'crop') crop = o.was; draw(); };
+c.onpointerdown = e => { if (e.button || !base) return; c.setPointerCapture(e.pointerId); const p = at(e); now = {tool, colour, a: p, b: p, points: [p]}; draw(); };
+c.onpointermove = e => { if (!now) return; now.b = at(e); if (tool === 'pen') now.points.push(now.b); draw(); };
+c.onpointerup = () => {
+  const o = now; now = null;
+  if (!o) return;
+  const r = rect(o.a, o.b), small = r.w < 4 * about.dpr && r.h < 4 * about.dpr;
+  if (o.tool === 'crop') { const to = inside(r); return to.w > 8 && to.h > 8 ? add({tool: 'crop', to}) : draw(); }
+  if (o.tool === 'pen' || !small) add(o); else draw();
+};
+c.onpointercancel = () => { now = null; draw(); };
+for (const [id, name, d] of TOOLS) {
+  const b = el('button', {title: name, onclick: () => { tool = id; $('tools').childNodes.forEach(x => x.ariaPressed = String(x === b)); }});
+  b.ariaLabel = name; b.ariaPressed = String(id === tool); b.innerHTML = `<svg viewBox="0 0 16 16"><path d="${d}"/></svg>`; $('tools').append(b);
+}
+for (const [i, x] of COLOURS.entries()) {
+  const b = el('button', {className: 'c', onclick: () => { colour = x; $('colours').childNodes.forEach(y => y.ariaChecked = String(y === b)); }});
+  b.role = 'radio'; b.ariaLabel = ['Red', 'Yellow', 'Green', 'Blue', 'Black'][i]; b.title = b.ariaLabel; b.ariaChecked = String(!i); b.style.setProperty('--c', x); $('colours').append(b);
+}
+document.querySelectorAll('[data-crop]').forEach(b => b.onclick = () => add({tool: 'crop', to: b.dataset.crop === 'all' ? full : inside({x: about.x * about.dpr, y: about.y * about.dpr, w: about.vw * about.dpr, h: about.vh * about.dpr})}));
+$('undo').onclick = undo;
+const result = () => new Promise(done => { const k = document.createElement('canvas'); draw(k.getContext('2d')); k.toBlob(done, 'image/png'); });
+$('copy').onclick = async () => { try { await navigator.clipboard.write([new ClipboardItem({'image/png': await result()})]); toast('Copied'); } catch { toast('Could not copy'); } };
+$('save').onclick = async () => { const r = await fetch('/api/action/shot_save', {method: 'POST', body: await (await result()).arrayBuffer()}).then(r => r.json()); toast(r.error || `Saved to ${r.path}`); };
+addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const f = {z: undo, c: () => $('copy').click(), s: () => $('save').click()}[e.key.toLowerCase()];
+  if (f) { e.preventDefault(); f(); }
+});
+(async () => {
+  about = await fetch('/api/shot_about', {method: 'POST', body: '{}'}).then(r => r.json());
+  if (!about) { $('note').hidden = false; $('note').textContent = 'There is no screenshot. Take one with the menu › Screenshot.'; c.hidden = true; document.querySelectorAll('.edit button').forEach(b => b.disabled = true); return; }
+  document.title = 'Screenshot: ' + about.title;
+  base = await createImageBitmap(await fetch('/api/shot', {method: 'POST', body: '{}'}).then(r => r.blob()));
+  full = crop = {x: 0, y: 0, w: base.width, h: base.height};
+  if (about.cut) { $('note').hidden = false; $('note').textContent = 'This page is very long. The picture ends after the first 16,000 pixels.'; }
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Highlights</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css">
+<style>
+section{margin:0 0 26px}
+h2{font-size:14px;font-weight:650;margin:0 0 2px;letter-spacing:-.01em}
+h2 a{color:var(--fg)}
+.host{color:var(--muted);font-size:12px;margin-bottom:8px}
+.m{display:grid;grid-template-columns:4px 1fr auto;gap:12px;padding:9px 0;align-items:start}
+.m i{align-self:stretch;border-radius:2px;background:var(--c)}
+.m .t{color:var(--fg);text-decoration:none;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
+.m .n{color:var(--muted);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:3px}
+.m button{opacity:0}.m:hover button,.m button:focus{opacity:1}
+</style></head>
+<body>
+<div class="page">
+  <div class="head"><h1>Highlights</h1><input id="q" type="search" placeholder="Search highlights and notes" aria-label="Search highlights and notes"></div>
+  <div class="tools"><button id="copy">Copy all</button></div>
+  <div id="list"></div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+const toast = m => { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2600); };
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const COLOURS = {yellow: '#ffd84d', green: '#7ddf8f', blue: '#7cc4ff', pink: '#ff9ec4'};
+let all = [];
+api('state').then(s => {
+  document.documentElement.dataset.theme = s.settings.force_dark_pages ? 'dark' : s.settings.theme;
+  if (s.settings.accent) document.documentElement.style.setProperty('--accent', s.settings.accent);
+});
+/** The highlights that match, by page, the page with the newest one first. */
+function pages() {
+  const q = document.getElementById('q').value.trim().toLowerCase(), by = new Map();
+  for (const m of [...all].reverse()) if (!q || [m.text, m.note, m.title, m.url].some(x => x.toLowerCase().includes(q))) by.set(m.url, [...(by.get(m.url) || []), m]);
+  return [...by.values()];
+}
+function render() {
+  const open = m => e => { e.preventDefault(); api('action/mark_open', {id: m.id}); };
+  document.getElementById('list').replaceChildren(...pages().map(ms => el('section', {},
+    el('h2', {}, el('a', {href: ms[0].url, textContent: ms[0].title || ms[0].url})), el('div', {className: 'host', textContent: new URL(ms[0].url).hostname}),
+    ...ms.map(m => {
+      const bar = el('i', {}); bar.style.setProperty('--c', COLOURS[m.color] || COLOURS.yellow);
+      const text = el('div', {}, el('a', {className: 't', href: m.url, textContent: m.text, onclick: open(m)}));
+      if (m.note) text.append(el('div', {className: 'n', textContent: m.note}));
+      return el('div', {className: 'm'}, bar, text, el('button', {textContent: 'Remove', ariaLabel: 'Remove highlight: ' + m.text.slice(0, 60), onclick: () => api('action/mark_remove', {id: m.id}).then(load)}));
+    }))));
+  if (!document.getElementById('list').childElementCount) document.getElementById('list').append(el('p', {className: 'muted', textContent: all.length ? 'Nothing found.' : 'Select text on a page, right-click it and choose Highlight. It is still marked when you come back.'}));
+  document.getElementById('copy').hidden = !all.length;
+}
+const load = () => api('action/marks', {}).then(r => { all = r; render(); });
+document.getElementById('q').oninput = render;
+document.getElementById('copy').onclick = () => navigator.clipboard.writeText(pages().map(ms => `${ms[0].title}\n${ms[0].url}\n\n` + ms.map(m => `> ${m.text}` + (m.note ? `\n${m.note}` : '')).join('\n\n')).join('\n\n---\n\n')).then(() => toast('Copied'), () => toast('Could not copy'));
+document.addEventListener('visibilitychange', () => document.hidden || load());
+load();
+</script>
+</body>
+</html>

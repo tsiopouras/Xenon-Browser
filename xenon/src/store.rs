@@ -15,6 +15,10 @@ fn dir() -> &'static Path {
     DIR.get().map(PathBuf::as_path).unwrap_or(Path::new("."))
 }
 
+pub fn read(name: &str) -> Option<Vec<u8>> {
+    std::fs::read(dir().join(name)).ok()
+}
+
 pub fn write_atomic(name: &str, bytes: &[u8]) {
     let p = dir().join(name);
     let tmp = p.with_extension("tmp");
@@ -424,7 +428,7 @@ fn rewrite_history(h: &[Visit]) {
 }
 
 pub fn history_add(url: &str, title: &str) {
-    if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) {
+    if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) || crate::offline::at(url).is_some() {
         return;
     }
     let v = Visit { url: url.to_string(), title: title.to_string(), ts: now() };

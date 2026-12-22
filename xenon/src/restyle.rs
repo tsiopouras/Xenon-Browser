@@ -206,8 +206,8 @@ fn changed(host: &str) {
 // ---------------------------------------------------------------- Renderer process
 
 thread_local! {
-    /// frame id -> the script of the page in it.
-    static RUNNING: RefCell<HashMap<String, (V8Context, V8Value)>> = RefCell::new(HashMap::new());
+    /// (message name, frame id) -> the script of the page in it.
+    static RUNNING: RefCell<HashMap<(&'static str, String), (V8Context, V8Value)>> = RefCell::new(HashMap::new());
 }
 
 /// A page starts: its site's style comes before anything is painted.
@@ -218,13 +218,18 @@ pub fn start(ctx: &V8Context, f: &Frame, styles: &J, url: &str) {
 }
 
 fn tell(ctx: &V8Context, f: &Frame, text: &str) {
-    let id = us(&f.identifier());
+    keep_running(ctx, f, MSG, JS, text);
+}
+
+/// Hand `text` to a script that lives as long as the page: `js` is started the first time, and what it returns is called.
+pub fn keep_running(ctx: &V8Context, f: &Frame, name: &'static str, js: &str, text: &str) {
+    let id = (name, us(&f.identifier()));
     let running = RUNNING.with_borrow(|r| r.get(&id).cloned()).filter(|(c, _)| c.is_same(Some(&mut ctx.clone())) == 1).map(|x| x.1);
     if ctx.enter() != 1 {
         return;
     }
     let run = running.or_else(|| {
-        let run = reader::call(ctx, f, MSG, JS, "")?;
+        let run = reader::call(ctx, f, name, js, "")?;
         RUNNING.with_borrow_mut(|r| r.insert(id, (ctx.clone(), run.clone())));
         Some(run)
     });

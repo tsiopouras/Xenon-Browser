@@ -37,7 +37,7 @@ if(v){v.disablePictureInPicture=false;await v.requestPictureInPicture()}})()";
 /// True when unloading the page would interrupt or lose something.
 /// shortcut: main frame only, and frameworks that mirror typing into the value attribute look unchanged;
 /// track input events per frame if that loses someone's text.
-const BUSY_JS: &str = "!!document.pictureInPictureElement||navigator.mediaSession?.playbackState==='playing'\
+const BUSY_JS: &str = "!!document.pictureInPictureElement||!!window.speechSynthesis?.speaking||navigator.mediaSession?.playbackState==='playing'\
 ||[...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.muted)\
 ||[...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue)\
 ||[...document.querySelectorAll('[contenteditable]')].some(e=>e.isContentEditable&&e.innerText.trim())";
@@ -121,6 +121,9 @@ pub fn from_renderer(b: &Browser, m: &ProcessMessage) -> bool {
         crate::translate::MSG => crate::translate::on_page(b, m),
         crate::gestures::MSG => crate::gestures::on_page(b, m),
         crate::restyle::MSG => crate::restyle::on_page(b, m),
+        crate::restore::MSG => crate::restore::on_page(b, m),
+        crate::listen::MSG => crate::listen::on_page(b, m),
+        crate::marks::MSG => crate::marks::on_page(b, m),
         MSG_VIDEO => crate::shell::on_video(b, m.argument_list().is_some_and(|a| a.bool(0) == 1)),
         _ => return false,
     }
@@ -294,6 +297,24 @@ wrap_render_process_handler! {
             if name == crate::restyle::MSG {
                 if let Some(f) = frame {
                     crate::restyle::on_browser(f, m);
+                }
+                return 1;
+            }
+            if name == crate::marks::MSG {
+                if let Some(f) = frame {
+                    crate::marks::on_browser(f, m);
+                }
+                return 1;
+            }
+            if name == crate::listen::MSG {
+                if let Some(f) = frame {
+                    crate::listen::on_browser(f, m);
+                }
+                return 1;
+            }
+            if name == crate::restore::MSG {
+                if let Some(f) = frame {
+                    crate::restore::on_browser(f, m);
                 }
                 return 1;
             }

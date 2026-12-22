@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
-const [apk, out] = process.argv.slice(2), APP = 'app.xenon.browser', W = 'http://127.0.0.1:8903';
+const [apk, out] = process.argv.slice(2), APP = 'app.xenon.browser', SITE = '10.0.2.2:8903'; // the computer the emulator runs on; block lists leave localhost alone
 fs.mkdirSync(out, {recursive: true});
 const lines = [], sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = s => { lines.push(s); console.log(s); fs.writeFileSync(path.join(out, 'results.txt'), lines.join('\n') + '\n'); };
@@ -48,7 +48,6 @@ const P = {
   '/set.html': '<!doctype html><title>Set</title><h1>Set</h1><script>document.cookie="who=me; max-age=9999"</script>',
 };
 http.createServer((q, r) => { const p = P[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, {'content-type': q.url.endsWith('.js') ? 'text/javascript' : 'text/html'}); r.end(p || ''); }).listen(8903, '127.0.0.1');
-adb('reverse', 'tcp:8903', 'tcp:8903');
 sh('settings', 'put', 'global', 'hide_error_dialogs', '1');
 say(`Android ${sh('getprop', 'ro.build.version.release')}, WebView ${sh('dumpsys webviewupdate').match(/Current WebView package.*: \((.*)\)/)?.[1]}`);
 
@@ -57,7 +56,7 @@ await part('Start', async () => {
   const t = sh('am', 'start', '-W', '-n', `${APP}/app.xenon.Browser`); say('   ' + t.match(/TotalTime: \d+/)?.[0]); await sleep(2500); ck('runs', alive()); shot('01-start');
 });
 await part('A web page', async () => {
-  await go('127.0.0.1:8903/ads.html', '/ads.html'); ck('opens', await ev('/ads.html', 'document.title'), 'Harbour story'); shot('02-page');
+  await go(SITE + '/ads.html', '/ads.html'); ck('opens', await ev('/ads.html', 'document.title'), 'Harbour story'); shot('02-page');
   ck('ad script blocked, own script runs', (await ev('/ads.html', 'log')).sort(), ['blocked', 'loaded']); if (!ck('ad box hidden', await ev('/ads.html', 'getComputedStyle(ad).display'), 'none')) say('   ' + await ev('/ads.html', "JSON.stringify([document.adoptedStyleSheets.map(s=>s.cssRules.length),document.adoptedStyleSheets.flatMap(s=>[...s.cssRules]).filter(r=>r.cssText.includes('ad_banner')).map(r=>r.cssText.slice(0,80)),location.origin])"));
   ck('the page cannot see Xenon', await ev('/ads.html', 'typeof window.__xenon'), 'undefined');
   ck('not known as an embedded view', await ev('/ads.html', '/; wv|Version\\//.test(navigator.userAgent)'), false);
@@ -71,9 +70,9 @@ await part('Reader mode, find, dark pages', async () => {
   await tap('Menu'); await tap('Dark pages'); await sleep(2500); shot('06-dark-page'); ck('still on the page', await ev('/ads.html', 'document.title'), 'Harbour story'); await tap('Menu'); await tap('Dark pages'); await sleep(1500);
 });
 await part('Tabs and private tabs', async () => {
-  await go('127.0.0.1:8903/set.html', '/set.html'); await go('127.0.0.1:8903/two.html', '/two.html'); ck('cookies work', await ev('/two.html', 'c.textContent'), 'who=me');
+  await go(SITE + '/set.html', '/set.html'); await go(SITE + '/two.html', '/two.html'); ck('cookies work', await ev('/two.html', 'c.textContent'), 'who=me');
   await tap('Tabs,'); await tap('New tab'); await tap('Tabs,'); shot('07-tabs'); ck('two tabs', nodes().filter(n => n.name?.startsWith('Close ')).length, 2);
-  await tap('Private'); await sleep(1200); shot('08-private'); await go('127.0.0.1:8903/two.html?p', '/two.html?p'); ck('private tab knows no cookies', await ev('/two.html?p', 'c.textContent'), 'none'); shot('09-private-page');
+  await tap('Private'); await sleep(1200); shot('08-private'); await go(SITE + '/two.html?p', '/two.html?p'); ck('private tab knows no cookies', await ev('/two.html?p', 'c.textContent'), 'none'); shot('09-private-page');
   await tap('Tabs,'); await tap('Close Second'); await sleep(1500); ck('leaves private mode', !!(await find('Search or enter')) || !!(await find('Address:'))); ck('alive', alive());
 });
 await part('Restart', async () => {

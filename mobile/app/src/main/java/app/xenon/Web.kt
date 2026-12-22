@@ -125,7 +125,7 @@ fun prepare(tab: Tab, web: WebView, url: String) {
 private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
     override fun shouldInterceptRequest(web: WebView, r: WebResourceRequest): WebResourceResponse? {
         val url = r.url.toString(); val main = r.isForMainFrame
-        if (main) { tab.page = url; Core.newPage(tab.id) }
+        if (main) { tab.page = url; tab.unsafe = false; Core.newPage(tab.id) }
         val h = r.requestHeaders
         val hit = Core.check(url, tab.page, h["Accept"].orEmpty(), r.method, if (main) 1 else 0, if (h["X-Requested-With"] == "XMLHttpRequest") 1 else 0, tab.id)
         if (hit == 0) return null
@@ -143,7 +143,7 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
         return clean != null
     }
 
-    override fun onPageStarted(web: WebView, url: String, icon: Bitmap?) { if (url != tab.url) tab.unsafe = false; tab.url = url; tab.title = ""; tab.reader = 0; b.changed(tab) }
+    override fun onPageStarted(web: WebView, url: String, icon: Bitmap?) { tab.url = url; tab.title = ""; tab.reader = 0; b.changed(tab) }
 
     override fun doUpdateVisitedHistory(web: WebView, url: String, reload: Boolean) {
         tab.url = url

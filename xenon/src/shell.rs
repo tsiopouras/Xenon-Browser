@@ -3303,9 +3303,9 @@ pub fn phone_code(win_id: u32, url: &str) {
     .flatten() else {
         return;
     };
+    // The menu this was picked from still counts as having the keyboard, and asking for it again would do nothing.
+    focus_page(win_id);
     show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
-    // The menu this was picked from gives the keyboard back to the page a moment after it closes.
-    on_ui_delayed(80, move || focus_menu(win_id));
 }
 
 /// A QR code as an SVG path of unit squares, and its size with the blank edge scanners need.

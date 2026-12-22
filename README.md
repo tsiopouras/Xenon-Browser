@@ -117,8 +117,8 @@ The reference is *Chrome for Testing 158*, the same Chromium major version.
 
 | | Xenon | Chrome for Testing 158 |
 |---|---|---|
-| Memory, 1 tab, idle | **248 MB** (6 processes) | ~507 MB (15 processes) |
-| Memory, 5 tabs (start page + 4 pages of one site) | **264 MB** (7 processes) | ~503 MB (17 processes) |
+| Memory, 1 tab, idle | **~394 MB** (9 processes) | ~475 MB (15 processes) |
+| Memory, 5 tabs (start page + 4 pages of one site) | **~415 MB** (9 processes) | ~489 MB (17 processes) |
 | Warm start to first page (1.0.0) | 286–364 ms | 271–316 ms |
 
 Xenon's totals include Shields (EasyList, EasyPrivacy, uBlock Origin's lists and scriptlets).

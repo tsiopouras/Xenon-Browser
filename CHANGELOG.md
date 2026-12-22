@@ -116,7 +116,7 @@ Shields (ad blocking) now actually blocks the hard cases:
 
 Lighter (measured, docs/PERFORMANCE.md): 1 tab 256 → 248 MB, 5 tabs 296 → 264 MB, 11 → 7 processes:
 no spare renderer, one renderer per site, navigation predictor / prerender / prewarm / AI services off.
-Chrome for Testing 158 in the same scenarios: ~507 / ~503 MB.
+Chrome for Testing 158 in the same scenarios: ~507 / ~503 MB. (Corrected in 1.5.0: these Xenon totals left out its main process; see docs/PERFORMANCE.md.)
 
 Fixes:
 * Ctrl/middle-click opens links in a background tab (Shift-click: new window).

@@ -28,7 +28,6 @@ export const body = "'Inter', sans-serif"
 // Measured by us: same Linux test machine, Chrome for Testing 158 (same Chromium version) as control,
 // summed memory (PSS) of all processes. See docs/PERFORMANCE.md and docs/PRIVACY.md in the repository.
 export const MEASURED = {
-  idle: { xenon: 248, chrome: 507 },
-  fiveTabs: { xenon: 264, chrome: 503 },
-  processes: { xenon: 6, chrome: 15 },
+  idle: { xenon: 394, chrome: 475 },
+  processes: { xenon: 9, chrome: 15 },
 }

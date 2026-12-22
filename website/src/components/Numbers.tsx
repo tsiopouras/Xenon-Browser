@@ -2,9 +2,9 @@ import { C, MEASURED, body, display } from '../site'
 import Reveal from './Reveal'
 
 const STATS = [
-  [`${MEASURED.idle.xenon} MB`, `one tab, idle. Chrome: ${MEASURED.idle.chrome} MB`],
+  [`${MEASURED.idle.xenon} MB`, `one tab, idle. Chrome: about ${MEASURED.idle.chrome} MB`],
   [`${MEASURED.processes.xenon}`, `processes. Chrome: ${MEASURED.processes.chrome}`],
-  ['0', 'calls to Google while idle'],
+  ['0', 'telemetry, crash reports or sign-ups'],
 ]
 
 export default function Numbers() {

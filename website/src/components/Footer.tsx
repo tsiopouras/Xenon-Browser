@@ -6,7 +6,7 @@ export default function Footer() {
   return (
     <footer style={{ borderTop: `1px solid ${C.line}`, padding: '36px 24px 44px' }}>
       <div style={{ maxWidth: '1080px', margin: '0 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '14px', ...small }}>
-        <span>Xenon · made by Tramis, Gvnx and Claude</span>
+        <span>Xenon · made by Gvnx and Claude</span>
         <span style={{ display: 'flex', gap: '22px' }}>
           <a href="#privacy" className="toplink" style={{ color: C.faint, textDecoration: 'none' }}>Privacy</a>
           <a href="#terms" className="toplink" style={{ color: C.faint, textDecoration: 'none' }}>Terms</a>

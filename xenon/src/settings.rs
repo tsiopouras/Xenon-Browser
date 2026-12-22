@@ -104,6 +104,8 @@ pub struct Settings {
     /// More accounts besides the main one, and removed ones whose folder is still to be deleted.
     pub accounts: Vec<crate::accounts::Account>,
     pub accounts_removed: Vec<u32>,
+    /// Site -> how the user made it look (restyle.rs).
+    pub restyle: BTreeMap<String, crate::restyle::Style>,
     /// Hold the right mouse button and drag.
     pub mouse_gestures: bool,
     /// Changed gestures: directions ("DR") -> action name ("none" = nothing).
@@ -189,6 +191,7 @@ impl Default for Settings {
             forget_sites: BTreeMap::new(),
             accounts: vec![],
             accounts_removed: vec![],
+            restyle: BTreeMap::new(),
             mouse_gestures: false,
             gestures: BTreeMap::new(),
             gesture_exceptions: vec![],
@@ -319,7 +322,7 @@ pub fn patch(json: &serde_json::Value) -> Result<Settings, String> {
     let mut current = serde_json::to_value(get()).map_err(|e| e.to_string())?;
     let obj = json.as_object().ok_or("expected object")?;
     for (k, v) in obj {
-        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites" | "accounts" | "accounts_removed") {
+        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites" | "accounts" | "accounts_removed" | "restyle") {
             continue;
         }
         let slot = current.get_mut(k).ok_or(format!("unknown setting {k}"))?;

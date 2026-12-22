@@ -28,6 +28,9 @@ New:
 * Private translation: whole pages, translated on your PC with Mozilla's engine from Firefox. The page is never sent
   anywhere. Each language is downloaded once (14 to 38 MB; over 50 languages, going through English where needed), after asking. Use
   the button in the address bar, which appears on pages in another language, or Alt+Shift+L.
+* Restyle this site (main menu › More tools): give a site its own page colour, link colour, font and text size, and
+  click away the parts you do not want. Your look is there from the first moment on every visit; switch it off or remove it in
+  the panel or in Settings › Appearance. Not in private or Tor windows.
 * Accounts: right-click a tab and choose Open in account to be signed in to the same site twice, side by side. Each
   account has its own cookies and saved data; links and previews opened from its tabs stay in it. Rename or remove
   them in Settings › Privacy.

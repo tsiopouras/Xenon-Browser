@@ -68,6 +68,8 @@ pub struct Tab {
     /// The page's language as the packs call it, or empty; and 3 while it is being translated, 2 once it is.
     pub lang: &'static str,
     pub translate: u8,
+    /// Its "Restyle this site" panel is open.
+    pub restyling: bool,
     /// A link preview floating over this tab.
     pub peek: Option<Box<crate::peek::Peek>>,
     /// The workspace it belongs to.
@@ -102,6 +104,7 @@ impl Tab {
             reader: 0,
             lang: "",
             translate: 0,
+            restyling: false,
             peek: None,
             ws: 0,
             group: 0,
@@ -2028,6 +2031,7 @@ pub fn on_new_page(browser: &Browser) {
             if let Some(tab) = w.tab_mut(t) {
                 tab.video = false;
                 (tab.lang, tab.translate) = ("", 0);
+                tab.restyling = false;
                 tab.favicon.clear();
                 tab.icon.clear();
             }
@@ -2293,6 +2297,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 crate::translate::toggle(b);
             }
         }
+        "restyle" => {
+            if let Some(b) = &browser {
+                crate::restyle::toggle(win_id, b);
+            }
+        }
         "reader_mode" => {
             if let Some(b) = &browser {
                 crate::reader::toggle(win_id, b);
@@ -2541,6 +2550,14 @@ pub fn page_lang(browser: &Browser) -> String {
 
 pub fn set_page_lang(browser: &Browser, lang: &'static str) {
     page_tab(browser, |t| t.lang = lang);
+}
+
+pub fn is_restyling(browser: &Browser) -> bool {
+    page_tab(browser, |t| t.restyling).unwrap_or(false)
+}
+
+pub fn set_restyling(browser: &Browser, on: bool) {
+    page_tab(browser, |t| t.restyling = on);
 }
 
 pub fn translate_state(browser: &Browser) -> u8 {
@@ -2981,7 +2998,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     }
     if let Some(more) = b.sub(&m, "More tools") {
         sidepanel::main_menu_items(&mut b, &more, win_id);
-        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Tab usage", "tab_usage"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
+        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Restyle this site", "restyle"), ("Tab usage", "tab_usage"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
             let k = keys_for(action);
             b.item(&more, label, k.as_deref(), move || {
                 run_action(win_id, action);

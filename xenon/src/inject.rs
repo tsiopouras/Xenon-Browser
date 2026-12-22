@@ -63,6 +63,7 @@ pub fn config(kind: Kind) -> J {
         "fp": if s.fingerprint_noise { json!(session_key()) } else { J::Null },
         "gpc": s.global_privacy_control,
         "gestures": crate::gestures::config(&s),
+        "restyle": crate::restyle::config(&s, kind),
         "ext": crate::ext::content_scripts(kind),
     })
 }
@@ -119,6 +120,7 @@ pub fn from_renderer(b: &Browser, m: &ProcessMessage) -> bool {
         crate::reader::MSG => crate::reader::on_page(b, m),
         crate::translate::MSG => crate::translate::on_page(b, m),
         crate::gestures::MSG => crate::gestures::on_page(b, m),
+        crate::restyle::MSG => crate::restyle::on_page(b, m),
         MSG_VIDEO => crate::shell::on_video(b, m.argument_list().is_some_and(|a| a.bool(0) == 1)),
         _ => return false,
     }
@@ -235,6 +237,9 @@ wrap_render_process_handler! {
                 let mut exc = None;
                 ctx.eval(Some(&cs(&js)), Some(&cs("xenon://inject")), 1, Some(&mut ret), Some(&mut exc));
             }
+            if f.is_main() == 1 {
+                crate::restyle::start(ctx, f, &cfg["restyle"], &url);
+            }
             if !cfg["gestures"].is_null() {
                 crate::gestures::update(f, ctx, &cfg["gestures"]);
             }
@@ -260,6 +265,7 @@ wrap_render_process_handler! {
             }
             if let Some(ctx) = context {
                 crate::gestures::released(ctx);
+                crate::restyle::released(ctx);
             }
         }
 
@@ -282,6 +288,12 @@ wrap_render_process_handler! {
             if name == crate::translate::MSG {
                 if let Some(f) = frame {
                     crate::translate::on_browser(f, m);
+                }
+                return 1;
+            }
+            if name == crate::restyle::MSG {
+                if let Some(f) = frame {
+                    crate::restyle::on_browser(f, m);
                 }
                 return 1;
             }

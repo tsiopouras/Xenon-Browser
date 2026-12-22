@@ -144,6 +144,7 @@ const sections = [
     toggle('liquid_tab', 'Liquid tab', 'The tab you are on sits under a glass pane that glides, stretches and settles as you switch.'),
     toggle('force_dark_pages', 'Dark pages', 'Renders websites that have no dark mode in dark colours. Alt+Shift+D toggles it.'),
     text('dark_exceptions', 'Keep these sites light', 'example.com', 'Sites excluded from dark pages. Separate with commas.', true),
+    restyleRows(),
     toggle('compact', 'Compact mode', 'Tabs and address bar share one row.'),
     toggle('autohide_tabs', 'Hide tabs until the pointer reaches them', 'The page gets the whole window. Tabs appear when your mouse reaches the toolbar, or the edge with side tabs.'),
     toggle('show_bookmarks_bar', 'Show bookmarks bar'),
@@ -278,6 +279,13 @@ function listRow(title, detail, empty, items) {
   if (!items.length) list.append(el('div', {className: 'd', textContent: empty}));
   items.forEach(([t, ariaLabel, onclick]) => list.append(el('div', {className: 'item'}, el('span', {textContent: t}), el('button', {className: 'link', textContent: 'Remove', ariaLabel, onclick}))));
   return el('div', {className: 'row col'}, label(title, detail), list);
+}
+function restyleRows() {
+  const all = Object.entries(st.settings.restyle || {}), list = el('div', {className: 'list'});
+  if (!all.length) list.append(el('div', {className: 'd', textContent: 'None yet. On a website, open the main menu › More tools › Restyle this site: change its colours, font and text size, or hide parts of it.'}));
+  all.forEach(([host, x]) => { const c = el('input', {type: 'checkbox', className: 'switch', checked: x.on, ariaLabel: 'Use your style on ' + host, onchange: () => act('restyle_on', {host, on: c.checked}).then(reload)});
+    list.append(el('div', {className: 'item'}, el('span', {textContent: host, style: 'flex:1'}), c, el('button', {className: 'link', textContent: 'Remove', ariaLabel: 'Remove your style for ' + host, onclick: () => act('restyle_remove', {host}).then(reload)}))); });
+  return el('div', {className: 'row col'}, label('Restyled sites', 'Sites you gave your own look.'), list);
 }
 function accountRows() {
   const list = el('div', {className: 'list'});

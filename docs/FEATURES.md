@@ -29,6 +29,7 @@
 | Site permissions | Prompt bar; Settings › Privacy › Site permissions |
 | Reader mode | Lines button in the capsule (only on articles), F9, main menu; its small strip on the right sets text size, width, font and colours |
 | Translate pages on your PC | Button in the address bar (only on pages in another language), right-click, main menu or Alt+Shift+L; press again for the original. Language, packs and *always translate*: Settings › Translation. Text in images, embedded frames and input fields is not translated |
+| Restyle a site (colours, font, text size, hide parts) | Main menu › More tools › Restyle this site; the list is in Settings › Appearance. Normal windows only; parts inside embedded frames can only be hidden as a whole |
 | Mouse gestures | Off by default; Settings › Mouse gestures: hold the right button on a page, drag, release. Six drags, each can be given another action; Shift or a site list leaves the right button to the page |
 | Find / zoom / print / save / source / dev tools | Main menu and the usual shortcuts |
 | Startup, home page, new tab | Settings › General |

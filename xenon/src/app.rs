@@ -539,7 +539,7 @@ wrap_keyboard_handler! {
                     if shell::escape_fullscreen(win) {
                         return 1;
                     }
-                    if matches!(role, shell::Role::Tab(_) | shell::Role::Peek(_) | shell::Role::Panel(_)) && crate::reader::close(browser) {
+                    if matches!(role, shell::Role::Tab(_) | shell::Role::Peek(_) | shell::Role::Panel(_)) && (crate::restyle::escape(browser) || crate::reader::close(browser)) {
                         return 1;
                     }
                     // Not from the toolbar: there Escape leaves the address or find box.

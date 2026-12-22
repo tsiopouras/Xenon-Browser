@@ -262,6 +262,7 @@ fn state(browser_id: i32) -> J {
         s.top_sites.clear();
         s.forget_sites.clear();
         s.accounts.clear();
+        s.restyle.clear();
     }
     let (ads, trackers, malware) = shields::totals();
     let tor_status = match tor::status() {
@@ -444,6 +445,14 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             });
         }
         "translate_remove" => crate::translate::remove(&s("pair")),
+        "restyle_on" => {
+            let (host, on) = (s("host"), arg["on"] == true);
+            let _ = on_ui_sync(move || crate::restyle::set_on(&host, on));
+        }
+        "restyle_remove" => {
+            let host = s("host");
+            let _ = on_ui_sync(move || crate::restyle::remove(&host));
+        }
         "account_new" => {
             crate::accounts::create();
         }

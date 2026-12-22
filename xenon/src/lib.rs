@@ -14,6 +14,7 @@ pub mod inject;
 pub mod pages;
 pub mod peek;
 pub mod reader;
+pub mod restyle;
 pub mod translate;
 pub mod settings;
 pub mod shell;

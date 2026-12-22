@@ -35,6 +35,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("previous_workspace", "Previous workspace"),
     ("new_workspace", "New workspace"),
     ("reader_mode", "Reader mode"),
+    ("restyle", "Restyle this site"),
     ("translate_page", "Translate page / show original"),
     ("focus_address_bar", "Focus address bar"),
     ("command_bar", "Command bar"),

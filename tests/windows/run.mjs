@@ -57,7 +57,7 @@ const ev = async (url, js) => {
 const UI = 'xenon://ui/';
 const api = (p, b = {}) => ev(UI, `fetch('/api/${p}',{method:'POST',body:JSON.stringify(${JSON.stringify(b)})}).then(r=>r.json())`);
 const act = name => api('ui', {cmd: 'action', name});
-const S = () => ev(UI, 'S'), settings = () => ev(UI, "fetch('/api/state').then(r=>r.json())");
+const S = () => ev(UI, 'S'), title = async () => (await S()).tabs.find(t => t.active)?.title, settings = () => ev(UI, "fetch('/api/state').then(r=>r.json())");
 const go = async (url, tab = true) => { await api('ui', tab ? {cmd: 'open_new_tab', url} : {cmd: 'navigate', text: url}); await until(async () => { const s = await S(); return !s.page.loading && s.page.url && s; }, 25000); await sleep(700); };
 const start = async (...args) => {
   const t = Date.now();
@@ -112,7 +112,7 @@ await part('First start', async () => {
 patch({first_run_done: true});
 await part('Real mouse and keyboard', async () => {
   const ms = await start(); say(`   warm start ${ms} ms`); toFront(); await sleep(500); await shot('02-start-page');
-  await press('#addr'); keys(`127.0.0.1:8210/long{ENTER}`); ck('typed address opens', !!(await until(async () => (await S()).page.title === 'Long page' || (await S()).tabs.some(t => t.title === 'Long page')))); await shot('03-page');
+  await press('#addr'); keys(`127.0.0.1:8210/long{ENTER}`); ck('typed address opens', !!(await until(async () => await title() === 'Long page'))); await shot('03-page');
   keys('^t'); await sleep(900); ck('Ctrl+T', (await S()).tabs.length, 2);
   keys('^w'); await sleep(900); ck('Ctrl+W closes one tab and not Xenon', [(await S()).tabs.length, processes() > 0], [1, true]);
   await press('#menu'); await sleep(500); ck('menu opens with its items', (await ev('xenon://ui/menu', "document.querySelectorAll('.it').length")) > 10); await shot('04-menu');
@@ -122,10 +122,10 @@ await part('Real mouse and keyboard', async () => {
 });
 
 await part('Real websites', async () => {
-  await go('https://example.com'); ck('https page', (await S()).page.title, 'Example Domain'); ck('secure', (await S()).page.secure, 'secure');
+  await go('https://example.com'); ck('https page', await title(), 'Example Domain'); ck('secure', (await S()).page.secure, 'secure');
   const hit = await ev('https://example.com', "Promise.all(['https://securepubads.g.doubleclick.net/tag/js/gpt.js','https://www.google-analytics.com/analytics.js','https://example.com/?x'].map(u=>fetch(u,{mode:'no-cors'}).then(()=>'loads',()=>'blocked')))"); ck('ads and trackers blocked, the site is not', hit, ['blocked', 'blocked', 'loads']);
-  await go('https://en.wikipedia.org/wiki/Xenon'); await sleep(2500); ck('Wikipedia', /Xenon/.test((await S()).page.title)); await shot('07-wikipedia');
-  await go('https://www.youtube.com/watch?v=aqz-KE-bpKQ'); await sleep(9000); say('   YouTube: ' + JSON.stringify([(await S()).page.title, await ev('youtube.com/watch', "(()=>{const v=document.querySelector('video');return v?[v.readyState,v.paused,Math.round(v.currentTime)]:null})()").catch(e => String(e))])); await shot('08-youtube');
+  await go('https://en.wikipedia.org/wiki/Xenon'); await sleep(2500); ck('Wikipedia', /Xenon/.test(await title())); await shot('07-wikipedia');
+  await go('https://www.youtube.com/watch?v=aqz-KE-bpKQ'); await sleep(9000); say('   YouTube: ' + JSON.stringify([await title(), await ev('youtube.com/watch', "(()=>{const v=document.querySelector('video');return v?[v.readyState,v.paused,Math.round(v.currentTime)]:null})()").catch(e => String(e))])); await shot('08-youtube');
   ck('nothing of Google runs inside', (await targets()).filter(t => t.type === 'service_worker' && t.url.startsWith('chrome-extension')).length, 0);
 });
 
@@ -134,7 +134,7 @@ await part('Page restoration and Windows encryption', async () => {
   click(l + r[0], t + bar + r[1]); keys('half a letter'); ck('typed with the keyboard', await ev(W + '/form', 'm.value'), 'half a letter');
   await go(W + '/long'); await ev(W + '/long', 'scrollTo(0,2222)'); await sleep(7000);
   const raw = fs.readFileSync(path.join(DATA, 'session.json'), 'utf8'); ck('typed text is on disk only encrypted', [raw.includes('half a letter'), /"locked":"[0-9a-f]{40,}/.test(raw)], [false, true]);
-  await killAll(); await start(); const bars = (await S()).infobars; ck('after a crash the tabs are offered', bars[0]?.text, 'Xenon was not closed properly last time.'); await shot('09-after-crash');
+  await killAll(); await start(); const bars = (await S()).infobars; ck('after a crash the tabs are offered', bars[0]?.text, 'Your tabs from last time are still here.'); await shot('09-after-crash');
   await api('ui', {cmd: 'infobar', id: bars[0].id, action: 'restore'}); await sleep(3500);
   ck('scrolled where it was', !!(await until(async () => Math.abs(await ev(W + '/long', 'scrollY') - 2222) < 3)));
   const tab = (await S()).tabs.find(t => t.title === 'Form'); await api('ui', {cmd: 'tab_select', id: tab.id}); ck('text is back, decrypted by Windows', await until(async () => await ev(W + '/form', 'm.value') || null), 'half a letter');
@@ -145,14 +145,14 @@ await part('This page', async () => {
   await act('listen'); const voices = await until(() => ev(W + '/art', 'speechSynthesis.speaking && speechSynthesis.getVoices().map(v=>v.name)'), 12000); say('   voices ' + JSON.stringify(voices)); ck('a Windows voice reads', !!voices); await sleep(1500); await shot('10-listen'); await act('listen');
   await act('send_to_phone'); await sleep(1000); await shot('11-send-to-phone'); keys('{DOWN}{ENTER}'); await sleep(800); ck('address copied to the Windows clipboard', ps('Get-Clipboard'), W + '/art');
   await ev(W + '/art', "(()=>{const t=document.querySelector('p').firstChild,r=document.createRange();r.setStart(t,0);r.setEnd(t,23);getSelection().removeAllRanges();getSelection().addRange(r)})()"); await act('highlight'); await sleep(900); ck('highlight', await ev(W + '/art', "[...CSS.highlights.get('xenon-mark-0')].map(String)"), ['The harbour of the town']); await shot('12-highlight'); keys('{ESC}');
-  await act('save_offline'); await sleep(2500); ck('kept for offline', fs.readdirSync(path.join(DATA, 'offline')).length, 1); await api('action/offline_open', {id: 1}); await sleep(2500); const off = await S(); ck('offline copy opens', [off.page.saved, off.page.title], [true, 'Harbour story']);
+  await act('save_offline'); await sleep(2500); ck('kept for offline', fs.readdirSync(path.join(DATA, 'offline')).length, 1); await api('action/offline_open', {id: 1}); await sleep(2500); const off = await S(); ck('offline copy opens', [off.page.saved, await title()], [true, 'Harbour story']);
   await go(W + '/tall'); await act('screenshot'); ck('screenshot of the whole page', !!(await until(() => ev('xenon://screenshot', 'crop && crop.h >= 2700'), 20000))); await shot('13-screenshot');
   await ev('xenon://screenshot', "document.getElementById('save').click()"); await sleep(1500); ck('saved in Downloads', fs.existsSync(path.join(USERPROFILE, 'Downloads', 'Tall.png')));
 });
 
 await part('Look', async () => {
   await api('settings', {tint: '#2b7fb8', accent: '#0a84ff'}); await go('xenon://settings#appearance'); await sleep(1200); await shot('14-theme');
-  await api('settings', {theme: 'dark', vertical_tabs: true}); await sleep(1500); await shot('15-dark-side-tabs'); await api('settings', {theme: 'system', vertical_tabs: false, tint: '', accent: ''});
+  await api('settings', {theme: 'dark', vertical_tabs: true}); await sleep(1500); await shot('15-dark-side-tabs'); await go(W + '/long'); await sleep(800); ck('plain page is readable in dark mode', await ev(W + '/long', 'getComputedStyle(document.documentElement).backgroundColor'), 'rgb(255, 255, 255)'); await shot('15b-plain-page-dark'); await api('settings', {theme: 'system', vertical_tabs: false, tint: '', accent: ''});
   await act('new_incognito_window'); await sleep(2500); await shot('16-private-window');
 });
 
@@ -179,11 +179,16 @@ await part('Memory, for information', async () => {
   }
 });
 
-await part('Update over a running Xenon', async () => {
-  await start(); await go(W + '/art'); await sleep(6000);
-  const s = spawn(setup, ['/S', '/UPDATE'], {env: {...process.env, XENON_UPDATE_PROFILE: 'Default'}, stdio: 'ignore'}); await sleep(3000); await act('exit').catch(() => {});
-  const code = await new Promise(r => { s.on('exit', r); setTimeout(() => r('timeout'), 600000); }); ck('update ends well', code, 0);
-  ck('Xenon opens again by itself', !!(await until(async () => processes() > 0, 30000))); await sleep(4000); await shot('20-after-update'); await killAll();
+const who = () => ps("Get-CimInstance Win32_Process | ? {$_.Name -match 'Xenon|arti' -and $_.CommandLine -notmatch '--type='} | % { \"$($_.ProcessId) $($_.Name) $($_.CommandLine)\" }").replaceAll(APP, '');
+await part('Update the way Xenon does it', async () => {
+  await start(); await go(W + '/art'); await go(W + '/long'); await ev(W + '/long', 'scrollTo(0,1500)'); await sleep(6500);
+  // update.rs starts the setup and then closes Xenon.
+  const t = Date.now(), s = spawn(setup, ['/S', '/UPDATE'], {env: {...process.env, XENON_UPDATE_PROFILE: 'Default'}, stdio: 'ignore'}); let code = null; s.on('exit', c => { code = c; say(`   setup ended after ${Math.round((Date.now() - t) / 1000)} s`); });
+  await sleep(700); await shot('20-updating'); await act('exit').catch(() => {}); await until(async () => !/Xenon\.exe/.test(who()), 15000); ck('Xenon closed', !/Xenon\.exe/.test(who()));
+  await until(async () => /Xenon\.exe/.test(who()), 120000); say(`   Xenon is back after ${Math.round((Date.now() - t) / 1000)} s`); await sleep(6000); await shot('21-after-update'); say('   running: ' + who().replace(/\r?\n/g, ' ; '));
+  await until(() => code !== null, 60000); ck('setup ends well', code, 0); if (code === null) { say('   windows: ' + ps("Get-Process | ? {$_.MainWindowTitle} | % { \"$($_.ProcessName): $($_.MainWindowTitle)\" }").replace(/\r?\n/g, ' ; ')); s.kill(); }
+  ck('new files are in place, old ones gone', [fs.existsSync(EXE), fs.existsSync(path.join(APP, '.old')), fs.existsSync(path.join(APP, '.new'))], [true, false, false]);
+  await killAll(); await start('--restore-session'); ck('tabs are there after the update', (await S()).tabs.map(t => t.title).sort().filter(t => /Harbour|Long/.test(t)), ['Harbour story', 'Long page']); await killAll();
 });
 
 await part('Uninstall', async () => {

@@ -3,10 +3,12 @@
 <head><meta charset="utf-8"><title>History</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css"></head>
 <body>
 <div class="page">
-  <div class="head"><h1>History</h1><input id="q" type="search" placeholder="Search history" aria-label="Search history"></div>
+  <div class="head"><h1 id="title">History</h1><input id="q" type="search" placeholder="Search history" aria-label="Search history"></div>
   <div class="tools">
+    <button id="tidied">Tidied tabs</button>
     <button id="del" disabled>Delete selected</button>
     <button id="clear">Clear browsing data…</button>
+    <button id="empty" hidden>Empty this list</button>
     <span class="muted" id="count" style="margin-left:auto;font-size:12.5px"></span>
   </div>
   <div id="list"></div>
@@ -24,7 +26,32 @@ function day(ts) {
   return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric'});
 }
 function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
+const $ = id => document.getElementById(id);
+const tidied = () => location.hash === '#tidied';
+// Tabs closed by "Tidy old tabs". Opening one takes it off the list.
+function loadTidied() {
+  api('action/tidied', {}).then(all => {
+    const q = $('q').value.toLowerCase();
+    items = all.filter(v => (v.title + v.url).toLowerCase().includes(q));
+    $('empty').hidden = !all.length;
+    $('more').hidden = true;
+    $('count').textContent = items.length === 1 ? '1 tab' : `${items.length} tabs`;
+    let last = '';
+    $('list').innerHTML = items.map((v, i) => {
+      const g = day(v.ts), head = g !== last ? `<div class="group">${esc(g)}</div>` : '';
+      last = g;
+      return `${head}<div class="li"><span class="mono">${esc(host(v.url)[0] || '?')}</span><div class="main"><a href="${esc(v.url)}" data-open="${i}" target="_blank" title="${esc(v.url)}">${esc(v.title || v.url)}</a></div><span class="sub">${esc(host(v.url))}</span><button class="btn-ghost" data-drop="${i}" aria-label="Remove from the list">✕</button></div>`;
+    }).join('') || `<div class="empty">${all.length ? 'No matches' : 'No tidied tabs. Settings › Tabs › Tidy old tabs moves tabs here that you have not opened for a while.'}</div>`;
+  });
+}
 function load() {
+  $('title').textContent = document.title = tidied() ? 'Tidied tabs' : 'History';
+  $('tidied').textContent = tidied() ? 'All history' : 'Tidied tabs';
+  $('q').placeholder = tidied() ? 'Search tidied tabs' : 'Search history';
+  $('q').setAttribute('aria-label', $('q').placeholder);
+  $('del').hidden = $('clear').hidden = tidied();
+  $('empty').hidden = true;
+  if (tidied()) return loadTidied();
   api('action/history', {q: document.getElementById('q').value, limit}).then(list => {
     items = list;
     const box = document.getElementById('list');
@@ -45,6 +72,8 @@ function load() {
 function sel() { document.getElementById('del').disabled = !document.querySelector('#list input:checked'); }
 document.getElementById('list').addEventListener('change', sel);
 document.getElementById('list').addEventListener('click', e => {
+  const it = items[+(e.target.dataset.open ?? e.target.dataset.drop)];
+  if (it) api('action/tidied_remove', {url: it.url, ts: it.ts}).then(load);
   const rm = e.target.dataset.rm, site = e.target.dataset.site;
   if (rm !== undefined) { const v = items[+rm]; api('action/history_delete', {items: [{url: v.url, ts: v.ts}]}).then(load); }
   if (site) { document.getElementById('q').value = site; load(); }
@@ -53,6 +82,9 @@ document.getElementById('del').onclick = () => {
   const picked = [...document.querySelectorAll('#list input:checked')].map(c => items[+c.dataset.i]).map(v => ({url: v.url, ts: v.ts}));
   if (picked.length && confirm(`Delete ${picked.length} entries from history?`)) api('action/history_delete', {items: picked}).then(load);
 };
+document.getElementById('tidied').onclick = () => location.hash = tidied() ? '' : 'tidied';
+window.addEventListener('hashchange', load);
+document.getElementById('empty').onclick = () => { if (confirm('Remove all tidied tabs from this list?')) api('action/tidied_remove', {}).then(load); };
 document.getElementById('clear').onclick = () => location.href = 'xenon://settings/#clear';
 document.getElementById('more').onclick = () => { limit += 300; load(); };
 let t; document.getElementById('q').oninput = () => { clearTimeout(t); t = setTimeout(load, 150); };

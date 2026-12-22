@@ -220,6 +220,7 @@ const sections = [
     toggle('ctrl_tab_recent', 'Ctrl+Tab goes to the last used tab', 'Instead of the next tab to the right.'),
     toggle('memory_saver', 'Unload inactive tabs', 'Frees memory; a tab reloads when you return to it.'),
     select('unload_after_minutes', 'Unload after', [[10, '10 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours']], null, true),
+    select('tidy_days', 'Tidy old tabs', [[0, 'Never'], [1, 'After a day'], [3, 'After 3 days'], [7, 'After a week'], [30, 'After a month']], 'Closes tabs you have not opened for that long and keeps them under History › Tidied tabs. Pinned and grouped tabs stay.', true),
     row('Tab position', null, seg('vertical_tabs', [[false, 'Top'], [true, 'Side']])),
     note('Right-click a tab to pin, mute, duplicate, move or close others. Drag tabs to reorder. Type in the address bar to search open tabs.'),
   ]],

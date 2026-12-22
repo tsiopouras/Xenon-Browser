@@ -25,6 +25,8 @@ New:
 * Reader mode: a button in the address bar, F9 or the main menu shows just the article (title, author, text, images,
   code, tables) over the page. Text size, width, font and colours (like Xenon, light, sepia, dark) are remembered. Esc goes back to
   the page as you left it. Videos and embedded players are left out.
+* Tidy old tabs (off by default, Settings › Tabs): tabs not opened for a day, 3 days, a week or a month are closed
+  and kept under History › Tidied tabs. Pinned and grouped tabs and pages with unsaved typing stay.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.

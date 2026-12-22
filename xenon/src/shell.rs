@@ -54,6 +54,8 @@ pub struct Tab {
     pub muted: bool,
     pub zoom: u32,
     pub last_active: Instant,
+    /// The same as a clock time, which survives a restart (for `tidy`).
+    pub used: u64,
     pub unloading: bool,
     pub find: (i32, i32),
     /// A video is playing (or popped out), so the pop-out button is shown.
@@ -85,6 +87,7 @@ impl Tab {
             muted: false,
             zoom: 100,
             last_active: Instant::now(),
+            used: store::now(),
             unloading: false,
             find: (0, 0),
             video: false,
@@ -161,7 +164,7 @@ pub struct Win {
     /// Side tabs on the right edge.
     right: bool,
     /// Split view: two tabs shown side by side (left, right) while either is active.
-    split: Option<(u32, u32)>,
+    pub split: Option<(u32, u32)>,
     split_shown: bool,
     /// An open extension popup: (view, overlay, anchor right edge, anchor top).
     ext_popup: Option<(BrowserView, OverlayController, i32, i32)>,
@@ -939,6 +942,7 @@ pub fn select_tab(win_id: u32, tab_id: u32) {
             for id in [left, tab_id] {
                 if let Some(t) = w.tabs.iter_mut().find(|t| t.id == id) {
                     t.last_active = Instant::now();
+                    t.used = store::now();
                 }
             }
             w.find_open = false;
@@ -1042,6 +1046,21 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
     schedule_session_save();
 }
 
+/// Take background tabs that are not loaded out of the window, without touching the current one or its focus.
+pub fn drop_unloaded(win_id: u32, ids: &[u32]) -> Vec<Tab> {
+    if ids.is_empty() {
+        return vec![];
+    }
+    let gone: Vec<Tab> = win(win_id, |w| w.tabs.extract_if(.., |t| ids.contains(&t.id) && t.view.is_none() && t.id != w.active).collect()).unwrap_or_default();
+    for t in &gone {
+        crate::ext::tab_event("onRemoved", json!({"id": t.id, "windowId": win_id}), J::Null);
+    }
+    crate::forget::tab_closed();
+    mark_dirty(win_id);
+    schedule_session_save();
+    gone
+}
+
 pub fn restore_closed_tab(win_id: u32) {
     if let Some((url, _, ws)) = win(win_id, |w| w.closed.pop()).flatten() {
         // Back where it was closed, if that workspace still exists.
@@ -1107,6 +1126,7 @@ pub fn unload_idle_tabs() {
             }
         }
     }
+    crate::tidy::run();
     on_ui_delayed(60_000, unload_idle_tabs);
 }
 

@@ -74,6 +74,8 @@ pub struct Settings {
     pub liquid_tab: bool,
     pub reduced_motion: bool,
     pub unload_after_minutes: u64,
+    /// Close tabs not opened for this many days and list them under History; 0 = never.
+    pub tidy_days: u64,
     pub history_days: u64,
     pub vault_lock_minutes: u64,
     /// Reader mode: "auto" (like Xenon) | "light" | "sepia" | "dark".
@@ -154,6 +156,7 @@ impl Default for Settings {
             liquid_tab: true,
             reduced_motion: false,
             unload_after_minutes: 30,
+            tidy_days: 0,
             history_days: 90,
             vault_lock_minutes: 15,
             reader_theme: "auto".into(),

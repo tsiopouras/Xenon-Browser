@@ -491,6 +491,8 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             let list = store::history_search(&s("q"), arg["limit"].as_u64().unwrap_or(300) as usize);
             return Ok(json!(list));
         }
+        "tidied" => return Ok(json!(store::tidied())),
+        "tidied_remove" => store::tidied_remove(arg["url"].as_str().map(|u| (u, arg["ts"].as_u64().unwrap_or(0)))),
         "history_delete" => {
             let items: Vec<(String, u64)> = arg["items"].as_array().into_iter().flatten().map(|i| (i["url"].as_str().unwrap_or("").to_string(), i["ts"].as_u64().unwrap_or(0))).collect();
             store::history_delete(&items);

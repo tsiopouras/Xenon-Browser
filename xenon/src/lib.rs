@@ -18,6 +18,7 @@ pub mod shell;
 pub mod shields;
 pub mod shortcuts;
 pub mod store;
+pub mod tidy;
 pub mod vault;
 pub mod tor;
 pub mod update;

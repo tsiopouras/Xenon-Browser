@@ -87,6 +87,9 @@ fn parse_color(hex: &str) -> u32 {
     u32::from_str_radix(hex.trim_start_matches('#'), 16).map(|rgb| 0xFF00_0000 | rgb).unwrap_or(0)
 }
 
+/// The next download is a "Save page as…", which asks for the place.
+pub static ASK_WHERE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Who looks up the addresses of websites. Encrypted, the network you are in cannot read or change them; it also cannot
 /// answer for names that only exist inside it, so `plain` goes back to the computer's own way until Xenon restarts.
 pub fn apply_dns(plain: bool) {
@@ -724,7 +727,7 @@ wrap_context_menu_handler! {
                     add(M_PANEL, "Open link in side panel");
                 }
                 add(M_NEW_WINDOW, "Open link in new window");
-                add(M_INCOGNITO, "Open link in incognito window");
+                add(M_INCOGNITO, "Open link in private window");
                 if tor::available() {
                     add(M_TOR, "Open link in Tor window");
                 }
@@ -1157,7 +1160,7 @@ wrap_download_handler! {
             let name = suggested_name.map(|n| n.to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "download".into());
             let path = unique_path(&dir, &sanitize_file_name(&name));
             // show_dialog = the operating system's "Save as" dialog (folder + file name, or cancel).
-            cb.cont(Some(&cs(&path.to_string_lossy())), s.ask_download as i32);
+            cb.cont(Some(&cs(&path.to_string_lossy())), (s.ask_download || ASK_WHERE.swap(false, std::sync::atomic::Ordering::Relaxed)) as i32);
             1
         }
 

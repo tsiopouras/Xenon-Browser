@@ -23,14 +23,14 @@ for (const [display, size, keys] of Object.values(screens)) {
 let env = {};
 const use = (screen, tz) => { env = {...process.env, HOME, DISPLAY: screens[screen][0], TZ: tz, XDG_CURRENT_DESKTOP: 'X-Generic'}; delete env.XDG_CONFIG_HOME; };
 const start = (...a) => spawn('xenon-browser', ['--remote-debugging-port=9320', '--remote-allow-origins=*', ...a], {env, stdio: 'ignore', detached: true}).unref();
-const running = () => spawnSync('pgrep', ['-f', '^/opt/xenon-browser/xenon']).status === 0;
+const running = () => spawnSync('pgrep', ['-f', '^(/opt/xenon-browser/xenon|xenon-browser|/usr/bin/xenon-browser) ']).status === 0;
 const ev = async js => {
   const t = (await (await fetch('http://127.0.0.1:9320/json')).json()).find(t => t.url === 'xenon://ui/'), ws = new WebSocket(t.webSocketDebuggerUrl);
   try { return await new Promise((ok, no) => { setTimeout(() => no(new Error('no answer')), 9000); ws.onopen = () => ws.send(JSON.stringify({id: 1, method: 'Runtime.evaluate', params: {expression: js, returnByValue: true, awaitPromise: true}})); ws.onmessage = m => { const r = JSON.parse(m.data); if (r.id === 1) ok(r.result?.result?.value); }; }); } finally { ws.close(); }
 };
 const launch = async () => { start(); for (let i = 0; i < 60; i++) { await sleep(500); try { if (await ev('1')) break; } catch {} } await sleep(1500); };
-const quit = async () => { await ev(`fetch('/api/ui',{method:'POST',body:'{"cmd":"action","name":"exit"}'}).then(()=>1)`).catch(() => {}); for (let i = 0; i < 40 && running(); i++) await sleep(500); if (running()) { log('had to be killed'); spawnSync('pkill', ['-9', '-f', '^/opt/xenon-browser/xenon']); await sleep(1000); } };
-const fresh = () => { fs.rmSync(HOME, {recursive: true, force: true}); fs.mkdirSync(PROFILE, {recursive: true}); fs.writeFileSync(path.join(PROFILE, 'settings.json'), JSON.stringify({first_run_done: true, check_updates: false, ...JSON.parse(settings)})); };
+const quit = async () => { await ev(`fetch('/api/ui',{method:'POST',body:'{"cmd":"action","name":"exit"}'}).then(()=>1)`).catch(() => {}); for (let i = 0; i < 40 && running(); i++) await sleep(500); if (running()) { log('had to be killed'); spawnSync('pkill', ['-9', '-f', '^(/opt/xenon-browser/xenon|xenon-browser|/usr/bin/xenon-browser) ']); await sleep(1000); } };
+const fresh = () => { fs.rmSync(HOME, {recursive: true, force: true}); fs.mkdirSync(PROFILE, {recursive: true}); fs.writeFileSync(path.join(PROFILE, 'xenon.json'), JSON.stringify({first_run_done: true, check_updates: false, ...JSON.parse(settings)})); };
 
 // ---- The site
 const inbox = [], ws = new WebSocket('wss://results.privacytests.org/ws');

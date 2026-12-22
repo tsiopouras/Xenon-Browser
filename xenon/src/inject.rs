@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Bumped on every change: a renderer keeps the newest config it has seen (see on_context_created).
 static VERSION: AtomicU64 = AtomicU64::new(1);
 
+/// A tab keeps its name from site to site, so one could leave a number in it for the next. Runs before the referrer is hidden.
+const NAME_JS: &str = "if(name&&!opener&&performance.getEntriesByType('navigation')[0]?.type==='navigate'){let h='';try{h=new URL(document.referrer).hostname}catch(e){}const s=h=>h.split('.').slice(-2).join('.');if(s(h)!==s(location.hostname))name=''}";
 /// Maximum privacy: where a visitor came from is only told within the same site.
 const REFERRER_JS: &str = "const d=Object.getOwnPropertyDescriptor(Document.prototype,'referrer'),s=h=>h.split('.').slice(-2).join('.');\
 Object.defineProperty(Document.prototype,'referrer',{configurable:true,enumerable:true,get(){const r=d.get.call(this);try{return s(new URL(r).hostname)===s(location.hostname)?r:''}catch(e){return ''}}});";
@@ -201,11 +203,14 @@ pub fn script_for(cfg: &J, url: &str, main_frame: bool) -> Option<String> {
     if cfg["gpc"].as_bool() == Some(true) {
         js.push_str("try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:()=>true,configurable:true});}catch(e){}\n");
     }
+    if main_frame && web {
+        if cfg["fp"].is_u64() {
+            js.push_str(&format!("try{{{NAME_JS}}}catch(e){{}}\n"));
+        }
+        js.push_str(&format!("try{{{PAPER_JS}}}catch(e){{}}\n"));
+    }
     if cfg["max"].as_bool() == Some(true) {
         js.push_str(&format!("try{{{REFERRER_JS}}}catch(e){{}}\n"));
-    }
-    if main_frame && web {
-        js.push_str(&format!("try{{{PAPER_JS}}}catch(e){{}}\n"));
     }
     (!js.is_empty()).then_some(js)
 }

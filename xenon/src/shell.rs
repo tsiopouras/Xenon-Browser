@@ -404,7 +404,7 @@ fn context_for(kind: Kind) -> Option<RequestContext> {
     crate::pages::register_on(&ctx);
     if kind == Kind::Tor {
         let port = tor::port();
-        crate::app::set_pref(&ctx, "proxy", json!({"mode": "fixed_servers", "server": format!("socks5://127.0.0.1:{port}")}));
+        crate::app::set_pref(&ctx, "proxy", json!({"mode": "fixed_servers", "server": format!("socks5://127.0.0.1:{port}"), "bypass_list": "<-loopback>"})); // not even this computer's own addresses directly
         crate::app::set_pref(&ctx, "webrtc.ip_handling_policy", json!("disable_non_proxied_udp"));
         crate::app::set_pref(&ctx, "net.network_prediction_options", json!(2));
     }
@@ -1487,6 +1487,12 @@ fn state_json(w: &Win) -> J {
     let url = active.map(|t| t.url.clone()).unwrap_or_default();
     let host = settings::host_of(&url).unwrap_or_default();
     let saved = crate::offline::at(&url);
+    // The lock is for what Chromium checked, not for an address that begins with https: a warning or error page has none.
+    let tls = match active.and_then(|t| t.view.as_ref()?.browser()?.host()?.visible_navigation_entry()?.sslstatus()) {
+        Some(s) if s.is_secure_connection() == 1 && s.cert_status().get_raw() as u32 & 0xFFFF == 0 => "secure",
+        Some(s) if s.cert_status().get_raw() as u32 & 0xFFFF != 0 => "insecure",
+        _ => "local",
+    };
     let blocked = active.and_then(|t| t.view.as_ref()).and_then(|v| v.browser()).map(|b| shields::tab_count(b.identifier())).unwrap_or(0);
     let bookmarked = store::bookmarks_read(|b| b.find_url(&url).is_some());
     let bar: Vec<J> = if s.show_bookmarks_bar && w.kind != Kind::Tor {
@@ -1545,7 +1551,7 @@ fn state_json(w: &Win) -> J {
             "url": saved.as_ref().map_or_else(|| display_url(&url), |c| c.url.clone()),
             "saved": saved.is_some(),
             "host": host,
-            "secure": if url.starts_with("https://") { "secure" } else if url.starts_with("http://") { "insecure" } else if url.starts_with("xenon://") { "xenon" } else { "local" },
+            "secure": if url.starts_with("https://") { tls } else if url.starts_with("http://") { "insecure" } else if url.starts_with("xenon://") { "xenon" } else { "local" },
             "loading": active.is_some_and(|t| t.loading),
             "progress": active.map(|t| t.progress).unwrap_or(0.0),
             "can_back": active.is_some_and(|t| t.can_back),
@@ -1611,7 +1617,7 @@ pub fn suggest(win_id: u32, text: &str, x: i32, y: i32, width: i32) {
         sh.wins
             .iter()
             .filter(|w| w.kind == kind) // private tabs stay out of normal windows
-            .flat_map(|w| w.tabs.iter().map(move |tb| (w.id, tb)))
+            .flat_map(|w| w.tabs.iter().filter(|tb| !(w.id == win_id && tb.id == w.active)).map(move |tb| (w.id, tb)))
             .filter(|(_, tb)| tb.title.to_lowercase().contains(&q) || tb.url.to_lowercase().contains(&q))
             .filter(|(_, tb)| !tb.url.starts_with("xenon://start"))
             .take(3)
@@ -2339,6 +2345,22 @@ pub fn set_toast(win_id: u32, toast: J) {
 }
 
 /// The menus and the like are loaded anew in the new colours; the toolbar fetches them itself.
+/// Typed on one of Xenon's own pages: the same as in the address bar.
+pub fn go_typed(browser_id: i32, text: &str) {
+    if let Some((win_id, Role::Tab(_))) = find_browser(browser_id) {
+        suggest_pick(win_id, -1, text);
+    }
+}
+
+/// Open start pages show dark pages and focus mode too.
+pub fn start_changed() {
+    for (b, _) in page_browsers() {
+        if let Some(f) = b.main_frame().filter(|f| us(&f.url()).starts_with("xenon://start")) {
+            f.execute_java_script(Some(&cs("dispatchEvent(new Event('xenon'))")), None, 0);
+        }
+    }
+}
+
 pub fn theme_changed() {
     for id in window_ids() {
         drop_overlays(id);
@@ -2507,8 +2529,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
             if crate::focus::on() {
                 crate::focus::stop();
             } else {
-                crate::focus::start(settings::get().focus_minutes);
+                let m = settings::get().focus_minutes;
+                crate::focus::start(m);
+                set_toast(win_id, json!({"text": format!("Focus mode: {m} minutes"), "ok": false}));
             }
+            start_changed();
         }
         "send_to_phone" => {
             let url = win(win_id, |w| w.page().map(|t| t.url.clone())).flatten().unwrap_or_default();
@@ -2636,6 +2661,7 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         "save_page" => {
             let url = win(win_id, |w| w.page().map(|t| t.url.clone())).flatten().unwrap_or_default();
             if let (Some(h), true) = (&host, url.starts_with("http")) {
+                crate::app::ASK_WHERE.store(true, Ordering::Relaxed);
                 h.start_download(Some(&cs(&url)));
             }
         }
@@ -2668,6 +2694,7 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         "mute_tab" => toggle_mute(win_id, win(win_id, |w| w.page().map(|t| t.id)).flatten().unwrap_or(active)),
         "toggle_dark_pages" => {
             settings::update(|s| s.force_dark_pages = !s.force_dark_pages);
+            start_changed();
             apply_dark_all();
             mark_dirty(win_id);
         }
@@ -3170,7 +3197,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     }
     act!("New tab", "new_tab");
     act!("New window", "new_window");
-    act!("New incognito window", "new_incognito_window");
+    act!("New private window", "new_incognito_window");
     if tor::available() {
         act!("New Tor window", "tor_window");
     }
@@ -3255,7 +3282,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     }
     if let Some(more) = b.sub(&m, "More tools") {
         sidepanel::main_menu_items(&mut b, &more, win_id);
-        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Restyle this site", "restyle"), ("Tab usage", "tab_usage"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
+        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Restyle this site", "restyle"), ("Tab usage", "tab_usage"), ("Clear browsing…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
             let k = keys_for(action);
             b.item(&more, label, k.as_deref(), move || {
                 run_action(win_id, action);

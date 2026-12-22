@@ -61,11 +61,11 @@ function load() {
       const g = day(v.ts);
       if (g !== last) { html += `<div class="group">${esc(g)}</div>`; last = g; }
       const time = new Date(v.ts * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
-      html += `<div class="li"><input type="checkbox" data-i="${i}" aria-label="Select"><span class="sub" style="width:52px">${time}</span><span class="mono">${esc(host(v.url)[0] || '?')}</span><div class="main"><a href="${esc(v.url)}" title="${esc(v.url)}">${esc(v.title || v.url)}</a><span class="sub">${esc(host(v.url))}</span></div><div class="acts"><button class="btn-ghost" data-site="${esc(host(v.url))}" title="More from this site">Site</button><button class="btn-ghost" data-rm="${i}" aria-label="Remove">✕</button></div></div>`;
+      html += `<div class="li"><input type="checkbox" data-i="${i}" aria-label="Select"><span class="sub" style="width:64px;white-space:nowrap;flex:none">${time}</span><span class="mono">${esc(host(v.url)[0] || '?')}</span><div class="main"><a href="${esc(v.url)}" title="${esc(v.url)}">${esc(v.title || v.url)}</a><span class="sub">${esc(host(v.url))}</span></div><div class="acts"><button class="btn-ghost" data-site="${esc(host(v.url))}" title="More from this site">Site</button><button class="btn-ghost" data-rm="${i}" aria-label="Remove">✕</button></div></div>`;
     });
     box.innerHTML = html;
     document.getElementById('more').hidden = list.length < limit;
-    document.getElementById('count').textContent = `${list.length} visits`;
+    document.getElementById('count').textContent = `${list.length} visit${list.length === 1 ? '' : 's'}`;
     sel();
   });
 }

@@ -55,6 +55,7 @@ document.getElementById('f').onsubmit = e => {
   e.preventDefault();
   const q = document.getElementById('q').value.trim();
   if (!q) return;
+  if (looksLikeUrl(q)) return api('action/go', {text: q}); // as in the address bar
   location.href = looksLikeUrl(q) ? (/^[a-z][a-z0-9+.-]*:\/\//i.test(q) ? q : 'https://' + q) : searchUrl.replace('%s', encodeURIComponent(q));
 };
 function tickClock() {
@@ -78,6 +79,8 @@ function focusRow(until, usual, choose) {
   } else box.replaceChildren(el('button', {textContent: 'Focus', title: 'Keep distracting sites closed for a while', onclick: () => focusRow(0, usual, true)}));
 }
 function el(tag, props, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+// Something shown here was changed elsewhere (dark pages, focus mode).
+addEventListener('xenon', () => location.reload());
 api('state').then(st => {
   const s = st.settings;
   document.documentElement.dataset.theme = s.force_dark_pages ? "dark" : s.theme;
@@ -100,7 +103,7 @@ api('state').then(st => {
     s.top_sites.slice(0, 8).forEach(t => {
       const rm = el('button', {title: 'Remove', ariaLabel: 'Remove ' + t.host, textContent: '✕'});
       rm.onclick = ev => { ev.preventDefault(); api('action/remove_top_site', {host: t.host}); ev.target.parentElement.remove(); };
-      box.append(el('a', {className: 'tile', href: t.url, title: t.title}, siteIcon(t), el('span', {textContent: t.title || t.host}), rm));
+      box.append(el('a', {className: 'tile', href: t.url, title: t.title}, siteIcon(t), el('span', {textContent: t.host.replace(/^www\./, '')}), rm));
     });
     box.hidden = false;
   }

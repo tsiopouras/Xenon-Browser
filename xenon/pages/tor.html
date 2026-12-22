@@ -41,7 +41,7 @@ document.getElementById('f').onsubmit = e => {
   if (!q) return;
   location.href = /^[a-z]+:\/\//i.test(q) ? q : (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(q) ? 'https://' + q : ddg + encodeURIComponent(q));
 };
-document.getElementById('nid').onclick = () => api('action/tor_new_identity', {});
+document.getElementById('nid').onclick = () => { document.getElementById('msg').textContent = 'Getting a new identity…'; api('action/tor_new_identity', {}); };
 document.getElementById('stop').onclick = () => api('action/tor_stop', {}).then(poll);
 function poll() {
   api('state').then(st => {
@@ -49,6 +49,7 @@ function poll() {
     box.className = 'status ' + t.state;
     if (!st.tor.available) { box.className = 'status failed'; msg.textContent = 'The Tor component (tor/arti.exe) is missing from this installation.'; return; }
     msg.textContent = err ? err : t.state === 'ready' ? 'Connected to the Tor network' : t.state === 'starting' ? (t.message || 'Connecting…') : t.state === 'failed' ? 'Tor failed: ' + t.message : 'Tor is off. Open a new Tor window to connect.';
+    document.querySelector('.row').style.display = t.state === 'off' ? 'none' : '';
     if (t.state === 'starting') setTimeout(poll, 1000);
   });
 }

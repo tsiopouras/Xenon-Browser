@@ -152,8 +152,9 @@ pub fn parse_progress(line: &str) -> Option<Status> {
         return Some(Status::Failed(msg.chars().take(200).collect()));
     }
     if line.contains("bootstrap") || line.contains("directory") || line.contains("Bootstrap") {
-        let msg = line.rsplit(": ").next().unwrap_or(line).trim();
-        return Some(Status::Starting(msg.chars().take(120).collect()));
+        // Arti's own words ("Looking for a consensus. attempt=1") are for its developers.
+        let pct = line.split_whitespace().find(|w| w.trim_end_matches([':', ';', ',']).ends_with('%')).map(|w| format!(" {}", w.trim_end_matches([':', ';', ','])));
+        return Some(Status::Starting(format!("Connecting to the Tor network…{}", pct.unwrap_or_default())));
     }
     None
 }

@@ -7,10 +7,21 @@ Stricter from the start, for new installs (existing settings stay as they are):
 * Always use secure connections is on.
 * Automatic updates are on. The welcome screens still ask, and nothing is sent before that.
 
+Privacy, tested with the pages of privacytests.org (tests/privacy):
+* Third-party cookies were still sent with some requests although they were blocked. Now they are not.
+* Addresses of websites are looked up encrypted (Quad9; Settings › Privacy). A name only your own network knows can still be looked up.
+* The cache is emptied when Xenon closes. Screen, keyboard, processor, memory, graphics card and system version look the same for everyone.
+* A tab's name no longer goes along to the next site, and more tracking is cut from links.
+* Maximum privacy: signed out at every close, UTC as time zone, no referrer, and sites kept in separate processes.
+* The lock showed on certificate warnings and error pages. Tor windows opened addresses of this computer directly.
+
 Fixes:
 * A page of Xenon could open dead, without its content and without saving anything: the welcome screens, the start page,
   most likely also the empty menus of earlier versions. Xenon refused the first request of a page Chromium had not named yet.
 * Switching tab hiding or compact mode off could leave the page lying over the bar, or an empty strip beside it.
+* The tab strip scrolls when it is full, tabs can be dropped behind another, a new tab no longer shows the last address, and
+  shortcuts work right after using a menu.
+* Save page as asks where to. The search field on the start page understands addresses like the address bar.
 * Icons only: the tabs and the + are in the middle, without a stray scroll bar.
 
 ## 1.6.0 (2026-12-22)

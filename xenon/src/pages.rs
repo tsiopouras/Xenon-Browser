@@ -424,6 +424,10 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         "tor_new_identity" => {
             let _ = on_ui_sync(app::tor_new_identity);
         }
+        "go" => {
+            let text = s("text");
+            app::on_ui(move || shell::go_typed(browser_id, &text));
+        }
         "tor_stop" => tor::stop(),
         "vpn_import" => return vpn::import(&s("name"), &s("text")).map(|n| json!({ "name": n })),
         "vpn_remove" => vpn::remove(&s("name"))?,

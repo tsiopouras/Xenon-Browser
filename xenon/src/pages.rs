@@ -441,6 +441,7 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             };
             winintegration::open_path(&p)?;
         }
+        "usage_probe" => return Ok(on_ui_sync(crate::usage::probe).unwrap_or_default()),
         // ---- history
         "history" => {
             let list = store::history_search(&s("q"), arg["limit"].as_u64().unwrap_or(300) as usize);

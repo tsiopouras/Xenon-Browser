@@ -16,8 +16,8 @@ class Tab(var url: String, var title: String, val private: Boolean) {
     @Volatile var page = url
     /** 0 = no article, 1 = there is one, 2 = reader mode is open. */
     var reader = 0
-    /** Xenon refused the address: its certificate is wrong. */
-    @Volatile var unsafe = false
+    /** The address Xenon refused because its certificate is wrong, until it is asked for again. */
+    var refused = ""
     var startScript: androidx.webkit.ScriptHandler? = null
 
     val isStart get() = url.isEmpty()

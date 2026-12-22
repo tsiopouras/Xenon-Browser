@@ -174,7 +174,7 @@ class Browser : Activity() {
         val n = Tabs.all.count { it.private == t.private }
         count.text = if (n > 99) "∞" else "$n"
         (count.parent as View).contentDescription = if (n == 1) "Tabs, 1 open" else "Tabs, $n open"
-        val secure = t.url.startsWith("https://") && !t.unsafe
+        val secure = t.url.startsWith("https://") && t.url != t.refused
         address.text = if (t.isStart) "Search or enter address" else host(t.url)
         address.setTextColor(if (t.isStart) ui.muted else ui.fg)
         address.ellipsize = if (t.isStart) TextUtils.TruncateAt.END else TextUtils.TruncateAt.START
@@ -267,7 +267,7 @@ class Browser : Activity() {
                 }, LinearLayout.LayoutParams(0, ui.dp(56), 1f))
                 quick(Icon.BACK, "Back", web?.canGoBack() == true) { web?.goBack() }
                 quick(Icon.FORWARD, "Forward", web?.canGoForward() == true) { web?.goForward() }
-                if (t.progress < 100) quick(Icon.CLOSE, "Stop") { web?.stopLoading() } else quick(Icon.RELOAD, "Reload") { web?.reload() }
+                if (t.progress < 100) quick(Icon.CLOSE, "Stop") { web?.stopLoading() } else quick(Icon.RELOAD, "Reload") { t.refused = ""; web?.reload() }
                 quick(Icon.STAR, if (marked) "Remove bookmark" else "Bookmark", filled = marked) { say(if (Store.toggleBookmark(t.url, t.title)) "Bookmarked" else "Bookmark removed") }
                 quick(Icon.SHARE, "Share") { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t.url), null)) }
             })

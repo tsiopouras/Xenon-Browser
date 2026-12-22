@@ -115,6 +115,7 @@ private fun cookies(tab: Tab, web: WebView) = if (tab.private) WebViewCompat.get
 /** The site's scriptlets have to be in place before its own scripts run: register them for the page about to open. */
 @SuppressLint("RequiresFeature")
 fun prepare(tab: Tab, web: WebView, url: String) {
+    tab.refused = ""
     tab.startScript?.remove(); tab.startScript = null
     if (!isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
     val script = Core.cosmetic(url)?.let { JSONObject(it).getString("script") }.orEmpty()
@@ -125,7 +126,7 @@ fun prepare(tab: Tab, web: WebView, url: String) {
 private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
     override fun shouldInterceptRequest(web: WebView, r: WebResourceRequest): WebResourceResponse? {
         val url = r.url.toString(); val main = r.isForMainFrame
-        if (main) { tab.page = url; tab.unsafe = false; Core.newPage(tab.id) }
+        if (main) { tab.page = url; Core.newPage(tab.id) }
         val h = r.requestHeaders
         val hit = Core.check(url, tab.page, h["Accept"].orEmpty(), r.method, if (main) 1 else 0, if (h["X-Requested-With"] == "XMLHttpRequest") 1 else 0, tab.id)
         if (hit == 0) return null
@@ -168,7 +169,7 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
     // Never continued: a wrong certificate means that someone else could be reading along.
     override fun onReceivedSslError(web: WebView, handler: SslErrorHandler, e: SslError) {
         handler.cancel()
-        if (e.url == tab.page) tab.unsafe = true
+        if (e.url == tab.page) tab.refused = e.url
         if (e.url == tab.page) web.loadDataWithBaseURL(e.url, b.message("This connection is not safe", "${host(e.url)} could not prove that it is the real site, so Xenon did not open it."), "text/html", "utf-8", e.url)
     }
 

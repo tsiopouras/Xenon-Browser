@@ -276,6 +276,9 @@ fn open_first_window(initial_url: Option<String>) {
     let s = settings::get();
     // After an update every window and tab comes back, whatever the startup setting.
     let restore = std::env::args().any(|a| a == "--restore-session");
+    // After a crash the last session is offered, unless it comes back anyway.
+    let crashed = crate::restore::CRASHED.get() == Some(&true) && !restore && s.first_run_done && (s.startup != "restore" || initial_url.is_some());
+    let lost = crashed.then(shell::load_session).filter(|s| s.iter().any(|w| w.worth_offering()));
     match (&initial_url, s.first_run_done) {
         (None, _) if restore && shell::restore_session() => {}
         (Some(u), _) => shell::workspaces::start(vec![u.clone()]),
@@ -295,6 +298,9 @@ fn open_first_window(initial_url: Option<String>) {
     }
     if std::env::args().any(|a| a == "--update-failed") {
         update_failed();
+    }
+    if let Some(sess) = lost {
+        shell::offer_session(sess);
     }
 }
 
@@ -456,6 +462,7 @@ wrap_request_handler! {
             if url.starts_with("xenon://crashed") {
                 return;
             }
+            shell::page_crashed(b);
             let why = if status == TerminationStatus::PROCESS_OOM { "oom" } else { "crash" };
             f.load_url(Some(&cs(&format!("xenon://crashed/?why={why}&code={error_code}&url={}", crate::pages::url_encode(&url)))));
         }
@@ -810,6 +817,7 @@ wrap_load_handler! {
                 shell::on_new_page(browser);
                 shell::set_reader_state(browser, 0);
                 crate::inject::refresh_if_stale(browser);
+                crate::restore::page_started(browser, frame);
             }
             let url = us(&frame.url());
             if url.starts_with("http") {

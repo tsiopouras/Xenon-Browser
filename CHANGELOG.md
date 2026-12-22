@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 (in the works)
+
+New:
+* Page restoration: a tab that comes back after a restart, a crash, having been unloaded or closed is scrolled to where it
+  was, still holds what you typed, and its Back and Forward go on where they were. Passwords, card numbers and codes are
+  never kept; typed text is encrypted for your Windows account and can be turned off (Settings › General).
+* After a crash Xenon offers to bring your tabs back.
+
 ## 1.5.0 (2026-12-22)
 
 New:

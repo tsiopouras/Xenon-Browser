@@ -14,6 +14,7 @@ pub mod inject;
 pub mod pages;
 pub mod peek;
 pub mod reader;
+pub mod restore;
 pub mod restyle;
 pub mod translate;
 pub mod settings;
@@ -172,11 +173,16 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
         windowless_rendering_enabled: 1,
         ..Default::default()
     };
+    // Still there: the last run did not get to its end.
+    let running = root.join("running");
+    let _ = restore::CRASHED.set(running.exists());
     if initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), sandbox_info) != 1 {
         // Usually: Xenon already runs with this profile; the running instance opened our URL.
         return 0;
     }
+    let _ = std::fs::write(&running, "");
     run_message_loop();
+    let _ = std::fs::remove_file(&running);
     shields::persist_totals();
     settings::flush();
     tor::stop();

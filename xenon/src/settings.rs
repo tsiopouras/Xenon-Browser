@@ -61,6 +61,8 @@ pub struct Settings {
     pub fingerprint_noise: bool,
     /// Send Global Privacy Control (Sec-GPC: 1 and navigator.globalPrivacyControl).
     pub global_privacy_control: bool,
+    /// Text typed into pages is written to disk, to be back after a restart.
+    pub restore_text: bool,
     /// Delete cookies when Xenon closes, and caches and site storage before the next start.
     pub clear_on_exit: bool,
     /// Ctrl+Tab jumps to the most recently used tab instead of the next one.
@@ -165,6 +167,7 @@ impl Default for Settings {
             check_updates: false,
             fingerprint_noise: true,
             global_privacy_control: true,
+            restore_text: true,
             clear_on_exit: false,
             ctrl_tab_recent: false,
             vertical_tabs: false,

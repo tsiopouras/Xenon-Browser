@@ -133,6 +133,7 @@ const xen = (t, url, d) => row(t, d, el('button', {textContent: 'Open', onclick:
 const sections = [
   ['general', 'General', () => [
     select('startup', 'On startup', [['start', 'Open the Xenon start page'], ['restore', 'Continue where I left off'], ['urls', 'Open specific pages'], ['blank', 'Open a blank page']]),
+    toggle('restore_text', 'Bring back what you typed', 'When a tab comes back after a restart or a crash, half-written text is still there. Passwords, card numbers and codes are never kept.'),
     text('startup_urls', 'Startup pages', 'https://example.com, https://…', 'Used with “Open specific pages”. Separate with commas.', true),
     text('homepage', 'Home page', 'xenon://start', 'Opened by the Home shortcut (Alt+Home).'),
     select('new_tab', 'New tab page', [['start', 'Xenon start page'], ['blank', 'Blank page']]),

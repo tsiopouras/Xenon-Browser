@@ -78,6 +78,8 @@ pub struct Tab {
     pub group: u32,
     /// The account it is signed in with (`accounts`), 0 = the main one.
     pub acct: u32,
+    /// Where its page was, what was typed and its Back and Forward.
+    pub keep: crate::restore::Keep,
 }
 
 impl Tab {
@@ -109,6 +111,7 @@ impl Tab {
             ws: 0,
             group: 0,
             acct: 0,
+            keep: Default::default(),
         }
     }
 }
@@ -126,6 +129,8 @@ pub enum InfobarData {
     Media(MediaAccessCallback, String, u32),
     Password { origin: String, user: zeroize::Zeroizing<String>, pass: zeroize::Zeroizing<String> },
     Info,
+    /// The windows of a session that ended in a crash.
+    Session(Vec<Saved>),
     /// "open" opens the URL: in a new Tor window for Kind::Tor (onion sites), else in a new tab.
     Open(String, Kind),
     /// "update" restarts into the new version (or opens the download page); `sure`: already confirmed.
@@ -167,7 +172,7 @@ pub struct Win {
     pub spaces: Spaces,
     groups: Vec<Group>,
     /// Closed tabs: address, title, workspace.
-    pub closed: Vec<(String, String, u32, u32)>,
+    pub closed: Vec<(String, String, u32, u32, crate::restore::Keep)>,
     pub toast: Option<J>,
     pub focus_address: bool,
     pub fullscreen: bool,
@@ -243,6 +248,8 @@ struct Shell {
     quitting: bool,
     /// Exit was chosen (a page may still refuse to close).
     exit_at: Option<Instant>,
+    /// A save is coming because a page was scrolled or typed in.
+    keep_pending: bool,
     /// browser id -> (window, role), filled when CEF creates each browser.
     ids: std::collections::HashMap<i32, (u32, Role)>,
 }
@@ -880,6 +887,7 @@ fn ensure_view(win_id: u32, tab_id: u32) {
     content.add_child_view(Some(&mut View::from(&view)));
     win(win_id, |w| {
         if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
+            t.keep.fresh();
             t.view = Some(view.clone());
         }
     });
@@ -1105,7 +1113,7 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
             w.split = None;
         }
         if w.kind == Kind::Normal && t.url.starts_with("http") {
-            w.closed.push((t.url.clone(), t.title.clone(), t.ws, t.acct));
+            w.closed.push((t.url.clone(), t.title.clone(), t.ws, t.acct, t.keep.clone()));
         }
         w.infobars.retain(|b| b.tab != tab_id);
         if w.active == tab_id {
@@ -1160,19 +1168,26 @@ pub fn drop_unloaded(win_id: u32, ids: &[u32]) -> Vec<Tab> {
 }
 
 pub fn restore_closed_tab(win_id: u32) {
-    if let Some((url, _, ws, acct)) = win(win_id, |w| w.closed.pop()).flatten() {
+    if let Some((url, _, ws, acct, keep)) = win(win_id, |w| w.closed.pop()).flatten() {
         // Back where it was closed, if that workspace still exists.
         win(win_id, |w| w.spaces.enter(ws, w.active));
-        open_in_account(win_id, &url, acct, 0);
+        let t = open_in_account(win_id, &url, acct, 0);
+        win(win_id, |w| {
+            if let Some(tab) = w.tab_mut(t) {
+                tab.keep = keep;
+                tab.keep.fresh();
+            }
+        });
     }
 }
 
 /// Open `url` in a new tab of an account, next to `beside` (0 = at the end).
-fn open_in_account(win_id: u32, url: &str, acct: u32, beside: u32) {
+fn open_in_account(win_id: u32, url: &str, acct: u32, beside: u32) -> u32 {
     let t = push_tab(win_id, url, "");
     set_account(win_id, t, acct);
     win(win_id, |w| place_after(w, t, beside));
     select_tab(win_id, t);
+    t
 }
 
 /// An account is being removed: its tabs close, and closed ones can no longer come back.
@@ -1789,8 +1804,14 @@ pub fn offer_tor(win_id: u32, tab: u32, url: &str) {
 }
 
 pub fn infobar_action(win_id: u32, id: u32, action: &str) {
-    let Some(bar) = win(win_id, |w| w.infobars.iter().position(|b| b.id == id).map(|i| w.infobars.remove(i))).flatten() else { return };
+    let Some(mut bar) = win(win_id, |w| w.infobars.iter().position(|b| b.id == id).map(|i| w.infobars.remove(i))).flatten() else { return };
     let mut keep = false;
+    if let InfobarData::Session(sess) = &mut bar.data {
+        if action == "restore" {
+            bring_back(win_id, std::mem::take(sess));
+        }
+        return;
+    }
     match &bar.data {
         InfobarData::Permission(cb, origin, perms) => {
             let allow = action == "allow";
@@ -1826,7 +1847,7 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
             }
             _ => {}
         },
-        InfobarData::Info => {}
+        InfobarData::Info | InfobarData::Session(_) => {}
         InfobarData::Translate(packs) => crate::translate::bar_action(win_id, action, packs),
         InfobarData::Update { sure } => {
             if action == "update" {
@@ -1979,13 +2000,99 @@ pub fn on_address(browser: &Browser, url: &str) {
         // Permission prompts belong to the page that asked.
         w.infobars.retain(|b| b.tab != t || matches!(b.data, InfobarData::Password { .. }));
     });
+    note_history(browser);
     relayout(w);
     mark_dirty(w);
     schedule_session_save();
 }
 
+/// Bring the tab's Back and Forward up to date with Chromium's.
+fn note_history(browser: &Browser) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    let (list, at) = crate::restore::entries(browser);
+    // Xenon's crash page stands in for the page that crashed.
+    if list.get(at).is_none_or(|e| e.0.starts_with("xenon://crashed")) {
+        return;
+    }
+    win(w, |w| {
+        if let Some(tab) = w.tab_mut(t) {
+            tab.keep.seen(list, at);
+            (tab.can_back, tab.can_fwd) = (tab.keep.can(-1), tab.keep.can(1));
+        }
+    });
+}
+
+/// Back (-1) or Forward (1), also past the point where the tab was restored.
+fn go(browser: &Browser, by: isize) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    match win(w, |w| w.tab_mut(t).and_then(|t| t.keep.go(by))).flatten() {
+        Some(crate::restore::Go::Load(url)) => {
+            if let Some(f) = browser.main_frame() {
+                f.load_url(Some(&cs(&url)));
+            }
+        }
+        Some(crate::restore::Go::Native) if by < 0 => browser.go_back(),
+        Some(crate::restore::Go::Native) => browser.go_forward(),
+        None => {}
+    }
+}
+
+/// The page told where it is scrolled to and what was typed.
+pub fn set_page_kept(browser: &Browser, page: String) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    win(w, |w| w.tab_mut(t).map(|t| t.keep.page = page));
+    // Not at every pause in scrolling: a crash loses at most these seconds.
+    if !shell(|s| std::mem::replace(&mut s.keep_pending, true)) {
+        on_ui_delayed(5000, || {
+            shell(|s| s.keep_pending = false);
+            schedule_session_save();
+        });
+    }
+}
+
+/// What a page that starts at `url` gets back, once.
+pub fn take_page_kept(browser: &Browser, url: &str) -> Option<String> {
+    let (w, t) = tab_of(browser)?;
+    win(w, |w| {
+        let keep = &mut w.tab_mut(t)?.keep;
+        let same = std::mem::take(&mut keep.back) && serde_json::from_str::<J>(&keep.page).is_ok_and(|p| p["u"] == url);
+        same.then(|| keep.page.clone())
+    })
+    .flatten()
+}
+
+pub fn page_crashed(browser: &Browser) {
+    if let Some((w, t)) = tab_of(browser) {
+        win(w, |w| w.tab_mut(t).map(|t| t.keep.back = true));
+    }
+}
+
+/// After a crash: the tabs of the last session, for the taking.
+pub fn offer_session(sess: Vec<Saved>) {
+    let Some(w) = last_window(Some(Kind::Normal)) else { return };
+    let n: usize = sess.iter().map(Saved::len).sum();
+    let what = if n == 1 { "Bring back 1 tab".to_string() } else { format!("Bring back {n} tabs") };
+    add_infobar(w, 0, "Xenon was not closed properly last time.".into(), vec![("restore", what), ("close", "✕".into())], InfobarData::Session(sess));
+}
+
+fn bring_back(win_id: u32, sess: Vec<Saved>) {
+    for w in sess {
+        w.open();
+    }
+    // The window that asked was only there to start with.
+    let only_start = win(win_id, |w| w.tabs.len() == 1 && w.spaces.list.len() < 2 && w.tabs[0].url.trim_end_matches('/') == "xenon://start").unwrap_or(false);
+    match win(win_id, |w| w.active) {
+        Some(t) if only_start => close_tab(win_id, t),
+        _ => {
+            relayout(win_id);
+            mark_dirty(win_id);
+        }
+    }
+}
+
 pub fn on_title(browser: &Browser, title: &str) {
     let Some((w, t)) = tab_of(browser) else { return };
+    note_history(browser);
     let (url, kind) = win(w, |w| {
         let tab = w.tab_mut(t);
         let url = tab.map(|tab| {
@@ -2040,8 +2147,9 @@ pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
     win(w, |w| {
         if let Some(tab) = w.tab_mut(t) {
             tab.loading = loading;
-            tab.can_back = back;
-            tab.can_fwd = fwd;
+            // Ours reach further back than Chromium's in a restored tab.
+            tab.can_back = if tab.keep.list.is_empty() { back } else { tab.keep.can(-1) };
+            tab.can_fwd = if tab.keep.list.is_empty() { fwd } else { tab.keep.can(1) };
         }
     });
     mark_dirty(w);
@@ -2419,12 +2527,12 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         }
         "back" => {
             if let Some(b) = &browser {
-                b.go_back()
+                go(b, -1)
             }
         }
         "forward" => {
             if let Some(b) = &browser {
-                b.go_forward()
+                go(b, 1)
             }
         }
         "home" => navigate(win_id, &settings::get().homepage),
@@ -3134,7 +3242,9 @@ fn account_items(b: &mut MenuBuilder, m: &Menu, win_id: u32, tab: u32) {
     let main = crate::accounts::Account { id: 0, name: "Main account".into(), ..Default::default() };
     for a in std::iter::once(main).chain(settings::get().accounts).filter(|a| a.id != now) {
         let url = url.clone();
-        let i = b.item(&sub, &a.name, None, move || open_in_account(win_id, &url, a.id, tab));
+        let i = b.item(&sub, &a.name, None, move || {
+            open_in_account(win_id, &url, a.id, tab);
+        });
         workspaces::dot(b, i, &a.color, false);
     }
     sub.add_separator();

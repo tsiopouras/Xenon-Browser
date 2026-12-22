@@ -613,7 +613,7 @@ pub(super) fn push(win_id: u32) {
         "sites": sites, "key": keys_for("toggle_panel"), "minutes": UNLOAD_MS / 60_000,
     });
     if let Some(f) = rail.browser().and_then(|b| b.main_frame()) {
-        f.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.panel({p})"))), None, 0);
+        call_page(&f, "panel", p);
     }
 }
 

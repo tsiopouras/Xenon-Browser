@@ -378,7 +378,7 @@ pub fn close(win_id: u32, refocus: bool) {
         return;
     };
     if let Some(f) = view.browser().and_then(|b| b.main_frame()) {
-        f.execute_java_script(Some(&cs("window.xenon&&xenon.close()")), None, 0);
+        shell::call_page(&f, "close", J::Null);
     }
     ctrl.set_visible(0);
     if refocus {
@@ -412,7 +412,7 @@ fn push(win_id: u32) {
     let Some(b) = view.browser().filter(|_| ready) else { return };
     View::from(&view).request_focus();
     if let Some(f) = b.main_frame() {
-        f.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.open({p})"))), None, 0);
+        shell::call_page(&f, "open", p);
     }
     if let Some(h) = b.host() {
         h.set_focus(1);

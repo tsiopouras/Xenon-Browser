@@ -10,6 +10,7 @@ use serde_json::{Value as J, json};
 use std::sync::{Arc, Mutex};
 
 const STYLE: &str = include_str!("../pages/style.css");
+const LIVE: &str = include_str!("../pages/live.js");
 const LOGO: &str = include_str!("../pages/logo.svg");
 const UI: &str = include_str!("../pages/ui.html");
 const POPUP: &str = include_str!("../pages/popup.html");
@@ -86,6 +87,7 @@ fn error(status: i32, msg: &str) -> Reply {
 fn static_route(host: &str, path: &str) -> Option<Reply> {
     Some(match (host, path) {
         (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: STYLE.as_bytes().to_vec(), favicons: false, ext: false },
+        (_, "assets/live.js") => Reply { status: 200, mime: "text/javascript", body: LIVE.as_bytes().to_vec(), favicons: false, ext: false },
         (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false, ext: false },
         ("ui", "") => Reply { favicons: true, ..page(UI) },
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },

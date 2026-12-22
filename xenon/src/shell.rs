@@ -1398,6 +1398,35 @@ pub fn focus_address(win_id: u32) {
 
 // ---------------------------------------------------------------- State push
 
+thread_local! {
+    /// Xenon's own pages (browser id) that have not confirmed a push yet: what they should be showing, and its number.
+    static UNHEARD: RefCell<std::collections::HashMap<i32, (u64, &'static str, J)>> = RefCell::default();
+    /// Pages that have: pushes reach them.
+    static LIVE: RefCell<std::collections::HashSet<i32>> = RefCell::default();
+    static CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Call `xenon.<name>(arg)` in one of Xenon's own pages. A page that is not reachable yet fetches it (pages/live.js).
+pub(crate) fn call_page(frame: &Frame, name: &'static str, arg: J) {
+    frame.execute_java_script(Some(&cs(&format!("window.xenon&&(xenon.live=1,xenon.{name}({arg}))"))), None, 0);
+    if let Some(id) = frame.browser().map(|b| b.identifier()).filter(|id| LIVE.with_borrow(|l| !l.contains(id))) {
+        CALLS.set(CALLS.get() + 1);
+        UNHEARD.with_borrow_mut(|u| u.insert(id, (CALLS.get(), name, arg)));
+    }
+}
+
+fn page_call(browser_id: i32, cmd: &J) -> Option<J> {
+    match cmd["cmd"].as_str()? {
+        "live" => {
+            UNHEARD.with_borrow_mut(|u| u.remove(&browser_id));
+            LIVE.with_borrow_mut(|l| l.insert(browser_id));
+            Some(J::Null)
+        }
+        "pull" => Some(UNHEARD.with_borrow(|u| u.get(&browser_id).filter(|c| Some(c.0) != cmd["seq"].as_u64()).map_or(J::Null, |(seq, name, arg)| json!({"seq": seq, "fn": name, "arg": arg})))),
+        _ => None,
+    }
+}
+
 pub fn mark_dirty(win_id: u32) {
     let schedule = shell(|s| {
         if !s.dirty.contains(&win_id) {
@@ -1421,7 +1450,7 @@ fn flush() {
         sidepanel::push(id);
         win(id, |w| w.focus_address = false);
         if let Some(frame) = ui.and_then(|u| u.browser()).and_then(|b| b.main_frame()) {
-            frame.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.state({state})"))), None, 0);
+            call_page(&frame, "state", state);
         }
     }
 }
@@ -1621,9 +1650,9 @@ fn push_popup(win_id: u32) {
         return;
     };
     let s = settings::get();
-    let js = format!("window.xenon&&xenon.popup({})", json!({"items": items, "selected": sel, "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent}));
+    let p = json!({"items": items, "selected": sel, "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent});
     if let Some(f) = view.and_then(|v| v.browser()).and_then(|b| b.main_frame()) {
-        f.execute_java_script(Some(&cs(&js)), None, 0);
+        call_page(&f, "popup", p);
     }
     mark_dirty(win_id);
 }
@@ -2144,6 +2173,8 @@ pub fn do_close(browser: &Browser) -> i32 {
 }
 
 pub fn on_before_close(browser: &Browser) {
+    UNHEARD.with_borrow_mut(|u| u.remove(&browser.identifier()));
+    LIVE.with_borrow_mut(|l| l.remove(&browser.identifier()));
     let r = tab_of(browser);
     unregister_browser(browser.identifier());
     if let Some((w, t)) = r {
@@ -2785,9 +2816,8 @@ fn push_menu(win_id: u32) {
     p["theme"] = json!(if s.force_dark_pages { "dark" } else { s.theme.as_str() });
     p["accent"] = json!(s.accent);
     p["kind"] = json!(kind);
-    let js = format!("window.xenon&&xenon.menu({p})");
     if let Some(f) = view.browser().and_then(|b| b.main_frame()) {
-        f.execute_java_script(Some(&cs(&js)), None, 0);
+        call_page(&f, "menu", p);
     }
     focus_menu(win_id);
 }
@@ -3163,6 +3193,9 @@ pub fn bookmark_folder_menu(win_id: u32, folder: u64, x: i32, y: i32) {
 // ---------------------------------------------------------------- UI commands (from xenon://ui)
 
 pub fn ui_command(browser_id: i32, cmd: &J) -> J {
+    if let Some(r) = page_call(browser_id, cmd) {
+        return r;
+    }
     let Some((win_id, role)) = find_browser(browser_id) else { return json!({"error": "no window"}) };
     if role == Role::SideBar {
         return sidepanel::command(win_id, cmd);

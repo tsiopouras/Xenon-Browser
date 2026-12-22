@@ -43,5 +43,6 @@ window.xenon = {
 document.addEventListener('mousedown', e => { const it = e.target.closest('.item'); if (it) { e.preventDefault(); send('suggest_pick', {index: +it.dataset.i}); } });
 send('ready');
 </script>
+<script src="/assets/live.js"></script>
 </body>
 </html>

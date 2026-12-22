@@ -94,5 +94,6 @@ grip.addEventListener('lostpointercapture', end);
 grip.addEventListener('keydown', e => { const d = {ArrowLeft: -20, ArrowRight: 20}[e.key]; if (d) { e.preventDefault(); send('width', {w: S.width + d * dir(), done: true}); } });
 fetch('/api/ui', {method: 'POST', body: '{"cmd":"ready"}'});
 </script>
+<script src="/assets/live.js"></script>
 </body>
 </html>

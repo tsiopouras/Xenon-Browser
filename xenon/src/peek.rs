@@ -6,7 +6,7 @@
 //! that is in no tab list, so extensions, the session file and the memory saver never see it, and
 //! "Open as tab" moves the same view, with everything typed in it, into the window.
 
-use crate::app::{cs, on_ui, on_ui_delayed};
+use crate::app::{on_ui, on_ui_delayed};
 use crate::shell::{self, Kind, Role, Tab};
 use crate::settings;
 use cef::*;
@@ -132,7 +132,7 @@ fn draw(win_id: u32, view: &BrowserView, (x, y, w, h): (i32, i32, i32, i32)) {
     let p = json!({"card": [x, y, w, h], "kind": kind.name(), "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() },
         "reduced": s.reduced_motion, "key": shell::keys_for("peek_tab")});
     if let Some(f) = view.browser().and_then(|b| b.main_frame()) {
-        f.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.peek({p})"))), None, 0);
+        shell::call_page(&f, "peek", p);
     }
 }
 

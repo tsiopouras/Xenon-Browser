@@ -32,6 +32,9 @@ New:
   whole, with Unload and Close buttons. Tabs that share a process share one figure.
 * Memory limit (Settings › Performance, off by default): above 1, 2, 4 or 8 GB, Xenon unloads unused tabs one by one, the
   longest unused first, to stay near it. Tabs on screen, used in the last minute, playing, or holding typed text stay.
+* Side panel (Alt+Shift+B; right-click a tab or link, or main menu › More tools): keep a chat, music or notes site open
+  in a narrow column beside your tabs. Drag its edge to resize it. A closed panel's page unloads after 3 minutes unless
+  it plays sound, holds typed text, or you chose Keep running.
 * Tidy old tabs (off by default, Settings › Tabs): tabs not opened for a day, 3 days, a week or a month are closed
   and kept under History › Tidied tabs. Pinned and grouped tabs and pages with unsaved typing stay.
 * Mouse gestures (off by default, Settings › Mouse gestures): hold the right button, drag and release to go back or

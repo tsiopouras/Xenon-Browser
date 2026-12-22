@@ -100,11 +100,12 @@ pub fn on_page(b: &Browser, m: &ProcessMessage) {
     let text = m.argument_list().map(|a| us(&a.string(0))).unwrap_or_default();
     let s = settings::get();
     let Some((win, tab)) = shell::tab_of(b).filter(|_| s.mouse_gestures) else { return };
-    if shell::win(win, |w| w.page().map(|t| t.id)).flatten() != Some(tab) {
+    let panel = shell::find_browser(b.identifier()).is_some_and(|x| matches!(x.1, shell::Role::Panel(_)));
+    if !panel && shell::win(win, |w| w.page().map(|t| t.id)).flatten() != Some(tab) {
         return; // only the page the user is looking at
     }
     if let Some((x, y)) = text.strip_prefix("menu:").and_then(|p| p.split_once(',')).and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?))) {
-        let area = shell::win(win, |w| w.page().and_then(|t| t.view.clone())).flatten().map(|v| View::from(&v).bounds_in_screen());
+        let area = shell::win(win, |w| w.tab_mut(tab).and_then(|t| t.view.clone())).flatten().map(|v| View::from(&v).bounds_in_screen());
         if let (Some(a), Some(h)) = (area, b.host()) {
             let e = MouseEvent { x: x as i32 - a.x, y: y as i32 - a.y, modifiers: 0 };
             h.send_mouse_click_event(Some(&e), MouseButtonType::RIGHT, 0, 1);
@@ -113,7 +114,11 @@ pub fn on_page(b: &Browser, m: &ProcessMessage) {
     } else if let Some(a) = action(&s, &text).map(String::from) {
         MADE.set(Some(Instant::now()));
         on_ui(move || {
-            shell::run_action(win, &a);
+            if panel {
+                shell::sidepanel::run_action(win, &a);
+            } else {
+                shell::run_action(win, &a);
+            }
         });
     }
 }

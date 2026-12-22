@@ -411,6 +411,7 @@ function renderBars() {
   $('bm').innerHTML = S.bookmarks_bar.map(b => `<button data-id="${b.id}" data-url="${esc(b.url || '')}" ${b.folder ? 'data-folder="1"' : ''} title="${esc(b.title)}${b.url ? '\n' + esc(b.url) : ''}">${b.folder ? ICON.folder : `<span class="fav">${esc((b.title || '?')[0])}</span>`}<span>${esc(b.title)}</span></button>`).join('');
   $('infos').innerHTML = S.infobars.map(b => `<div class="info row" data-id="${b.id}"><span class="txt">${esc(b.text)}</span>${b.actions.map((a, i) => `<button data-action="${a.id}" class="${i === 0 ? 'primary' : ''}${a.id === 'close' ? ' x' : ''}" ${a.id === 'close' ? 'aria-label="Dismiss"' : ''}>${esc(a.label)}</button>`).join('')}</div>`).join('');
   $('find').hidden = !S.find_open;
+  $('findq').placeholder = S.find_panel ? 'Find in side panel' : 'Find in page';
   const f = S.page.find;
   $('findcount').textContent = $('findq').value ? (f && f.count ? `${f.index} of ${f.count}` : 'No matches') : '';
   const d = S.downloads;

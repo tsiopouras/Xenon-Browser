@@ -335,6 +335,8 @@ wrap_focus_handler! {
                 Some((_, shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack)) => true,
                 // A preview still opening gets the keyboard when it is shown.
                 Some((w, shell::Role::Peek(_))) => !crate::peek::on_screen(w),
+                // Nor may a site loading in the side panel take it from the tab.
+                Some((w, shell::Role::Panel(_))) => !shell::sidepanel::focused(w),
                 _ => false,
             });
             (overlay && source == FocusSource::NAVIGATION) as i32
@@ -385,7 +387,7 @@ wrap_client! {
 }
 
 fn is_ui_browser(b: &Browser) -> bool {
-    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack)))
+    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack | shell::Role::SideBar)))
 }
 
 wrap_request_handler! {
@@ -413,7 +415,7 @@ wrap_request_handler! {
             if target.starts_with("xenon://") && link && (current.starts_with("http") || current.starts_with("file")) {
                 return 1;
             }
-            if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_) | shell::Role::Peek(_)))) {
+            if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_) | shell::Role::Peek(_) | shell::Role::Panel(_)))) {
                 return 1;
             }
             // Outside Tor windows an .onion address can never load: offer a Tor window instead.
@@ -537,11 +539,11 @@ wrap_keyboard_handler! {
                     if shell::escape_fullscreen(win) {
                         return 1;
                     }
-                    if matches!(role, shell::Role::Tab(_) | shell::Role::Peek(_)) && crate::reader::close(browser) {
+                    if matches!(role, shell::Role::Tab(_) | shell::Role::Peek(_) | shell::Role::Panel(_)) && crate::reader::close(browser) {
                         return 1;
                     }
                     // Not from the toolbar: there Escape leaves the address or find box.
-                    if role != shell::Role::Ui && crate::peek::is_open(win) {
+                    if !matches!(role, shell::Role::Ui | shell::Role::Panel(_) | shell::Role::SideBar) && crate::peek::is_open(win) {
                         on_ui(move || {
                             crate::peek::close(win);
                         });
@@ -552,11 +554,15 @@ wrap_keyboard_handler! {
             let Some(acc) = shortcuts::accelerator(event.modifiers, event.windows_key_code) else { return 0 };
             let map = shortcuts::effective(&settings::get().shortcuts);
             let Some(action) = map.get(&acc) else { return 0 };
-            let Some((win, _)) = shell::find_browser(browser.identifier()) else { return 0 };
+            let Some((win, role)) = shell::find_browser(browser.identifier()) else { return 0 };
             let action = action.clone();
             // Run after the key event returns (actions may close this browser).
             on_ui(move || {
-                shell::run_action(win, &action);
+                if matches!(role, shell::Role::Panel(_) | shell::Role::SideBar) {
+                    shell::sidepanel::run_action(win, &action);
+                } else {
+                    shell::run_action(win, &action);
+                }
             });
             1
         }
@@ -569,6 +575,7 @@ const M_INCOGNITO: i32 = 26503;
 const M_TOR: i32 = 26504;
 const M_COPY_LINK: i32 = 26505;
 const M_PEEK: i32 = 26506;
+const M_PANEL: i32 = 26507;
 const M_IMAGE_TAB: i32 = 26510;
 const M_IMAGE_SAVE: i32 = 26511;
 const M_IMAGE_COPY: i32 = 26512;
@@ -603,6 +610,9 @@ wrap_context_menu_handler! {
                 add(M_NEW_TAB, "Open link in new tab");
                 if crate::peek::can_peek(&link) {
                     add(M_PEEK, "Peek at link");
+                }
+                if shell::kind_of_browser(browser) == Kind::Normal && shell::sidepanel::can_open(&link) && shell::tab_of(browser).is_none_or(|(w, t)| shell::account_of(w, t) == 0) {
+                    add(M_PANEL, "Open link in side panel");
                 }
                 add(M_NEW_WINDOW, "Open link in new window");
                 add(M_INCOGNITO, "Open link in incognito window");
@@ -656,6 +666,11 @@ wrap_context_menu_handler! {
             let src = us(&params.source_url());
             match command_id {
                 M_NEW_TAB => shell::open_in_new_tab_of(browser, &link, false),
+                M_PANEL => {
+                    if let Some((w, _)) = shell::find_browser(browser.identifier()) {
+                        shell::sidepanel::open(w, &link, "");
+                    }
+                }
                 M_PEEK => {
                     if let Some((w, _)) = shell::tab_of(browser) {
                         crate::peek::open(w, &link);

@@ -3131,6 +3131,8 @@ pub fn on_browser_focus(browser: &Browser) {
 fn menu_pick(win_id: u32, id: i32) {
     let f = win(win_id, |w| w.menu_actions.iter().find(|(i, _)| *i == id).map(|(_, f)| f.clone())).flatten();
     hide_menu(win_id);
+    // The keyboard was in the menu. Give it back first, so that shortcuts work and what was picked can take it again.
+    focus_page(win_id);
     if let Some(f) = f {
         f();
     }

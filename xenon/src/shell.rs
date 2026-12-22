@@ -543,6 +543,8 @@ wrap_window_delegate! {
                 hide_menu(self.win_id);
                 close_ext_popup(self.win_id);
                 crate::cmdbar::close(self.win_id, true);
+            } else {
+                crate::sync::check_file();
             }
             mark_dirty(self.win_id);
         }

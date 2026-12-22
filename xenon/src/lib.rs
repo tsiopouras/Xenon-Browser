@@ -16,6 +16,7 @@ pub mod shell;
 pub mod shields;
 pub mod shortcuts;
 pub mod store;
+pub mod sync;
 pub mod vault;
 pub mod tor;
 pub mod update;
@@ -140,6 +141,7 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
     settings::init(&root);
     if std::env::var_os("XENON_SKIP_STORE").is_none() { store::init(&root, settings::get().history_days); }
     vault::init(&root);
+    sync::init(&root);
     shields::init(&install_dir().join("lists"), &root.join("lists"));
     #[cfg(windows)]
     tor::init(install_dir().join("tor").join("arti.exe"), root.join("tor"));

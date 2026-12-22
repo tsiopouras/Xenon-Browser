@@ -381,7 +381,19 @@ pub fn bookmarks<R>(f: impl FnOnce(&mut Bookmarks) -> R) -> R {
     if let Ok(json) = serde_json::to_vec(&*b) {
         write_atomic("bookmarks.json", &json);
     }
+    crate::sync::changed();
     r
+}
+
+/// For sync: writes only if `f` says it changed something.
+pub fn bookmarks_if(f: impl FnOnce(&mut Bookmarks) -> Result<bool, String>) -> Result<bool, String> {
+    let mut g = BOOKMARKS.lock().unwrap();
+    let b = g.get_or_insert_with(Bookmarks::new);
+    let changed = f(b)?;
+    if let (true, Ok(json)) = (changed, serde_json::to_vec(&*b)) {
+        write_atomic("bookmarks.json", &json);
+    }
+    Ok(changed)
 }
 
 pub fn bookmarks_read<R>(f: impl FnOnce(&Bookmarks) -> R) -> R {

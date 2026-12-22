@@ -53,7 +53,7 @@ details[open] summary::before{transform:rotate(45deg)}
 .kbd{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--hover);padding:3px 8px;border-radius:7px}
 .inline{display:flex;gap:8px;align-items:center}
 input[type=text],select{border-radius:9px;min-width:200px}
-button{border-radius:9px}
+button{border-radius:9px;white-space:nowrap}
 .seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--hover);gap:2px}
 .seg button{border:0;background:none;border-radius:8px;padding:5px 12px;font-size:12.5px;color:var(--muted)}
 .seg button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.1)}
@@ -224,9 +224,7 @@ const sections = [
     openRow('Manage extensions', 'xenon://extensions', 'Install Chrome extensions from the Chrome Web Store, turn them on or off, open their options.'),
   ]],
   ['profiles', 'Profiles', profileRows],
-  ['sync', 'Synchronization', () => [
-    note('Not available yet: Xenon has no sync server. To move data, export bookmarks (Bookmark manager) and make an encrypted vault backup (Passwords), then import them in the other Xenon.'),
-  ]],
+  ['sync', 'Sync', syncRows],
   ['performance', 'Performance', () => [
     toggle('memory_saver', 'Unload inactive tabs'),
     toggle('hardware_acceleration', 'Use hardware acceleration', 'Takes effect after restarting Xenon.'),
@@ -332,6 +330,65 @@ function profileRows() {
     el('div', {className: 'row col'}, label('Profiles', 'Each profile has separate bookmarks, history, cookies, passwords, extensions, settings and sessions.'), list),
     row('New profile', null, el('div', {className: 'inline'}, name, el('button', {textContent: 'Create and open', onclick: () => act('open_profile', {name: name.value}).then(() => setTimeout(reload, 800))}))),
   ];
+}
+// Sync: `syncTo` = the folder just picked, before sync is on.
+let syncTo = null;
+const SYNC = [['bookmarks', 'Bookmarks'],
+  ['settings', 'Settings, filter rules and shortcuts', 'Look, layout, start page, privacy and Shields. Not folders, VPN, site permissions or anything else that belongs to one PC.'],
+  ['passwords', 'Passwords and secure notes', 'Only while your vault is unlocked. Each PC keeps its own master password; in the sync file they are protected by the passphrase.']];
+function syncRows() {
+  const s = st.sync, rows = [];
+  const done = msg => r => { if (!r.error) { syncTo = null; toast(msg); } return reload(); };
+  const pass = (l, ac) => el('input', {type: 'password', ariaLabel: l, placeholder: l, autocomplete: ac, style: 'min-width:200px'});
+  // Waits show on the button: the passphrase is slow to check on purpose, and a folder can be a network drive.
+  const busy = (b, p) => { b.disabled = true; b.textContent = 'Working…'; return p; };
+  const box = (k, t, d, on) => row(t, d, el('input', {type: 'checkbox', className: 'switch', id: 'sync-' + k, checked: on, ariaLabel: t}));
+  const include = () => Object.fromEntries(SYNC.map(([k]) => [k, document.getElementById('sync-' + k).checked]));
+  if (!s.on) {
+    const pick = () => act('sync_pick_folder').then(r => { if (r.path) { syncTo = r; reload(); } });
+    if (!syncTo) return [
+      btnRow('Sync between your PCs', 'Choose folder…', pick, 'Xenon keeps one encrypted file in a folder of yours, such as OneDrive, Dropbox or a USB stick. Every PC that uses the same folder and passphrase stays in step. There is no Xenon server.'),
+    ];
+    const p1 = pass('Passphrase', syncTo.exists ? 'off' : 'new-password'), p2 = pass('Repeat passphrase', 'new-password');
+    const go = el('button', {className: 'primary', textContent: 'Turn on sync'});
+    go.onclick = () => {
+      if (!syncTo.exists && p1.value !== p2.value) return toast('The passphrases do not match.');
+      const inc = include();
+      busy(go, act('sync_set_up', {folder: syncTo.path, pass: p1.value, include: inc})).then(r => { if (r.error) { go.disabled = false; go.textContent = 'Turn on sync'; } else done('Sync is on')(r); });
+    };
+    p1.onkeydown = p2.onkeydown = e => { if (e.key === 'Enter') go.click(); };
+    return [
+      row('Folder', syncTo.path, el('button', {textContent: 'Change…', onclick: pick})),
+      row('Passphrase', syncTo.exists ? 'This folder already has a Xenon sync file. Enter its passphrase. Bookmarks from both PCs are combined; where settings differ, the ones in the file are used.'
+        : 'At least 10 characters, for example four random words. Write it down: a forgotten passphrase can’t be recovered, by anyone.',
+        el('div', {className: 'inline', style: 'flex-direction:column'}, p1, syncTo.exists ? null : p2)),
+      ...SYNC.map(([k, t, d]) => box(k, t, d, k !== 'passwords')),
+      row('', null, el('div', {className: 'inline'}, el('button', {textContent: 'Cancel', onclick: () => { syncTo = null; render(); }}), go)),
+    ];
+  }
+  if (s.need_pass) {
+    const p = pass('Passphrase', 'off'), b = el('button', {className: 'primary', textContent: 'Continue'});
+    b.onclick = () => busy(b, act('sync_pass', {pass: p.value})).then(r => { if (r.error) { b.disabled = false; b.textContent = 'Continue'; } else done('Synced')(r); });
+    p.onkeydown = e => { if (e.key === 'Enter') b.click(); };
+    rows.push(row('Sync is waiting for your passphrase', s.error || 'Nothing is synced until you enter it.', el('div', {className: 'inline'}, p, b)));
+  } else {
+    const b = el('button', {textContent: 'Sync now'});
+    b.onclick = () => busy(b, act('sync_now')).then(done('Synced'));
+    const last = s.last ? 'Last synced ' + new Date(s.last * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) + '.' : 'Not synced yet.';
+    rows.push(row(s.error ? 'Sync is paused' : 'Sync is on', s.error ? s.error + ' ' + last : last, b));
+  }
+  rows.push(row('Folder', s.folder, null));
+  SYNC.forEach(([k, t, d]) => {
+    const wait = k === 'passwords' && s.passwords && !st.vault.unlocked;
+    const r = box(k, t, wait ? (st.vault.exists ? 'Waiting: they sync once you unlock your vault.' : 'Waiting: set up the password manager on this PC first.') : d, s[k]);
+    r.querySelector('input').onchange = () => act('sync_include', {include: include()}).then(reload);
+    rows.push(r);
+  });
+  if (s.backups) rows.push(btnRow('Backups', 'Open folder', () => act('open_folder', {which: 'sync-backups'}), 'What this PC had before a sync changed or removed something, the last 10 times. Bookmarks can be brought back with Import file… in the bookmark manager.'));
+  rows.push(row('Turn off sync', 'Everything on this PC stays. Other PCs keep syncing unless you delete the file.', el('div', {className: 'inline'},
+    el('button', {textContent: 'Turn off', onclick: () => act('sync_off').then(done('Sync is off'))}),
+    el('button', {className: 'link', textContent: 'Turn off and delete the file', onclick: () => { if (confirm('Delete the sync file too? Your other PCs keep their data but stop syncing.')) act('sync_off', {delete_file: true}).then(done('Sync is off')); }}))));
+  return rows;
 }
 function shortcutRows() {
   const list = el('div', {className: 'list'});

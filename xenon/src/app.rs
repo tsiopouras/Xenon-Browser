@@ -249,6 +249,7 @@ wrap_browser_process_handler! {
                 update_failed();
             }
             on_ui_delayed(1_500, crate::ext::start_all);
+            on_ui_delayed(2_000, crate::sync::start);
             schedule_stats_flush();
         }
 

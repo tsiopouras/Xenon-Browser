@@ -210,7 +210,7 @@ class Browser : Activity() {
 
     private fun Sheet.item(title: String, sub: String? = null, icon: String? = null, checked: Boolean? = null, action: () -> Unit) = list.addView(ui.row(title, sub, icon, checked) { close(); action() })
 
-    private fun showAddress() = sheet("Search or enter address") {
+    private fun showAddress(): Unit = sheet("Search or enter address") {
         val field = EditText(this@Browser).apply {
             setText(tab.url); setTextColor(ui.fg); setHintTextColor(ui.muted); hint = "Search or enter address"; textSize = 17f; background = ui.round(ui.card, 24); setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(12))
             minHeight = ui.dp(52); isSingleLine = true; setSelectAllOnFocus(true)
@@ -236,7 +236,7 @@ class Browser : Activity() {
         field.post { getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
     }
 
-    private fun showTabs() = sheet("Tabs") {
+    private fun showTabs(): Unit = sheet("Tabs") {
         val private = tab.private
         Tabs.all.filter { it.private == private }.forEach { t ->
             list.addView(ui.row(t.name, if (t.isStart) null else host(t.url), if (t.private) Icon.PRIVATE else Icon.GLOBE, end = ui.button(Icon.CLOSE, "Close ${t.name}") { close(t); if (sheet != null) showTabs() }) { close(); show(t) }.apply {
@@ -251,7 +251,7 @@ class Browser : Activity() {
         })
     }
 
-    private fun showMenu() = sheet("Menu") {
+    private fun showMenu(): Unit = sheet("Menu") {
         val t = tab; val web = t.web; val site = !t.isStart && t.url.startsWith("http")
         if (site) {
             val marked = Store.isBookmarked(t.url)

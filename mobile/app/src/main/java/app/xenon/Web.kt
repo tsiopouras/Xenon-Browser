@@ -67,7 +67,7 @@ fun forgetPrivate() {
     store.getProfile(PRIVATE)?.run { cookieManager.removeAllCookies(null); webStorage.deleteAllData(); geolocationPermissions.clearAll() }
 }
 
-@SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
+@SuppressLint("SetJavaScriptEnabled", "RequiresFeature", "RestrictedApi") // RestrictedApi: hiding the app's name from sites is only offered this way
 fun Browser.newWeb(tab: Tab): WebView {
     val dark = Store.on("dark_pages", false) || ui.dark
     val web = WebView(ContextThemeWrapper(this, if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar))

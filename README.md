@@ -7,7 +7,7 @@ Xenon is a desktop web browser for Windows. Pages are rendered by the real Chrom
 to the address bar, bookmarks, history, downloads, password vault, ad blocking, Tor, VPN control
 and settings, is Xenon's own and written in Rust.
 
-Made by Tramis, Gvnx and Claude.
+Made by Gvnx and Claude.
 
 ---
 

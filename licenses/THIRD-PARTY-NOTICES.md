@@ -62,6 +62,9 @@ Page translation (all MPL-2.0, https://www.mozilla.org/MPL/2.0/), unchanged file
 | psl | 2.1.281 | MIT/Apache-2.0 | https://github.com/addr-rs/psl |
 | psl-types | 2.0.11 | MIT/Apache-2.0 | https://github.com/addr-rs/psl-types |
 | qrcodegen | 1.8.0 | MIT | https://www.nayuki.io/page/qr-code-generator-library |
+| AndroidX WebKit and Core (Android app) | 1.12.1, 1.15.0 | Apache-2.0 | https://developer.android.com/jetpack/androidx |
+| Kotlin standard library (Android app) | 2.0.21 | Apache-2.0 | https://kotlinlang.org |
+| jni (Android app) | 0.21.1 | MIT or Apache-2.0 | https://github.com/jni-rs/jni-rs |
 | quote | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote |
 | rand_core | 0.6.4 | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
 | regex | 1.13.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |

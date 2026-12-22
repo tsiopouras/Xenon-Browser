@@ -23,6 +23,9 @@ Made by Gvnx and Claude.
 * **Linux:** `sudo apt install ./xenon-browser_1.6.0_amd64.deb` on Debian, Ubuntu, Mint and the like (64-bit). Pages run in
   Chromium's sandbox. There is no VPN control on Linux, and Xenon tells you about updates but does not install them.
 
+* **Android:** open `Xenon-Android.apk` on a phone with Android 8 or newer (64-bit). A first, smaller version, around the
+  phone's own Chromium; see [mobile/README.md](mobile/README.md).
+
 Your data lives in `%LOCALAPPDATA%\Xenon\Profiles\<profile>` (Linux: `~/.config/Xenon/Profiles/<profile>`).
 
 ## The interface

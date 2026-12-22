@@ -2090,7 +2090,7 @@ pub fn offer_session(sess: Vec<Saved>) {
     let Some(w) = last_window(Some(Kind::Normal)) else { return };
     let n: usize = sess.iter().map(Saved::len).sum();
     let what = if n == 1 { "Bring back 1 tab".to_string() } else { format!("Bring back {n} tabs") };
-    add_infobar(w, 0, "Xenon was not closed properly last time.".into(), vec![("restore", what), ("close", "✕".into())], InfobarData::Session(sess));
+    add_infobar(w, 0, "Your tabs from last time are still here.".into(), vec![("restore", what), ("close", "✕".into())], InfobarData::Session(sess));
 }
 
 fn bring_back(win_id: u32, sess: Vec<Saved>) {
@@ -2328,6 +2328,12 @@ pub fn theme_changed() {
     }
 }
 
+pub fn close_window(win_id: u32) {
+    if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
+        w.close();
+    }
+}
+
 pub fn refresh_all() {
     let vertical = settings::get().vertical_tabs;
     for id in window_ids() {
@@ -2451,11 +2457,7 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         }
         "peek_tab" => crate::peek::to_tab(win_id, false),
         "peek_split" => crate::peek::to_tab(win_id, true),
-        "close_window" => {
-            if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
-                w.close();
-            }
-        }
+        "close_window" => close_window(win_id),
         "translate_page" => {
             if let Some(b) = &browser {
                 crate::translate::toggle(b);

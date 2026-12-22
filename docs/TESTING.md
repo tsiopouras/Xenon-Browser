@@ -1,6 +1,6 @@
 # Testing
 
-## Unit tests (26)
+## Unit tests
 
 ```bash
 CEF_PATH=... cargo test --release --lib -p xenon
@@ -33,7 +33,10 @@ The real browser runs under Xvfb and is driven through Chrome DevTools (a page-l
 
 ## Windows
 
-Not executed in this delivery (no Windows machine; Wine is broken in the build container). Static checks:
-x64 PE, `RunWinMain` exported, imports limited to Windows system DLLs and `libcef.dll`, no VC++ runtime,
-and the icon and version resources present. Please run through `docs/FEATURES.md` on Windows,
-especially the default-browser registration, the installer and uninstaller, and the WireGuard control.
+```bash
+scripts/test-on-windows.sh path/to/Xenon-Setup.exe
+```
+
+This installs Xenon on a Windows Server 2025 computer of GitHub Actions and runs `tests/windows/run.mjs`: real
+mouse and keyboard input, real websites, Tor, an update and the uninstaller. Results and pictures go to the
+branch `windows-test-results`. Not covered: WireGuard, and an ordinary Windows 10 or 11 PC.

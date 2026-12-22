@@ -1,0 +1,34 @@
+# Installs a finished Xenon on a real Windows and uses it (tests/windows/run.mjs). Runs when scripts/test-on-windows.sh
+# pushes the installer, in pieces, to the branch "windows-test"; the results come back on "windows-test-results".
+name: Windows test
+on:
+  push:
+    branches: [windows-test]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Put the installer together and check it
+        shell: bash
+        run: |
+          cat setup/Xenon-Setup.exe.* > Xenon-Setup.exe
+          sha256sum -c setup/SHA256SUMS.txt
+      - name: Use Xenon
+        shell: bash
+        run: node tests/windows/run.mjs Xenon-Setup.exe results
+      - name: Hand back the results
+        if: always()
+        shell: bash
+        run: |
+          cd results
+          git init -q -b windows-test-results
+          git add -A
+          git -c user.name=windows-test -c user.email=noreply@xenonbrowser.pages.dev commit -q -m "Windows test of ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" windows-test-results

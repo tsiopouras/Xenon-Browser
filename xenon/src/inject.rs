@@ -34,6 +34,17 @@ pub const POPOUT_JS: &str = "(async()=>{if(document.pictureInPictureElement)retu
 const area=v=>v.clientWidth*v.clientHeight*(v.paused?1:1e6),v=[...document.querySelectorAll('video')].filter(v=>v.readyState>0).sort((a,b)=>area(b)-area(a))[0];\
 if(v){v.disablePictureInPicture=false;await v.requestPictureInPicture()}})()";
 
+/// A page without a background of its own shows the view's, which is dark while Xenon is (so that nothing flashes
+/// white): its black text could not be read. Such a page gets the white every browser gives it, for as long as it
+/// sets nothing else and its text is dark.
+const PAPER_JS: &str = "(()=>{const s=new CSSStyleSheet();s.replaceSync('html{background-color:#fff}');let t=0;\
+const put=v=>{if(v===document.adoptedStyleSheets.includes(s))return;document.adoptedStyleSheets=v?[...document.adoptedStyleSheets,s]:document.adoptedStyleSheets.filter(x=>x!==s)};\
+const bare=e=>{const c=getComputedStyle(e);return c.backgroundImage==='none'&&/^rgba\\(0, 0, 0, 0\\)$|^transparent$/.test(c.backgroundColor)};\
+const look=()=>{t=0;const h=document.documentElement,b=document.body;if(!h||!b)return;s.disabled=true;const dark=(getComputedStyle(b).color.match(/[\\d.]+/g)||[]).slice(0,3).reduce((a,v)=>a+ +v,0)<330;const need=dark&&bare(h)&&bare(b);s.disabled=false;put(need)};\
+const soon=()=>{t||=requestAnimationFrame(look)};\
+const start=()=>{look();new MutationObserver(soon).observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});if(document.body)new MutationObserver(soon).observe(document.body,{attributes:true,attributeFilter:['class','style']});new MutationObserver(soon).observe(document.head||document.documentElement,{childList:true})};\
+if(document.body)start();else addEventListener('DOMContentLoaded',start,{once:true});addEventListener('load',soon,true)})()";
+
 /// True when unloading the page would interrupt or lose something.
 /// shortcut: main frame only, and frameworks that mirror typing into the value attribute look unchanged;
 /// track input events per frame if that loses someone's text.
@@ -186,7 +197,9 @@ pub fn script_for(cfg: &J, url: &str, main_frame: bool) -> Option<String> {
     if cfg["gpc"].as_bool() == Some(true) {
         js.push_str("try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:()=>true,configurable:true});}catch(e){}\n");
     }
-    let _ = main_frame;
+    if main_frame && web {
+        js.push_str(&format!("try{{{PAPER_JS}}}catch(e){{}}\n"));
+    }
     (!js.is_empty()).then_some(js)
 }
 
@@ -357,6 +370,6 @@ mod tests {
         assert!(script_for(&cfg, "about:blank", false).is_some());
         assert!(script_for(&cfg, "xenon://settings/", true).is_none());
         assert!(script_for(&cfg, "devtools://devtools/", true).is_none());
-        assert!(script_for(&json!({"fp": null, "gpc": false, "ext": []}), "https://a.example/", true).is_none());
+        assert!(script_for(&json!({"fp": null, "gpc": false, "ext": []}), "https://a.example/", false).is_none());
     }
 }

@@ -64,7 +64,7 @@ input and inspected through the DevTools protocol:
 | Shields | Brave's Rust `adblock` engine with EasyList, EasyPrivacy, uBlock Origin's lists (filters, quick fixes, unbreak, privacy, badware), URLhaus and phishing lists bundled; uBlock Origin's scriptlets (`##+js`, e.g. YouTube) and redirect resources; network blocking; cosmetic filtering (site-specific and generic); cookie pop-ups hidden, never accepted (EasyList Cookie, uBlock Origin annoyances); custom rules; per-site toggle; real per-page and total counters |
 | Privacy | No background traffic to Google while idle (measured, see [docs/PRIVACY.md](docs/PRIVACY.md)); click-tracking parameters (`utm_*`, `fbclid`, `gclid`…) stripped from every navigation; no link prefetching; optional https-only mode; chosen sites forgotten when their last tab closes; private windows (in-memory profile, no history, no top sites); third-party cookie blocking; WebRTC IP protection; clear browsing data (history, downloads, cookies and site data, cache, passwords, permissions; hour / day / week / 4 weeks / all time) |
 | Permissions | Xenon prompts for camera, microphone, location, notifications and others; remembered per site; reset in Settings |
-| Tor | Tor windows run through Arti (the Tor Project's Rust Tor client), started on demand. Verified: Arti starts with Xenon's config, Xenon shows Arti's bootstrap progress, and Tor-window traffic goes to Arti's SOCKS port with no direct fallback. If Tor stops, pages fail rather than connecting directly. New identity closes Tor windows and restarts Tor |
+| Tor | Tor windows run through Arti (the Tor Project's Rust Tor client), started on demand. Verified on Windows: a Tor window connects, and check.torproject.org confirms the page came through Tor. There is no direct fallback. If Tor stops, pages fail rather than connecting directly. New identity closes Tor windows and restarts Tor |
 | Shortcuts | Every default from the brief (Ctrl+T/N/Shift+N/W/Shift+T/L/D/H/J/R, Ctrl+Tab, Ctrl+1…9, Ctrl+Shift+Delete, F11, …) plus more, all remappable or disableable in Settings |
 | This page | Screenshots of the whole page with an editor (cut out, draw, arrow, box, cover for good); reading aloud with the computer's own voices; the address as a QR code for your phone; copies to read offline; highlights with notes that are there on the next visit |
 | Restoration | Scroll position, typed text (never passwords, cards or codes) and Back/Forward come back after a restart, a crash, unloading and reopening; after a crash the last tabs are offered |
@@ -74,19 +74,17 @@ input and inspected through the DevTools protocol:
 | First run | Step-by-step setup: tab layout, look, bookmark import (Chromium family by profile, Firefox family), privacy choices, default browser |
 | Profiles | Separate profiles (each its own data and settings), opened side by side |
 
-### Built for Windows but not run on Windows in this delivery
+### Tested on Windows
 
-The build machine is Linux, and Wine in that environment is broken. The Windows binaries were
-cross-compiled and statically verified (valid x64 PE files, `RunWinMain` exported, only system DLLs
-and `libcef.dll` imported, icon and version info present), but they were **not launched on Windows**
-before delivery. The same Rust code was tested on Linux, and the Linux package was installed and run as a normal user.
+Xenon is cross-compiled on Linux, then its installer is run on Windows Server 2025 on GitHub's computers
+([tests/windows/run.mjs](tests/windows/run.mjs), started by [scripts/test-on-windows.sh](scripts/test-on-windows.sh)).
+Checked there: installing, registering as a browser, the first start, a real mouse and keyboard, menus, real
+websites, ad blocking, a page through the Tor network, that nothing stays running after a crash, and
+uninstalling while keeping your data. Everything else is tested on Linux, where the same Rust code runs, and
+the Linux package was installed and run as a normal user.
 
-Windows-only code that was compiled but not executed:
-
-* Registering as a browser (HKCU registry, `--register-browser`), detecting the default browser and
-  opening Windows *Default apps*.
-* The clipboard, UAC elevation and Explorer *Show in folder*.
-* The NSIS installer and uninstaller.
+Compiled but not run on Windows: opening *Default apps*, the UAC prompt for WireGuard, Explorer's
+*Show in folder*. Windows 10 and 11 on an ordinary PC were not tested.
 
 ### Needs external infrastructure
 
@@ -95,8 +93,6 @@ Windows-only code that was compiled but not executed:
   UAC prompt) and shows the state Windows reports. With an all-traffic configuration, WireGuard itself
   provides the kill switch and blocks DNS and IPv6 leaks. The tunnel is system-wide. Latency display and
   automatic server selection are not implemented. Not tested: there is no WireGuard server here.
-* **Tor network access:** tested up to bootstrap. This build environment cannot reach Tor relays, so
-  loading a page over Tor end to end was not observed.
 
 ### Not implemented
 

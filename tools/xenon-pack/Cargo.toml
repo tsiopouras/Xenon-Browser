@@ -1,6 +1,6 @@
 [package]
 name = "xenon-pack"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2024"
 description = "Build-host tool: brands CEF's sandbox bootstrap as Xenon.exe and assembles the Windows distribution."
 license = "MIT"

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0
+## 1.5.0 (2026-12-22)
 
 New:
 * Pop out video: a button appears in the address bar while a video plays; the video then floats above

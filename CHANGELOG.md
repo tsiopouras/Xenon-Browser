@@ -19,6 +19,8 @@ New:
 * Reader mode: a button in the address bar, F9 or the main menu shows just the article (title, author, text, images,
   code, tables) over the page. Text size, width, font and colours (like Xenon, light, sepia, dark) are remembered. Esc goes back to
   the page as you left it. Videos and embedded players are left out.
+* Mouse gestures (off by default, Settings › Mouse gestures): hold the right button, drag and release to go back or
+  forward, open, close, reload or reopen a tab. Each can be changed; hold Shift, or list a site, to leave the right button to the page.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.

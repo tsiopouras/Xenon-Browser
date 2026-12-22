@@ -7,6 +7,7 @@
 pub mod app;
 pub mod cmdbar;
 pub mod ext;
+pub mod gestures;
 pub mod inject;
 pub mod pages;
 pub mod peek;

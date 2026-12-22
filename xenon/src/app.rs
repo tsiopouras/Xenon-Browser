@@ -628,6 +628,14 @@ wrap_context_menu_handler! {
             model.add_item(M_INSPECT, Some(&cs("Inspect")));
         }
 
+        fn run_context_menu(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _params: Option<&mut ContextMenuParams>, _model: Option<&mut MenuModel>, callback: Option<&mut RunContextMenuCallback>) -> ::std::os::raw::c_int {
+            let drop = crate::gestures::drop_menu();
+            if let (true, Some(c)) = (drop, callback) {
+                c.cancel();
+            }
+            drop as i32
+        }
+
         fn on_context_menu_command(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, command_id: ::std::os::raw::c_int, _event_flags: EventFlags) -> ::std::os::raw::c_int {
             let (Some(browser), Some(params)) = (browser, params) else { return 0 };
             let link = us(&params.link_url());

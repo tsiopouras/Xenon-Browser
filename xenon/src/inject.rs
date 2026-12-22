@@ -62,6 +62,7 @@ pub fn config(kind: Kind) -> J {
         "kind": kind.name(),
         "fp": if s.fingerprint_noise { json!(session_key()) } else { J::Null },
         "gpc": s.global_privacy_control,
+        "gestures": crate::gestures::config(&s),
         "ext": crate::ext::content_scripts(kind),
     })
 }
@@ -116,6 +117,7 @@ pub fn from_renderer(b: &Browser, m: &ProcessMessage) -> bool {
     match us(&m.name()).as_str() {
         MSG_IDLE => crate::shell::unload_if_idle(b),
         crate::reader::MSG => crate::reader::on_page(b, m),
+        crate::gestures::MSG => crate::gestures::on_page(b, m),
         MSG_VIDEO => crate::shell::on_video(b, m.argument_list().is_some_and(|a| a.bool(0) == 1)),
         _ => return false,
     }
@@ -229,6 +231,9 @@ wrap_render_process_handler! {
                 let mut exc = None;
                 ctx.eval(Some(&cs(&js)), Some(&cs("xenon://inject")), 1, Some(&mut ret), Some(&mut exc));
             }
+            if !cfg["gestures"].is_null() {
+                crate::gestures::update(f, ctx, &cfg["gestures"]);
+            }
             if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file:") {
                 // shortcut: only videos of the page itself, not of embedded players (popping those out needs a user gesture inside their frame).
                 if f.is_main() == 1 {
@@ -243,9 +248,12 @@ wrap_render_process_handler! {
             }
         }
 
-        fn on_context_released(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _context: Option<&mut V8Context>) {
+        fn on_context_released(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             if let Some(f) = frame {
                 crate::ext::context_released(f);
+            }
+            if let Some(ctx) = context {
+                crate::gestures::released(ctx);
             }
         }
 
@@ -262,6 +270,12 @@ wrap_render_process_handler! {
             if name == crate::reader::MSG {
                 if let Some(f) = frame {
                     crate::reader::on_browser(f, m);
+                }
+                return 1;
+            }
+            if name == crate::gestures::MSG {
+                if let Some(f) = frame {
+                    crate::gestures::on_browser(f, m);
                 }
                 return 1;
             }

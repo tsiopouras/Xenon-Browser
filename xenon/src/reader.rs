@@ -12,7 +12,7 @@ use serde_json::{Value as J, json};
 pub const MSG: &str = "xenon_reader";
 
 /// Mozilla's article finder, only parsed when the user opens reader mode.
-const READABILITY_JS: &str = include_str!("../pages/Readability.js");
+pub const READABILITY_JS: &str = include_str!("../pages/Readability.js");
 const READER_JS: &str = include_str!("../pages/reader.js");
 
 /// Runs once after a page has loaded (and after in-page navigation): is there one block with a few real paragraphs?

@@ -189,6 +189,7 @@ body.compact #addr{flex:0 1 400px;margin:0}
 body.compact .caption-slot{display:flex!important;height:100%}
 .reduced *{transition:none!important;animation:none!important}
 </style>
+<link rel="stylesheet" href="/assets/theme.css" id="skin">
 </head>
 <body>
 <div id="top" class="row drag">
@@ -387,7 +388,7 @@ function renderAddress() {
   if (!editing) {
     $('url').value = p.url;
     const m = /^(https?:\/\/)([^/]+)/.exec(p.url || '');
-    const name = m ? m[2].replace(/^www\./, '') : p.url.startsWith('xenon://') ? 'Xenon · ' + p.url.slice(8).split(/[/?#]/)[0] : '';
+    const name = m ? (p.saved ? 'Saved copy · ' : '') + m[2].replace(/^www\./, '') : p.url.startsWith('xenon://') ? 'Xenon · ' + p.url.slice(8).split(/[/?#]/)[0] : '';
     $('site').innerHTML = name ? `<span class="dot ${p.secure}"></span>${esc(name)}` : '';
     $('addr').classList.toggle('has-site', !!name);
   }
@@ -443,6 +444,8 @@ window.xenon = {
     // Dark pages also darkens Xenon's own bars, so the window is one consistent surface.
     root.dataset.theme = w.dark_pages ? 'dark' : w.theme;
     root.dataset.kind = w.kind;
+    const skin = '/assets/theme.css?' + (w.tint || '').slice(1);
+    if (!document.getElementById('skin').href.endsWith(skin)) document.getElementById('skin').href = skin;
     root.style.setProperty('--accent', w.kind === 'tor' ? '#a283f2' : s.ws && s.ws.color ? s.ws.color : w.kind === 'normal' && w.accent ? w.accent : '#5b6cff');
     document.body.classList.toggle('vertical', w.vertical);
     document.body.classList.toggle('compact', w.compact && !w.vertical);
@@ -539,6 +542,7 @@ new MutationObserver(() => { if (!$('find').hidden) { fq.focus(); fq.select(); }
 addEventListener('scroll', () => scrollTo(0, 0));
 send('ready');
 </script>
+<script src="/assets/live.js"></script>
 <div id="glass" aria-hidden="true"></div>
 </body>
 </html>

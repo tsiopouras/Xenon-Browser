@@ -35,6 +35,7 @@ hr{width:18px;border:0;border-top:1px solid var(--line);margin:6px 0;flex:none}
 .reduced *{transition:none!important;animation:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
+<link rel="stylesheet" href="/assets/theme.css" id="skin">
 </head>
 <body role="toolbar" aria-label="Side panel" aria-orientation="vertical">
 <button data-c="close" id="close" aria-label="Close side panel"><svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
@@ -57,6 +58,8 @@ window.xenon = {
     S = p;
     root.dataset.theme = p.theme;
     if (p.accent) root.style.setProperty('--accent', p.accent);
+    const skin = '/assets/theme.css?' + (p.tint || '').slice(1);
+    if (!document.getElementById('skin').href.endsWith(skin)) document.getElementById('skin').href = skin;
     document.body.classList.toggle('left', p.left);
     document.body.classList.toggle('reduced', p.reduced);
     const cur = p.sites.find(s => s.open);
@@ -94,5 +97,6 @@ grip.addEventListener('lostpointercapture', end);
 grip.addEventListener('keydown', e => { const d = {ArrowLeft: -20, ArrowRight: 20}[e.key]; if (d) { e.preventDefault(); send('width', {w: S.width + d * dir(), done: true}); } });
 fetch('/api/ui', {method: 'POST', body: '{"cmd":"ready"}'});
 </script>
+<script src="/assets/live.js"></script>
 </body>
 </html>

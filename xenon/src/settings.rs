@@ -21,6 +21,9 @@ pub struct Settings {
     /// New-tab page: "start" (Xenon start page) | "blank"
     pub new_tab: String,
     pub start_clock: bool,
+    /// The window's colour ("#rrggbb" or empty), and a number that changes with the start page's picture (0 = none).
+    pub tint: String,
+    pub start_picture: u64,
     pub start_top_sites: bool,
     pub start_bookmarks: bool,
     /// "system" | "light" | "dark"
@@ -36,6 +39,10 @@ pub struct Settings {
     pub list_cookies: bool,
     pub custom_rules: String,
     pub allowlist: Vec<String>,
+    /// Focus mode: the sites that do not open, how long it lasts and when it ends (unix time, 0 = off).
+    pub focus_sites: Vec<String>,
+    pub focus_minutes: u64,
+    pub focus_until: u64,
     pub ask_download: bool,
     pub download_dir: String,
     pub memory_saver: bool,
@@ -61,6 +68,8 @@ pub struct Settings {
     pub fingerprint_noise: bool,
     /// Send Global Privacy Control (Sec-GPC: 1 and navigator.globalPrivacyControl).
     pub global_privacy_control: bool,
+    /// Text typed into pages is written to disk, to be back after a restart.
+    pub restore_text: bool,
     /// Delete cookies when Xenon closes, and caches and site storage before the next start.
     pub clear_on_exit: bool,
     /// Ctrl+Tab jumps to the most recently used tab instead of the next one.
@@ -86,6 +95,9 @@ pub struct Settings {
     /// 0 = narrow, 1 = medium, 2 = wide.
     pub reader_width: u32,
     pub reader_sans: bool,
+    /// Listen to this page: the speed and the voice (empty: the system's own choice).
+    pub listen_rate: f64,
+    pub listen_voice: String,
     /// Language to translate pages into ("de"); empty: the one Windows is in.
     pub translate_to: String,
     /// Languages the user chose to have translated without asking.
@@ -135,6 +147,8 @@ impl Default for Settings {
             show_home_button: false,
             new_tab: "start".into(),
             start_clock: true,
+            tint: String::new(),
+            start_picture: 0,
             start_top_sites: true,
             start_bookmarks: false,
             theme: "system".into(),
@@ -147,6 +161,9 @@ impl Default for Settings {
             list_cookies: true,
             custom_rules: String::new(),
             allowlist: vec![],
+            focus_sites: ["youtube.com", "instagram.com", "tiktok.com", "facebook.com", "x.com", "reddit.com", "twitch.tv", "netflix.com"].map(String::from).to_vec(),
+            focus_minutes: 25,
+            focus_until: 0,
             ask_download: false,
             download_dir: String::new(),
             memory_saver: true,
@@ -165,6 +182,7 @@ impl Default for Settings {
             check_updates: false,
             fingerprint_noise: true,
             global_privacy_control: true,
+            restore_text: true,
             clear_on_exit: false,
             ctrl_tab_recent: false,
             vertical_tabs: false,
@@ -181,6 +199,8 @@ impl Default for Settings {
             reader_size: 20,
             reader_width: 1,
             reader_sans: false,
+            listen_rate: 1.0,
+            listen_voice: String::new(),
             translate_to: String::new(),
             translate_always: vec![],
             do_not_track: false,

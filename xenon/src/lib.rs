@@ -14,6 +14,13 @@ pub mod inject;
 pub mod pages;
 pub mod peek;
 pub mod reader;
+pub mod capture;
+pub mod cdp;
+pub mod focus;
+pub mod listen;
+pub mod marks;
+pub mod offline;
+pub mod restore;
 pub mod restyle;
 pub mod translate;
 pub mod settings;
@@ -22,6 +29,7 @@ pub mod shields;
 pub mod shortcuts;
 pub mod accounts;
 pub mod store;
+pub mod themes;
 pub mod tidy;
 pub mod sync;
 pub mod vault;
@@ -40,7 +48,7 @@ pub fn install_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_default()
 }
 
-/// %LOCALAPPDATA%\Xenon on Windows.
+/// %LOCALAPPDATA%\Xenon on Windows, ~/.config/Xenon on Linux.
 pub fn data_root() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
@@ -144,6 +152,9 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
         .unwrap_or_else(|| "Default".into());
     let root = data_root().join("Profiles").join(&name);
     let _ = std::fs::create_dir_all(&root);
+    // Only this user may look into it, as in other browsers.
+    #[cfg(unix)]
+    let _ = std::fs::set_permissions(data_root(), std::os::unix::fs::PermissionsExt::from_mode(0o700));
     let _ = PROFILE.set((root.clone(), name));
     settings::init(&root);
     if std::env::var_os("XENON_SKIP_STORE").is_none() { store::init(&root, settings::get().history_days); }
@@ -172,11 +183,16 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
         windowless_rendering_enabled: 1,
         ..Default::default()
     };
+    // Still there: the last run did not get to its end.
+    let running = root.join("running");
+    let _ = restore::CRASHED.set(running.exists());
     if initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), sandbox_info) != 1 {
         // Usually: Xenon already runs with this profile; the running instance opened our URL.
         return 0;
     }
+    let _ = std::fs::write(&running, "");
     run_message_loop();
+    let _ = std::fs::remove_file(&running);
     shields::persist_totals();
     settings::flush();
     tor::stop();

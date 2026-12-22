@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Offline</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css">
+<style>.li button{opacity:0}.li:hover button,.li button:focus{opacity:1}</style></head>
+<body>
+<div class="page">
+  <div class="head"><h1>Offline</h1><input id="q" type="search" placeholder="Search saved pages" aria-label="Search saved pages"></div>
+  <div id="list"></div>
+</div>
+<script>
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let all = [];
+api('state').then(s => {
+  document.documentElement.dataset.theme = s.settings.force_dark_pages ? 'dark' : s.settings.theme;
+  if (s.settings.accent) document.documentElement.style.setProperty('--accent', s.settings.accent);
+});
+const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+function render() {
+  const q = document.getElementById('q').value.trim().toLowerCase(), found = all.filter(c => !q || (c.title + ' ' + c.url).toLowerCase().includes(q));
+  document.getElementById('list').replaceChildren(...found.map(c => el('div', {className: 'li'},
+    el('span', {className: 'mono', textContent: (c.title || new URL(c.url).hostname)[0].toUpperCase()}),
+    el('div', {className: 'main'}, el('a', {href: '#', textContent: c.title || c.url, onclick: e => { e.preventDefault(); api('action/offline_open', {id: c.id}); }}),
+      el('div', {className: 'sub', textContent: `${new URL(c.url).hostname} · ${new Date(c.time * 1000).toLocaleDateString()} · ${size(c.size)}`})),
+    el('button', {textContent: 'Remove', ariaLabel: 'Remove ' + (c.title || c.url), onclick: () => api('action/offline_remove', {id: c.id}).then(load)}))));
+  if (!found.length) document.getElementById('list').append(el('p', {className: 'muted', textContent: all.length ? 'Nothing found.' : 'Choose This page › Save for offline in the menu to keep a page, and read it here without internet.'}));
+}
+const load = () => api('action/offline', {}).then(r => { all = r; render(); });
+document.getElementById('q').oninput = render;
+document.addEventListener('visibilitychange', () => document.hidden || load());
+load();
+</script>
+</body>
+</html>

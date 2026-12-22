@@ -1,6 +1,33 @@
 # Changelog
 
-## 1.5.0 (2026-12-22)
+## 1.6.0 (2026-12-22)
+
+New:
+* Xenon for Linux: a package for Debian, Ubuntu, Mint and the like.
+* Page restoration: a tab that comes back after a restart, a crash, having been unloaded or closed is scrolled to where it
+  was, still holds what you typed, and its Back and Forward go on where they were. Passwords, card numbers and codes are
+  never kept; typed text is encrypted for your Windows account and can be turned off (Settings › General).
+* After a crash Xenon offers to bring your tabs back.
+* Send to phone (main menu › This page, or right-click a link): a code on the screen that your phone's camera opens. No account, and
+  nothing goes over the internet.
+* Focus mode (start page, main menu or command bar): for 15 to 90 minutes the sites on your list do not open. Tabs already
+  on them wait, and return where they were when the time is up. The list is in Settings › Focus mode.
+* Listen (main menu › This page, or command bar): reads the article, or the text you selected, aloud and marks the sentence
+  it is at. Uses the voices of your computer; nothing is sent anywhere. Works in reader mode too.
+* Highlights and notes: select text, then right-click › Highlight or Alt+Shift+H. It is still marked on your next visit; click
+  it to add a note, change the colour or remove it. All of them are under Bookmarks › Highlights and notes.
+* Screenshot (Ctrl+Shift+S): the whole page, also below the screen, in a small editor to cut out a part, draw, point at
+  things and cover private ones for good. Nothing is saved until you press Save.
+* Save for offline (main menu › This page): keeps a page with its pictures to read without internet, under Offline pages. If
+  a page cannot be reached and you have a copy, Xenon offers it.
+* Themes (Settings › Appearance): seven ready ones or your own colour for the window, any accent colour, and your own picture
+  on the start page. Text stays readable with every colour. Save a theme as one small file to share it.
+
+Privacy:
+* Chromium 158 brings an extension called "Gemini in Chrome" that Google's websites can talk to, and it was running in Xenon.
+  It is left out now, with everything else of its kind.
+
+## 1.5.0 (not released on its own: part of 1.6.0)
 
 New:
 * Pop out video: a button appears in the address bar while a video plays; the video then floats above
@@ -50,6 +77,8 @@ New:
   forward, open, close, reload or reopen a tab. Each can be changed; hold Shift, or list a site, to leave the right button to the page.
 
 Fixes:
+* On a busy PC the first menus could open empty for up to ten seconds. They are now loaded right after starting.
+* If Xenon crashed or was ended in Task Manager with a Tor window open, Tor kept running in the background.
 * Links to a part of Settings now open at that part.
 * Choosing a folder for an unpacked extension crashed Xenon.
 * The first letters typed in the address bar after starting Xenon could get lost.

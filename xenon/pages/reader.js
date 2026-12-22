@@ -140,7 +140,8 @@ nav svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;st
     tell('1');
   };
   const on = (target, type, f) => target?.addEventListener(type, f, {signal: signal.signal});
-  on(host, 'xenon', e => { if (!e.detail) return close(); const {dark, accent, still} = JSON.parse(e.detail); Object.assign(prefs, {dark, accent, still}); style(); });
+  on(host, 'xenon', e => { if (!e.detail) return close(); if (e.detail.give) return e.detail.give(article, dialog); // to listen.js
+    const {dark, accent, still} = JSON.parse(e.detail); Object.assign(prefs, {dark, accent, still}); style(); });
   on(dialog, 'close', close);
   on(window, 'pagehide', close);
   // The page went elsewhere without loading (single-page sites).

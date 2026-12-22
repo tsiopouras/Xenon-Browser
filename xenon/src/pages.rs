@@ -10,6 +10,7 @@ use serde_json::{Value as J, json};
 use std::sync::{Arc, Mutex};
 
 const STYLE: &str = include_str!("../pages/style.css");
+const LIVE: &str = include_str!("../pages/live.js");
 const LOGO: &str = include_str!("../pages/logo.svg");
 const UI: &str = include_str!("../pages/ui.html");
 const POPUP: &str = include_str!("../pages/popup.html");
@@ -19,6 +20,10 @@ const PEEK: &str = include_str!("../pages/peek.html");
 const COMMAND: &str = include_str!("../pages/command.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
 const INSECURE: &str = include_str!("../pages/insecure.html");
+const FOCUS: &str = include_str!("../pages/focus.html");
+const OFFLINE: &str = include_str!("../pages/offline.html");
+const SCREENSHOT: &str = include_str!("../pages/screenshot.html");
+const MARKS: &str = include_str!("../pages/marks.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
@@ -85,7 +90,14 @@ fn error(status: i32, msg: &str) -> Reply {
 /// Assets and the API live under every page's own host (same origin, so no CORS needed).
 fn static_route(host: &str, path: &str) -> Option<Reply> {
     Some(match (host, path) {
-        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: STYLE.as_bytes().to_vec(), favicons: false, ext: false },
+        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: format!("{STYLE}\n{}", crate::themes::css(&settings::get())).into_bytes(), favicons: false, ext: false },
+        // For the pages of the window, which have their styles inside.
+        (_, "assets/theme.css") => Reply { status: 200, mime: "text/css", body: crate::themes::css(&settings::get()).into_bytes(), favicons: false, ext: false },
+        (_, "assets/start-picture") => {
+            let (mime, body) = crate::themes::picture()?;
+            Reply { status: 200, mime, body, favicons: false, ext: false }
+        }
+        (_, "assets/live.js") => Reply { status: 200, mime: "text/javascript", body: LIVE.as_bytes().to_vec(), favicons: false, ext: false },
         (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false, ext: false },
         ("ui", "") => Reply { favicons: true, ..page(UI) },
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
@@ -101,10 +113,14 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("translate", "engine.wasm") => Reply { status: 200, mime: "application/wasm", body: crate::translate::ENGINE_WASM.to_vec(), favicons: false, ext: false },
         ("crashed", "") => page(CRASHED),
         ("insecure", "") => page(INSECURE),
+        ("focus", "") => page(FOCUS),
         ("extensions", "") => Reply { favicons: true, ..page(EXTENSIONS) },
         ("usage", "") => page(USAGE),
         ("history", "") => page(HISTORY),
         ("bookmarks", "") => page(BOOKMARKS),
+        ("highlights", "") => page(MARKS),
+        ("offline", "") => page(OFFLINE),
+        ("screenshot", "") => page(SCREENSHOT),
         ("downloads", "") => page(DOWNLOADS),
         ("passwords", "") => page(PASSWORDS),
         _ => return None,
@@ -286,7 +302,7 @@ fn state(browser_id: i32) -> J {
         "shields": { "ads": ads, "trackers": trackers, "malware": malware, "ready": shields::is_ready() },
         "tor": { "available": tor::available(), "status": tor_status },
         "vpn": { "wireguard": vpn::wireguard_installed(), "configs": vpn_configs, "windows": cfg!(windows) },
-        "default_browser": { "supported": cfg!(windows), "is_default": winintegration::is_default(), "registered": winintegration::is_registered() },
+        "default_browser": { "supported": cfg!(windows) || winintegration::is_registered(), "is_default": winintegration::is_default(), "registered": winintegration::is_registered() },
         "shortcuts": shortcut_rows,
         "actions": actions,
         "gestures": crate::gestures::rows(&s),
@@ -311,12 +327,16 @@ pub fn after_settings_change(old: &settings::Settings, new: &settings::Settings)
         shields::reload();
     }
     crate::gestures::changed(old, new);
+    let tint = old.tint != new.tint;
     let _ = on_ui_sync(move || {
         for (ctx, kind) in shell::contexts() {
             if kind == shell::Kind::Normal {
                 app::apply_prefs(&ctx);
             }
             crate::https_only::apply(&ctx, kind);
+        }
+        if tint {
+            shell::theme_changed();
         }
         shell::refresh_all();
         shell::usage::watch_limit();
@@ -437,6 +457,13 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             let host = s("host");
             settings::update(|st| st.top_sites.retain(|t| t.host != host));
         }
+        "focus_start" => {
+            let minutes = arg["minutes"].as_u64().unwrap_or_else(|| settings::get().focus_minutes);
+            let _ = on_ui_sync(move || crate::focus::start(minutes));
+        }
+        "focus_stop" => {
+            let _ = on_ui_sync(crate::focus::stop);
+        }
         "allow_http" => {
             let url = s("url");
             let _ = on_ui_sync(move || {
@@ -527,6 +554,23 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         "history_delete" => {
             let items: Vec<(String, u64)> = arg["items"].as_array().into_iter().flatten().map(|i| (i["url"].as_str().unwrap_or("").to_string(), i["ts"].as_u64().unwrap_or(0))).collect();
             store::history_delete(&items);
+        }
+        // ---- offline copies
+        "offline" => return Ok(json!(crate::offline::all())),
+        "offline_open" => {
+            let id = arg["id"].as_u64().unwrap_or(0);
+            let _ = on_ui_sync(move || crate::offline::open(id));
+        }
+        "offline_remove" => crate::offline::remove(arg["id"].as_u64().unwrap_or(0)),
+        // ---- highlights
+        "marks" => return Ok(json!(crate::marks::all())),
+        "mark_open" => {
+            let id = arg["id"].as_u64().unwrap_or(0);
+            let _ = on_ui_sync(move || crate::marks::open(id));
+        }
+        "mark_remove" => {
+            let id = arg["id"].as_u64().unwrap_or(0);
+            let _ = on_ui_sync(move || crate::marks::remove(id));
         }
         // ---- bookmarks
         "bookmarks" => return Ok(store::bookmarks_read(|b| json!(b.roots))),
@@ -720,6 +764,26 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
             Err(e) => Reply { status: 404, mime: "text/plain", body: e.into_bytes(), favicons: false, ext: false },
         };
     }
+    if path == "shot" {
+        return match crate::capture::image() {
+            Some(body) => Reply { status: 200, mime: "image/png", body, favicons: false, ext: false },
+            None => error(404, "There is no screenshot"),
+        };
+    }
+    if let Some(r) = match path {
+        "action/theme_picture" => Some(crate::themes::set_picture(body).map(|_| json!({ "ok": true }))),
+        "action/theme_import" => Some(crate::themes::import(body)),
+        "action/theme_export" => Some(crate::themes::export().map(|p| json!({ "path": p }))),
+        _ => None,
+    } {
+        return r.map(json_reply).unwrap_or_else(|e| error(400, &e));
+    }
+    if path == "action/shot_save" {
+        return match crate::capture::save(body) {
+            Ok(path) => json_reply(json!({ "path": path })),
+            Err(e) => error(400, &e),
+        };
+    }
     if path == "action/ext_install_file" {
         // The raw .crx/.zip bytes are the body.
         return match crate::ext::install_bytes(body, None) {
@@ -733,6 +797,7 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
     }
     match path {
         "state" => json_reply(state(browser_id)),
+        "shot_about" => json_reply(crate::capture::about()),
         "ui" => {
             // Only the window UI pages may drive windows.
             let role = on_ui_sync(move || shell::find_browser(browser_id).map(|x| x.1)).flatten();

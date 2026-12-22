@@ -167,8 +167,8 @@ fn action_label(id: &str, label: &str, c: &Ctx, s: &settings::Settings) -> Optio
         "open_in_panel" => c.panel && web,
         "toggle_panel" => !c.private && (c.panel && web || shell::sidepanel::any_saved()),
         "forward" => c.forward,
-        "save_page" | "view_source" => web,
-        "restyle" => web && !c.private,
+        "save_page" | "view_source" | "send_to_phone" | "listen" | "screenshot" => web,
+        "restyle" | "highlight" | "save_offline" => web && !c.private,
         "toggle_shields" => web && s.shields,
         "forget_site" => web && !c.private,
         "zoom_reset" => c.zoom != 100,
@@ -194,6 +194,7 @@ fn action_label(id: &str, label: &str, c: &Ctx, s: &settings::Settings) -> Optio
         "toggle_shields" => ("Shields for this site".into(), Some(!s.is_allowlisted(&settings::host_of(&c.url).unwrap_or_default()))),
         "forget_site" => (label.into(), Some(crate::forget::listed(&c.url))),
         "fullscreen" => ("Full screen".into(), Some(c.fullscreen)),
+        "focus_mode" => (label.into(), Some(crate::focus::on())),
         _ => (label.into(), None),
     })
 }
@@ -378,7 +379,7 @@ pub fn close(win_id: u32, refocus: bool) {
         return;
     };
     if let Some(f) = view.browser().and_then(|b| b.main_frame()) {
-        f.execute_java_script(Some(&cs("window.xenon&&xenon.close()")), None, 0);
+        shell::call_page(&f, "close", J::Null);
     }
     ctrl.set_visible(0);
     if refocus {
@@ -412,7 +413,7 @@ fn push(win_id: u32) {
     let Some(b) = view.browser().filter(|_| ready) else { return };
     View::from(&view).request_focus();
     if let Some(f) = b.main_frame() {
-        f.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.open({p})"))), None, 0);
+        shell::call_page(&f, "open", p);
     }
     if let Some(h) = b.host() {
         h.set_focus(1);

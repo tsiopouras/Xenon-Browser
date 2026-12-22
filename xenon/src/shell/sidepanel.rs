@@ -460,7 +460,7 @@ pub fn run_action(win_id: u32, action: &str) {
         // These would change the tab beside it.
         "pin_tab" | "open_in_panel" => {}
         "back" | "forward" | "reload" | "reload_hard" | "stop" | "find" | "print" | "save_page" | "view_source" | "dev_tools" | "zoom_in" | "zoom_out" | "zoom_reset" | "popout_video" | "reader_mode" | "restyle"
-        | "toggle_shields" | "bookmark_page" | "duplicate_tab" => {
+        | "toggle_shields" | "bookmark_page" | "duplicate_tab" | "send_to_phone" | "listen" | "highlight" | "screenshot" | "save_offline" => {
             win(win_id, |w| w.side.acting = true);
             super::run_action(win_id, action);
             win(win_id, |w| w.side.acting = false);
@@ -608,12 +608,12 @@ pub(super) fn push(win_id: u32) {
             .collect()
     });
     let p = json!({
-        "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent, "reduced": s.reduced_motion, "left": left,
+        "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent, "tint": s.tint, "reduced": s.reduced_motion, "left": left,
         "width": width_in(win_id), "name": authority(&url), "secure": url.starts_with("https://"), "title": title, "loading": loading, "back": back,
         "sites": sites, "key": keys_for("toggle_panel"), "minutes": UNLOAD_MS / 60_000,
     });
     if let Some(f) = rail.browser().and_then(|b| b.main_frame()) {
-        f.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.panel({p})"))), None, 0);
+        call_page(&f, "panel", p);
     }
 }
 

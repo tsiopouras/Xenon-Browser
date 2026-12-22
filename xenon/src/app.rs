@@ -166,6 +166,11 @@ wrap_app! {
                 // queries, no Google search warm-up/prefetch, no optimization hints, no autofill server or
                 // media-router discovery traffic. Measured with --log-net-log (docs/PRIVACY.md).
                 cl.append_switch(Some(&cs("no-pings")));
+                // Extensions Chromium brings along that run in the background, such as "Gemini in Chrome", which Google's sites can talk to.
+                cl.append_switch(Some(&cs("disable-component-extensions-with-background-pages")));
+                // The computer's own voices, for "Listen to this page" (Windows has them without asking).
+                #[cfg(target_os = "linux")]
+                cl.append_switch(Some(&cs("enable-speech-dispatcher")));
                 cl.append_switch(Some(&cs("disable-domain-reliability")));
                 // Lightweight (measured, docs/PERFORMANCE.md): no spare renderer kept warm, no navigation
                 // predictor, prerender, prewarming or ad tagging, no AI/lens/caption services.
@@ -230,6 +235,7 @@ wrap_browser_process_handler! {
             crate::forget::clean(move || open_first_window(url));
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
+            crate::focus::watch();
             on_ui_delayed(60_000, shell::usage::watch_limit);
             on_ui_delayed(30_000, crate::update::auto);
             on_ui_delayed(1_500, crate::ext::start_all);
@@ -276,6 +282,9 @@ fn open_first_window(initial_url: Option<String>) {
     let s = settings::get();
     // After an update every window and tab comes back, whatever the startup setting.
     let restore = std::env::args().any(|a| a == "--restore-session");
+    // After a crash the last session is offered, unless it comes back anyway.
+    let crashed = crate::restore::CRASHED.get() == Some(&true) && !restore && s.first_run_done && (s.startup != "restore" || initial_url.is_some());
+    let lost = crashed.then(shell::load_session).filter(|s| s.iter().any(|w| w.worth_offering()));
     match (&initial_url, s.first_run_done) {
         (None, _) if restore && shell::restore_session() => {}
         (Some(u), _) => shell::workspaces::start(vec![u.clone()]),
@@ -295,6 +304,9 @@ fn open_first_window(initial_url: Option<String>) {
     }
     if std::env::args().any(|a| a == "--update-failed") {
         update_failed();
+    }
+    if let Some(sess) = lost {
+        shell::offer_session(sess);
     }
 }
 
@@ -419,6 +431,9 @@ wrap_request_handler! {
             if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_) | shell::Role::Peek(_) | shell::Role::Panel(_)))) {
                 return 1;
             }
+            if frame.is_main() == 1 && crate::focus::blocks(browser, &target) {
+                return 1;
+            }
             // Outside Tor windows an .onion address can never load: offer a Tor window instead.
             if frame.is_main() == 1 && target.starts_with("http") && settings::host_of(&target).is_some_and(|h| h.ends_with(".onion")) && shell::kind_of_browser(browser) != shell::Kind::Tor {
                 if let Some((w, t)) = shell::tab_of(browser) {
@@ -456,6 +471,7 @@ wrap_request_handler! {
             if url.starts_with("xenon://crashed") {
                 return;
             }
+            shell::page_crashed(b);
             let why = if status == TerminationStatus::PROCESS_OOM { "oom" } else { "crash" };
             f.load_url(Some(&cs(&format!("xenon://crashed/?why={why}&code={error_code}&url={}", crate::pages::url_encode(&url)))));
         }
@@ -577,6 +593,8 @@ const M_TOR: i32 = 26504;
 const M_COPY_LINK: i32 = 26505;
 const M_PEEK: i32 = 26506;
 const M_PANEL: i32 = 26507;
+const M_PHONE: i32 = 26508;
+const M_MARK: i32 = 26509;
 const M_IMAGE_TAB: i32 = 26510;
 const M_IMAGE_SAVE: i32 = 26511;
 const M_IMAGE_COPY: i32 = 26512;
@@ -622,6 +640,9 @@ wrap_context_menu_handler! {
                     add(M_TOR, "Open link in Tor window");
                 }
                 add(M_COPY_LINK, "Copy link address");
+                if link.starts_with("http") {
+                    add(M_PHONE, "Send link to phone");
+                }
             }
             if params.media_type() == ContextMenuMediaType::IMAGE && !src.is_empty() {
                 add(M_IMAGE_TAB, "Open image in new tab");
@@ -635,6 +656,9 @@ wrap_context_menu_handler! {
                 let short: String = sel.trim().chars().take(24).collect();
                 let engine = settings::search_name(shell::kind_of_browser(browser) == shell::Kind::Tor);
                 add(M_SEARCH, &format!("Search {engine} for “{short}”"));
+                if shell::kind_of_browser(browser) == Kind::Normal && params.is_editable() == 0 && us(&params.page_url()).starts_with("http") {
+                    add(M_MARK, "Highlight");
+                }
             }
             if params.is_editable() == 1 {
                 add(M_GENERATE, "Generate strong password");
@@ -692,6 +716,16 @@ wrap_context_menu_handler! {
                     shell::new_window(Kind::Tor, vec![link], 0);
                 }
                 M_COPY_LINK => crate::winintegration::set_clipboard(&link),
+                M_MARK => {
+                    if let Some((w, _)) = shell::tab_of(browser) {
+                        crate::marks::add(w, browser);
+                    }
+                }
+                M_PHONE => {
+                    if let Some((w, _)) = shell::tab_of(browser) {
+                        shell::phone_code(w, &link);
+                    }
+                }
                 M_IMAGE_TAB => shell::open_in_new_tab_of(browser, &src, true),
                 M_IMAGE_SAVE => {
                     if let Some(h) = browser.host() {
@@ -810,6 +844,8 @@ wrap_load_handler! {
                 shell::on_new_page(browser);
                 shell::set_reader_state(browser, 0);
                 crate::inject::refresh_if_stale(browser);
+                crate::restore::page_started(browser, frame);
+                crate::marks::page_ready(browser);
             }
             let url = us(&frame.url());
             if url.starts_with("http") {
@@ -827,6 +863,7 @@ wrap_load_handler! {
                 if error_code != Errorcode::ABORTED {
                     shell::on_address(browser, &url.to_string());
                 }
+                crate::offline::load_failed(browser, error_code, &url.to_string());
                 crate::https_only::load_failed(browser, frame, error_code, &url.to_string());
             }
         }

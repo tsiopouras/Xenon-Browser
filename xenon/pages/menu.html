@@ -40,6 +40,9 @@ body{border:1px solid var(--line);border-radius:12px;max-height:100vh;overflow-y
 .sp-stats b{display:block;font-size:14px;font-weight:650}
 .sp-stats span{color:var(--muted);font-size:11px}
 .sp .it{margin:0 -4px}
+.ph .sp-sub{white-space:normal;line-height:1.45}
+.ph{width:258px} /* fixed: a scrollbar that comes and goes would change the height it is measured by */
+.qr{display:block;width:100%;margin:12px 0 8px;background:#fff;border-radius:10px}
 .sep{height:1px;background:var(--line);margin:4px 8px}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);flex:none}
 .now{color:var(--muted);display:grid}
@@ -50,6 +53,7 @@ body{border:1px solid var(--line);border-radius:12px;max-height:100vh;overflow-y
 .cs button[aria-checked=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--c)}
 .cs button:focus-visible{outline:2px solid var(--fg);outline-offset:3px}
 </style>
+<link rel="stylesheet" href="/assets/theme.css" id="skin">
 </head>
 <body role="menu" aria-label="Menu">
 <div id="m"></div>
@@ -110,6 +114,17 @@ function renderShields(p) {
   send('menu_size', {h: Math.ceil(m.getBoundingClientRect().height) + 2});
 }
 
+function renderPhone(p) {
+  m.innerHTML = `<div class="sp ph">
+    <div class="sp-host">Send to phone</div>
+    <div class="sp-sub">${p.code ? `Point your phone's camera at this to open ${esc(p.host)} there.${p.tor ? ' The phone opens it without Tor.' : ''}` : 'This address is too long for a code. Copy it instead.'}</div>
+    ${p.code ? `<svg class="qr" role="img" aria-label="QR code with the address of this page" viewBox="0 0 ${+p.code.size} ${+p.code.size}" shape-rendering="crispEdges"><path d="${esc(p.code.path)}"/></svg>` : ''}
+    <div class="it" role="menuitem" data-id="${+p.copy}"><span class="l">Copy address</span></div>
+  </div>`;
+  cur = -1;
+  send('menu_size', {h: Math.ceil(m.getBoundingClientRect().height) + 2});
+}
+
 window.xenon = {
   menu(p) {
     const r = document.documentElement;
@@ -117,7 +132,7 @@ window.xenon = {
     if (p.accent) r.style.setProperty('--accent', p.accent);
     P = p.panel || {};
     stack = [{label: '', items: p.items}];
-    if (p.panel && p.panel.kind === 'shields') renderShields(p.panel); else render();
+    if (p.panel?.kind === 'shields') renderShields(p.panel); else if (p.panel?.kind === 'phone') renderPhone(p.panel); else render();
     window.focus();
   },
 };
@@ -138,5 +153,6 @@ document.addEventListener('keydown', e => {
 window.addEventListener('blur', () => { if (stack.length) { stack = []; send('menu_close'); } });
 send('ready');
 </script>
+<script src="/assets/live.js"></script>
 </body>
 </html>

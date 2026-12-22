@@ -412,7 +412,7 @@ pub fn save(tabs: &[Tab], active: u32, s: &Spaces, groups: &[Group]) -> J {
     let tabs: Vec<&Tab> = tabs.iter().filter(|t| !t.url.is_empty()).collect();
     let index = |id: u32| tabs.iter().position(|t| t.id == id);
     json!({
-        "tabs": tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "pinned": t.pinned, "ws": t.ws, "group": t.group, "used": t.used, "acct": t.acct})).collect::<Vec<_>>(),
+        "tabs": tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "pinned": t.pinned, "ws": t.ws, "group": t.group, "used": t.used, "acct": t.acct, "keep": t.keep.save()})).collect::<Vec<_>>(),
         "active": index(active).unwrap_or(0),
         "saved": store::now(),
         "workspaces": s.list.iter().map(|x| json!({"id": x.id, "name": x.name, "color": x.color, "active": index(x.active)})).collect::<Vec<_>>(),
@@ -430,6 +430,7 @@ struct SavedTab {
     group: u32,
     used: u64,
     acct: u32,
+    keep: crate::restore::Keep,
 }
 
 pub struct Saved {
@@ -470,7 +471,7 @@ impl Saved {
         let tabs: Vec<_> = w["tabs"]
             .as_array()?
             .iter()
-            .map(|t| SavedTab { url: text(&t["url"]), title: text(&t["title"]), pinned: t["pinned"].as_bool().unwrap_or(false), ws: Some(id(&t["ws"])).filter(|x| spaces.has(*x)).unwrap_or(first), group: group(t), used: used(t), acct: Some(id(&t["acct"])).filter(|a| accounts.contains(a)).unwrap_or(0) })
+            .map(|t| SavedTab { url: text(&t["url"]), title: text(&t["title"]), pinned: t["pinned"].as_bool().unwrap_or(false), ws: Some(id(&t["ws"])).filter(|x| spaces.has(*x)).unwrap_or(first), group: group(t), used: used(t), acct: Some(id(&t["acct"])).filter(|a| accounts.contains(a)).unwrap_or(0), keep: crate::restore::Keep::parse(&t["keep"]) })
             .filter(|t| !t.url.is_empty())
             .collect();
         let active = (w["active"].as_u64().unwrap_or(0) as usize).min(tabs.len().checked_sub(1)?);
@@ -485,6 +486,7 @@ impl Saved {
         }
         for (t, s) in tabs.iter_mut().zip(&self.tabs) {
             (t.pinned, t.ws, t.group, t.used) = (s.pinned, s.ws, s.group, s.used);
+            t.keep.clone_from(&s.keep);
             // Until the page loads and tells its own.
             if t.title.is_empty() {
                 t.title.clone_from(&s.title);
@@ -492,6 +494,15 @@ impl Saved {
         }
         arrange(tabs, &self.spaces);
         (self.spaces, self.groups)
+    }
+
+    pub fn len(&self) -> usize {
+        self.tabs.len()
+    }
+
+    /// After a crash: it has pages to lose, and `start` does not bring it back by itself.
+    pub fn worth_offering(&self) -> bool {
+        self.spaces.list.len() < 2 && self.tabs.iter().any(|t| !t.url.starts_with("xenon://") && t.url != "about:blank")
     }
 
     /// Open the window: every tab is restored unloaded except the active one.

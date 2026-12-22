@@ -6,12 +6,15 @@ export const VERSION = '1.6.0'
 export const DOWNLOAD_URL = 'https://xenon-download.pages.dev/Xenon-Setup.exe'
 export const PORTABLE_URL = 'https://xenon-download.pages.dev/Xenon-Windows.zip'
 export const LINUX_URL = 'https://xenon-download.pages.dev/Xenon-Linux.deb'
+export const ANDROID_URL = 'https://xenon-download.pages.dev/Xenon-Android.apk'
 export const CHECKSUMS_URL = 'https://xenon-download.pages.dev/SHA256SUMS.txt'
 export const GITHUB_URL = 'https://github.com/tsiopouras/xenon-browser'
 
 export const INSTALLER_SIZE = '151 MB'
 export const PORTABLE_SIZE = '210 MB'
 export const LINUX_SIZE = '133 MB'
+export const ANDROID_SIZE = '10 MB'
+export const ANDROID_VERSION = '0.1.0'
 
 export const C = {
   bg: '#09070F',

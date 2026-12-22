@@ -33,3 +33,9 @@
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 }
+
+.phone { display: none; }
+@media (hover: none) and (pointer: coarse) and (max-width: 640px) {
+  .phone { display: revert; }
+  .desk { display: none; }
+}

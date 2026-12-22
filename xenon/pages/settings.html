@@ -249,6 +249,11 @@ const sections = [
     openRow('Tab usage', 'xenon://usage', 'Memory and processor use of every open tab.'),
     toggle('hardware_acceleration', 'Use hardware acceleration', 'Takes effect after restarting Xenon.'),
   ]],
+  ['focus', 'Focus mode', () => [
+    note('For a while, the sites on this list do not open. Start it from the start page, the main menu or the command bar.'),
+    text('focus_sites', 'Sites that can wait', 'youtube.com, reddit.com', 'Separate with commas. Everything under a site counts too, such as m.youtube.com.', true),
+    select('focus_minutes', 'How long', [[15, '15 minutes'], [25, '25 minutes'], [50, '50 minutes'], [90, '90 minutes']], '', true),
+  ]],
   ['shortcuts', 'Keyboard shortcuts', shortcutRows],
   ['gestures', 'Mouse gestures', gestureRows],
   ['accessibility', 'Accessibility', () => [

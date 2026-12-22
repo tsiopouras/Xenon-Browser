@@ -281,7 +281,7 @@ const VALUES: &[&str] = &[
     "reader_width", "reader_sans", "do_not_track", "force_dark_pages", "strip_tracking_params", "mouse_gestures", "gestures", "translate_to",
 ];
 /// Merged item by item, so additions on two PCs both stay. custom_rules is one rule per line.
-const LISTS: &[&str] = &["custom_rules", "allowlist", "dark_exceptions", "gesture_exceptions", "translate_always"];
+const LISTS: &[&str] = &["custom_rules", "allowlist", "focus_sites", "dark_exceptions", "gesture_exceptions", "translate_always"];
 
 fn is_st(k: &str) -> bool {
     match k.get(..5) {

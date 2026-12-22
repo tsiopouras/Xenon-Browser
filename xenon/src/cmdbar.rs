@@ -194,6 +194,7 @@ fn action_label(id: &str, label: &str, c: &Ctx, s: &settings::Settings) -> Optio
         "toggle_shields" => ("Shields for this site".into(), Some(!s.is_allowlisted(&settings::host_of(&c.url).unwrap_or_default()))),
         "forget_site" => (label.into(), Some(crate::forget::listed(&c.url))),
         "fullscreen" => ("Full screen".into(), Some(c.fullscreen)),
+        "focus_mode" => (label.into(), Some(crate::focus::on())),
         _ => (label.into(), None),
     })
 }

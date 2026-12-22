@@ -20,6 +20,7 @@ const PEEK: &str = include_str!("../pages/peek.html");
 const COMMAND: &str = include_str!("../pages/command.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
 const INSECURE: &str = include_str!("../pages/insecure.html");
+const FOCUS: &str = include_str!("../pages/focus.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
@@ -103,6 +104,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("translate", "engine.wasm") => Reply { status: 200, mime: "application/wasm", body: crate::translate::ENGINE_WASM.to_vec(), favicons: false, ext: false },
         ("crashed", "") => page(CRASHED),
         ("insecure", "") => page(INSECURE),
+        ("focus", "") => page(FOCUS),
         ("extensions", "") => Reply { favicons: true, ..page(EXTENSIONS) },
         ("usage", "") => page(USAGE),
         ("history", "") => page(HISTORY),
@@ -438,6 +440,13 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         "remove_top_site" => {
             let host = s("host");
             settings::update(|st| st.top_sites.retain(|t| t.host != host));
+        }
+        "focus_start" => {
+            let minutes = arg["minutes"].as_u64().unwrap_or_else(|| settings::get().focus_minutes);
+            let _ = on_ui_sync(move || crate::focus::start(minutes));
+        }
+        "focus_stop" => {
+            let _ = on_ui_sync(crate::focus::stop);
         }
         "allow_http" => {
             let url = s("url");

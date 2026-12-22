@@ -1764,6 +1764,13 @@ pub fn add_infobar(win_id: u32, tab: u32, text: String, actions: Vec<(&'static s
     id
 }
 
+/// A line of text above the page of the window in front, until it is closed.
+pub fn notice(text: &str) {
+    if let Some(w) = last_window(None) {
+        add_infobar(w, 0, text.into(), vec![("close", "✕".into())], InfobarData::Info);
+    }
+}
+
 pub fn set_infobar_text(win_id: u32, id: u32, text: String) {
     win(win_id, |w| w.infobars.iter_mut().filter(|b| b.id == id).for_each(|b| b.text = text.clone()));
     mark_dirty(win_id);
@@ -2432,6 +2439,13 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         "translate_page" => {
             if let Some(b) = &browser {
                 crate::translate::toggle(b);
+            }
+        }
+        "focus_mode" => {
+            if crate::focus::on() {
+                crate::focus::stop();
+            } else {
+                crate::focus::start(settings::get().focus_minutes);
             }
         }
         "send_to_phone" => {
@@ -3132,6 +3146,9 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     let hide = settings::get().autohide_tabs;
     b.check(&m, "Hide tabs until needed", hide, move || {
         run_action(win_id, "toggle_autohide_tabs");
+    });
+    b.check(&m, "Focus mode", crate::focus::on(), move || {
+        run_action(win_id, "focus_mode");
     });
     m.add_separator();
     if win(win_id, |w| w.page().is_some_and(|t| t.video)).unwrap_or(false) {

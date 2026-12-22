@@ -9,6 +9,8 @@ New:
 * After a crash Xenon offers to bring your tabs back.
 * Send to phone (main menu, or right-click a link): a code on the screen that your phone's camera opens. No account, and
   nothing goes over the internet.
+* Focus mode (start page, main menu or command bar): for 15 to 90 minutes the sites on your list do not open. Tabs already
+  on them wait, and return where they were when the time is up. The list is in Settings › Focus mode.
 
 ## 1.5.0 (2026-12-22)
 

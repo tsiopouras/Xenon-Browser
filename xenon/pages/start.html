@@ -24,6 +24,10 @@ form{width:100%}
 .tile:hover button,.tile button:focus{opacity:1}
 .marks{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;font-size:13px}
 .marks a{color:var(--muted)}
+.focus{display:flex;gap:4px;align-items:center;min-height:30px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.focus button{border:0;background:none;color:var(--muted);padding:6px 10px;border-radius:15px;font-size:13px}
+.focus button:hover{background:var(--hover);color:var(--fg)}
+.focus b{color:var(--accent);font-weight:650;min-width:3.2em;text-align:right}
 .corner{position:fixed;top:14px;right:18px;font-size:13px;color:var(--muted)}
 [hidden]{display:none!important}
 </style>
@@ -33,6 +37,7 @@ form{width:100%}
 <main>
   <div id="clock" class="clock" hidden></div>
   <div class="brand"><img src="/assets/logo.svg" alt="">xenon</div>
+  <div id="focus" class="focus"></div>
   <form id="f" role="search"><input id="q" type="search" autofocus autocomplete="off" spellcheck="false" placeholder="Search or enter address" aria-label="Search or enter address"></form>
   <nav id="sites" class="tiles" aria-label="Frequently visited" hidden></nav>
   <nav id="marks" class="marks" aria-label="Bookmarks" hidden></nav>
@@ -52,6 +57,21 @@ function tickClock() {
   el.textContent = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
   setTimeout(tickClock, 60000 - d.getSeconds() * 1000 - d.getMilliseconds() + 20);
 }
+// Focus mode: one quiet button that turns into a choice of lengths, then into the time that is left.
+let focusTimer = 0;
+function focusRow(until, usual, choose) {
+  const box = document.getElementById('focus'), start = m => api('action/focus_start', {minutes: m}).then(() => focusRow(Date.now() / 1000 + m * 60, m));
+  clearInterval(focusTimer);
+  if (until > Date.now() / 1000) {
+    const t = el('b', {role: 'timer'});
+    const show = () => { const s = Math.ceil(until - Date.now() / 1000); if (s <= 0) return focusRow(0, usual); t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    box.replaceChildren(el('span', {textContent: 'Focusing'}), t, el('button', {textContent: 'End', ariaLabel: 'End focus mode', onclick: () => api('action/focus_stop', {}).then(() => focusRow(0, usual))}));
+    show(); focusTimer = setInterval(show, 1000);
+  } else if (choose) {
+    box.replaceChildren(...[15, 25, 50, 90].map(m => el('button', {textContent: m + ' min', ariaLabel: `Focus for ${m} minutes`, onclick: () => start(m)})), el('button', {textContent: 'Sites…', onclick: () => location.href = 'xenon://settings#focus'}));
+    box.children[Math.max(0, [15, 25, 50, 90].indexOf(usual))].focus();
+  } else box.replaceChildren(el('button', {textContent: 'Focus', title: 'Keep distracting sites closed for a while', onclick: () => focusRow(0, usual, true)}));
+}
 function el(tag, props, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
 api('state').then(st => {
   const s = st.settings;
@@ -60,6 +80,7 @@ api('state').then(st => {
   searchUrl = st.search_url;
   if (st.private) { document.querySelector('.brand').insertAdjacentHTML('beforeend', '<span style="font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--hover);color:var(--muted);margin-left:6px">Private</span>'); }
   if (s.start_clock) { document.getElementById('clock').hidden = false; tickClock(); }
+  focusRow(s.focus_until, s.focus_minutes);
   // The site's own icon (only sites you have visited), the letter until it loads or if it has none.
   const siteIcon = t => {
     const m = el('div', {className: 'mono', textContent: t.host[0]});

@@ -38,6 +38,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("restyle", "Restyle this site"),
     ("send_to_phone", "Send to phone"),
     ("focus_mode", "Focus mode"),
+    ("listen", "Listen to this page"),
     ("translate_page", "Translate page / show original"),
     ("focus_address_bar", "Focus address bar"),
     ("command_bar", "Command bar"),

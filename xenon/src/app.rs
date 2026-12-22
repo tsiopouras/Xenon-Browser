@@ -166,6 +166,9 @@ wrap_app! {
                 // queries, no Google search warm-up/prefetch, no optimization hints, no autofill server or
                 // media-router discovery traffic. Measured with --log-net-log (docs/PRIVACY.md).
                 cl.append_switch(Some(&cs("no-pings")));
+                // The computer's own voices, for "Listen to this page" (Windows has them without asking).
+                #[cfg(target_os = "linux")]
+                cl.append_switch(Some(&cs("enable-speech-dispatcher")));
                 cl.append_switch(Some(&cs("disable-domain-reliability")));
                 // Lightweight (measured, docs/PERFORMANCE.md): no spare renderer kept warm, no navigation
                 // predictor, prerender, prewarming or ad tagging, no AI/lens/caption services.

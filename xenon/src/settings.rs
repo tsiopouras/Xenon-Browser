@@ -92,6 +92,9 @@ pub struct Settings {
     /// 0 = narrow, 1 = medium, 2 = wide.
     pub reader_width: u32,
     pub reader_sans: bool,
+    /// Listen to this page: the speed and the voice (empty: the system's own choice).
+    pub listen_rate: f64,
+    pub listen_voice: String,
     /// Language to translate pages into ("de"); empty: the one Windows is in.
     pub translate_to: String,
     /// Languages the user chose to have translated without asking.
@@ -191,6 +194,8 @@ impl Default for Settings {
             reader_size: 20,
             reader_width: 1,
             reader_sans: false,
+            listen_rate: 1.0,
+            listen_voice: String::new(),
             translate_to: String::new(),
             translate_always: vec![],
             do_not_track: false,

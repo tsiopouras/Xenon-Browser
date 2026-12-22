@@ -2441,6 +2441,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 crate::translate::toggle(b);
             }
         }
+        "listen" => {
+            if let Some(b) = &browser {
+                crate::listen::toggle(b);
+            }
+        }
         "focus_mode" => {
             if crate::focus::on() {
                 crate::focus::stop();
@@ -3164,6 +3169,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     }
     act!("Find in page…", "find");
     if win(win_id, |w| w.page().is_some_and(|t| t.url.starts_with("http"))).unwrap_or(false) {
+        act!("Listen to this page", "listen");
         act!("Send to phone", "send_to_phone");
     }
     if let Some(zoom) = b.sub(&m, "Zoom") {

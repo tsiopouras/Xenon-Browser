@@ -233,6 +233,7 @@ wrap_browser_process_handler! {
             on_ui_delayed(60_000, shell::usage::watch_limit);
             on_ui_delayed(30_000, crate::update::auto);
             on_ui_delayed(1_500, crate::ext::start_all);
+            on_ui_delayed(2_000, crate::sync::start);
             schedule_stats_flush();
         }
 

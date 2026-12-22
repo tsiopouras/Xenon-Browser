@@ -149,6 +149,41 @@ pub fn set_clipboard(text: &str) {
     }
 }
 
+/// Encrypt for the signed-in Windows user (DPAPI): only this account on this PC can undo it.
+#[cfg(windows)]
+pub fn protect(data: &[u8]) -> Option<Vec<u8>> {
+    dpapi(data, true)
+}
+
+#[cfg(windows)]
+pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
+    dpapi(data, false)
+}
+
+#[cfg(windows)]
+fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData};
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+    let none = std::ptr::null();
+    // SAFETY: `input` outlives the call and is only read; on success Windows hands us `out` to copy and free.
+    unsafe {
+        let ok = if protect {
+            CryptProtectData(&input, none, std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        } else {
+            CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        };
+        if ok == 0 {
+            return None;
+        }
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        std::ptr::write_bytes(out.pbData, 0, out.cbData as usize);
+        LocalFree(out.pbData as _);
+        Some(v)
+    }
+}
+
 #[cfg(windows)]
 pub fn register() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -247,6 +282,13 @@ pub fn show_in_folder(p: &std::path::Path) -> Result<(), String> {
 #[cfg(not(windows))]
 mod stub {
     use std::path::Path;
+    // Linux is only a development harness: no key storage, so sync asks for its passphrase at each start.
+    pub fn protect(_: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+    pub fn unprotect(_: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
     pub fn register() -> Result<(), String> {
         Err("Default-browser registration is implemented for Windows".into())
     }

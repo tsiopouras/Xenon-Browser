@@ -93,13 +93,11 @@ Windows-only code that was compiled but not executed:
 
 ### Not implemented
 
-* **Sync.** There is no sync server. Move data by exporting bookmarks and making an encrypted vault backup.
+* **A sync server.** Sync works through one encrypted file in a folder you choose (OneDrive, Dropbox, a USB stick). Open tabs and history are not synced.
 * **Address and payment-card autofill** (login autofill works). **Passkey management** is not
   implemented; websites can still use Windows Hello passkeys through Chromium's own WebAuthn support,
   but this is untested.
-* **Tab groups**,
-  importing history or passwords directly from other browsers (use bookmark import and password CSV
-  import), and translation.
+* **Importing history or passwords** directly from other browsers (use bookmark import and password CSV import).
 * **Google Safe Browsing** needs Google API keys; Shields' malware and phishing lists are used instead.
 * **DRM video (Widevine)** needs Chromium's component downloads from Google, which are off by default for privacy.
   Turn on *Settings › Privacy › Download Chromium components from Google* for Netflix, Spotify and similar.

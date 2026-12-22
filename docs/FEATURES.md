@@ -11,6 +11,7 @@
 | Workspaces (named, coloured sets of tabs in one window) | Main menu › New workspace (Alt+Shift+W), or right-click a tab › Move to workspace; then the workspace button next to the tabs. Alt+Shift+Left / Right to switch |
 | Tab groups (name, colour, fold away) | Right-click a tab › Add to new group; click the group's label to fold it, right-click it for more; drag tabs in and out |
 | Side panel (a site kept open beside your tabs) | Right-click a tab or link › Open in side panel, or main menu › More tools; Alt+Shift+B shows and hides it. Its strip of icons switches between saved sites; ••• has Keep running and Remove. Main account, normal windows only |
+| Sync bookmarks, settings and passwords between PCs | Settings › Sync: pick a shared folder and a passphrase; the same on the other PC. Not synced: history, open tabs, accounts, restyled sites, folders, VPN |
 | Accounts (signed in to one site twice) | Right-click a tab › Open in account; a coloured ring on the tab and the account's name in the address bar show which. Settings › Privacy |
 | Tidy old tabs (forgotten tabs move to a list) | Settings › Tabs; the list is History › Tidied tabs |
 | Tab usage (memory and processor use per tab, unload or close from the list) | Shift+Esc, or main menu › More tools › Tab usage |

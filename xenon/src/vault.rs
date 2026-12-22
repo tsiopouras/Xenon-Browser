@@ -84,28 +84,28 @@ pub fn set_timeout_minutes(m: u64) {
     TIMEOUT_SECS.store(m.max(1) * 60, std::sync::atomic::Ordering::Relaxed);
 }
 
-fn hex(b: &[u8]) -> String {
+pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn unhex(s: &str) -> Result<Vec<u8>, String> {
+pub fn unhex(s: &str) -> Result<Vec<u8>, String> {
     if s.len() % 2 != 0 {
         return Err("corrupt vault".into());
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| "corrupt vault".to_string())).collect()
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub fn random<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     getrandom::fill(&mut b).expect("OS random number generator unavailable");
     b
 }
 
-const M_KIB: u32 = 64 * 1024;
-const T: u32 = 3;
-const P: u32 = 1;
+pub const M_KIB: u32 = 64 * 1024;
+pub const T: u32 = 3;
+pub const P: u32 = 1;
 
-fn derive(password: &str, salt: &[u8], m: u32, t: u32, p: u32) -> Result<Zeroizing<[u8; 32]>, String> {
+pub fn derive(password: &str, salt: &[u8], m: u32, t: u32, p: u32) -> Result<Zeroizing<[u8; 32]>, String> {
     let params = Params::new(m, t, p, Some(32)).map_err(|e| e.to_string())?;
     let mut key = Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
@@ -123,7 +123,9 @@ fn seal(open: &Open) -> Result<(), String> {
     let json = serde_json::to_vec(&f).map_err(|e| e.to_string())?;
     let tmp = path().with_extension("tmp");
     std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path()).map_err(|e| e.to_string())
+    std::fs::rename(&tmp, path()).map_err(|e| e.to_string())?;
+    crate::sync::changed();
+    Ok(())
 }
 
 pub fn exists() -> bool {
@@ -167,6 +169,7 @@ pub fn unlock(master: &str) -> Result<(), String> {
     let plain = Zeroizing::new(cipher.decrypt(XNonce::from_slice(&nonce), unhex(&f.data)?.as_slice()).map_err(|_| "Wrong master password")?);
     let data: Data = serde_json::from_slice(&plain).map_err(|_| "corrupt vault")?;
     *OPEN.lock().unwrap() = Some(Open { key, salt, data, last_used: std::time::Instant::now() });
+    crate::sync::changed();
     Ok(())
 }
 
@@ -198,6 +201,27 @@ fn with<R>(f: impl FnOnce(&mut Open) -> Result<R, String>, save: bool) -> Result
         seal(o)?;
     }
     Ok(r)
+}
+
+/// For sync: all logins, notes and the next id. None while locked; does not count as activity, so the vault
+/// still locks by itself. Saves only if `f` says it changed something.
+pub fn edit_all(f: impl FnOnce(&mut (Vec<Login>, Vec<Note>, u64)) -> Result<bool, String>) -> Option<Result<(), String>> {
+    if !is_unlocked() {
+        return None;
+    }
+    let mut g = OPEN.lock().unwrap();
+    let o = g.as_mut()?;
+    let mut new = o.data.clone();
+    let mut d = (std::mem::take(&mut new.logins), std::mem::take(&mut new.notes), new.next_id);
+    let r = f(&mut d);
+    (new.logins, new.notes, new.next_id) = d;
+    Some(match r {
+        Ok(true) => {
+            let old = std::mem::replace(&mut o.data, new);
+            seal(o).inspect_err(|_| o.data = old)
+        }
+        r => r.map(drop),
+    })
 }
 
 /// Origin key for matching: scheme + host (+ port), no path.

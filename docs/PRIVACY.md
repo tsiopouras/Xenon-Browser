@@ -69,6 +69,10 @@ at the cost of regular contact with Google's update servers.
 * **Page translation**. The text is translated by a program on your PC, in a process of its own that has no way to the
   internet, and is never sent, stored or logged. In Tor windows Xenon does not download language packs, because its own
   downloads do not go through Tor; packs you already have work there.
+* **Sync**. Xenon only writes one file to the folder you chose; whoever stores that folder sees its size and when it
+  changes, not what is in it. It is encrypted with XChaCha20-Poly1305, with a key made from your passphrase by Argon2id
+  (64 MB, 3 passes). On Windows the key is kept encrypted for your Windows account, so anyone who can use your account can
+  open the file. The format has not been reviewed by an outside expert.
 * **Accounts**. Each has its own cookies, storage and cache on disk, so a site cannot tell from those that two
   accounts are the same person; it still sees the same IP address and device. History, bookmarks and saved
   passwords are shared. Forgetting a site and clearing browsing data reach every account. A removed account is

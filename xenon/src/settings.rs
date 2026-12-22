@@ -280,12 +280,16 @@ pub fn get() -> Settings {
 pub fn update(f: impl FnOnce(&mut Settings)) -> Settings {
     let Some(store) = STORE.get() else { return Settings::default() };
     let mut s = store.lock().unwrap();
+    let before = crate::sync::on().then(|| s.settings.clone());
     f(&mut s.settings);
     if let Ok(json) = serde_json::to_vec_pretty(&s.settings) {
         let tmp = s.path.with_extension("json.tmp");
         if std::fs::write(&tmp, json).is_ok() {
             let _ = std::fs::rename(&tmp, &s.path);
         }
+    }
+    if let Some(b) = before {
+        crate::sync::settings_changed(&b, &s.settings);
     }
     s.settings.clone()
 }

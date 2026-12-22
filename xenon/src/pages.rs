@@ -4,7 +4,7 @@
 //! websites into xenon:// is refused in app.rs.
 
 use crate::app::{self, cs, on_ui_sync, us};
-use crate::{settings, shell, shields, shortcuts, store, tor, update, vault, vpn, winintegration};
+use crate::{settings, shell, shields, shortcuts, store, sync, tor, update, vault, vpn, winintegration};
 use cef::*;
 use serde_json::{Value as J, json};
 use std::sync::{Arc, Mutex};
@@ -296,6 +296,7 @@ fn state(browser_id: i32) -> J {
         "profile": crate::profile_name(),
         "vault": { "exists": vault::exists(), "unlocked": vault::is_unlocked() },
         "update": update::status_json(),
+        "sync": sync::status(),
         "about": {
             "version": env!("CARGO_PKG_VERSION"),
             "chromium": format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR, sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH),
@@ -305,7 +306,7 @@ fn state(browser_id: i32) -> J {
     })
 }
 
-fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
+pub fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
     if (old.list_ads, old.list_trackers, old.list_malware, old.list_cookies, &old.custom_rules) != (new.list_ads, new.list_trackers, new.list_malware, new.list_cookies, &new.custom_rules) {
         shields::reload();
     }
@@ -494,6 +495,7 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         "open_folder" => {
             let p = match s("which").as_str() {
                 "profile" => crate::profile_root(),
+                "sync-backups" => crate::profile_root().join("sync-backups"),
                 _ => {
                     let d = settings::get().download_dir;
                     if d.is_empty() { crate::default_downloads() } else { d.into() }
@@ -581,21 +583,21 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             return Ok(json!({ "name": name }));
         }
         "ext_load_folder" => {
-            // The system folder picker, from the page that asked; waits for the person's choice.
-            let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
-            let tx = Arc::new(Mutex::new(Some(tx)));
-            app::on_ui(move || {
-                if let Some(h) = shell::browser_by_id(browser_id).and_then(|b| b.host()) {
-                    let mut cb = FolderPicked::new(tx);
-                    h.run_file_dialog(FileDialogMode::OPEN_FOLDER, Some(&cs("Choose an unpacked extension folder")), None, None, Some(&mut cb));
-                }
-            });
-            let picked = rx.recv_timeout(std::time::Duration::from_secs(1800)).unwrap_or_default();
-            let Some(path) = picked.into_iter().next() else { return Ok(json!({ "cancelled": true })) };
+            let Some(path) = pick_folder(browser_id, "Choose an unpacked extension folder") else { return Ok(json!({ "cancelled": true })) };
             let name = crate::ext::load_folder(std::path::Path::new(&path))?;
             return Ok(json!({ "name": name }));
         }
         "ext_remove" => crate::ext::remove(&s("id")),
+        // ---- sync
+        "sync_pick_folder" => {
+            let Some(path) = pick_folder(browser_id, "Choose the folder for the sync file") else { return Ok(json!({ "cancelled": true })) };
+            return Ok(json!({ "exists": sync::has_file(&path), "path": path }));
+        }
+        "sync_set_up" => sync::set_up(&s("folder"), &zeroize::Zeroizing::new(s("pass")), &arg["include"])?,
+        "sync_pass" => sync::enter_pass(&zeroize::Zeroizing::new(s("pass")))?,
+        "sync_include" => sync::set_include(&arg["include"])?,
+        "sync_now" => sync::run(true)?,
+        "sync_off" => sync::turn_off(arg["delete_file"] == true),
         "bookmark_export" => {
             let html = store::bookmarks_read(|b| b.export_html());
             let path = app::unique_path(&crate::default_downloads(), "xenon-bookmarks.html");
@@ -686,6 +688,20 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         _ => return Err(format!("unknown action {name}")),
     }
     Ok(json!({ "ok": true }))
+}
+
+/// The system folder picker, from the page that asked; waits for the person's choice.
+fn pick_folder(browser_id: i32, title: &'static str) -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+    let tx = Arc::new(Mutex::new(Some(tx)));
+    app::on_ui(move || {
+        if let Some(h) = shell::browser_by_id(browser_id).and_then(|b| b.host()) {
+            let mut cb = FolderPicked::new(tx);
+            // CEF crashes without a filter list, although it calls it optional.
+            h.run_file_dialog(FileDialogMode::OPEN_FOLDER, Some(&cs(title)), None, Some(&mut CefStringList::new()), Some(&mut cb));
+        }
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(1800)).unwrap_or_default().into_iter().next()
 }
 
 fn refresh_ui() {

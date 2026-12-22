@@ -31,6 +31,9 @@ New:
 * Restyle this site (main menu › More tools): give a site its own page colour, link colour, font and text size, and
   click away the parts you do not want. Your look is there from the first moment on every visit; switch it off or remove it in
   the panel or in Settings › Appearance. Not in private or Tor windows.
+* Sync between your PCs without a server: Settings › Sync keeps bookmarks, settings and, if you want, passwords in one
+  file in a folder of yours (OneDrive, Dropbox, a USB stick), encrypted with a passphrase only you know. A forgotten passphrase
+  cannot be recovered.
 * Accounts: right-click a tab and choose Open in account to be signed in to the same site twice, side by side. Each
   account has its own cookies and saved data; links and previews opened from its tabs stay in it. Rename or remove
   them in Settings › Privacy.
@@ -47,6 +50,8 @@ New:
   forward, open, close, reload or reopen a tab. Each can be changed; hold Shift, or list a site, to leave the right button to the page.
 
 Fixes:
+* Links to a part of Settings now open at that part.
+* Choosing a folder for an unpacked extension crashed Xenon.
 * The first letters typed in the address bar after starting Xenon could get lost.
 * Xenon's menus work with the keyboard (arrows, Enter, shortcuts) from the first time they open.
 * Shortcuts work again right after closing a menu with Esc (before, not until you clicked the page).

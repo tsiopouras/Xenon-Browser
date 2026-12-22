@@ -769,7 +769,7 @@ wrap_run_file_dialog_callback! {
 
     impl RunFileDialogCallback {
         fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
-            let paths: Vec<String> = file_paths.map(|l| l.clone().into_iter().collect()).unwrap_or_default();
+            let paths: Vec<String> = file_paths.map(|l| std::mem::take(l).into_iter().collect()).unwrap_or_default();
             if let Some(tx) = self.tx.lock().unwrap().take() {
                 let _ = tx.send(paths);
             }

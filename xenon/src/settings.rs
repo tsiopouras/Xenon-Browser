@@ -72,6 +72,12 @@ pub struct Settings {
     pub unload_after_minutes: u64,
     pub history_days: u64,
     pub vault_lock_minutes: u64,
+    /// Reader mode: "auto" (like Xenon) | "light" | "sepia" | "dark".
+    pub reader_theme: String,
+    pub reader_size: u32,
+    /// 0 = narrow, 1 = medium, 2 = wide.
+    pub reader_width: u32,
+    pub reader_sans: bool,
     pub do_not_track: bool,
     /// Render light-only websites dark (Chromium auto-dark mode), per tab, live.
     pub force_dark_pages: bool,
@@ -142,6 +148,10 @@ impl Default for Settings {
             unload_after_minutes: 30,
             history_days: 90,
             vault_lock_minutes: 15,
+            reader_theme: "auto".into(),
+            reader_size: 20,
+            reader_width: 1,
+            reader_sans: false,
             do_not_track: false,
             force_dark_pages: false,
             strip_tracking_params: true,

@@ -523,6 +523,9 @@ wrap_keyboard_handler! {
                     if shell::escape_fullscreen(win) {
                         return 1;
                     }
+                    if matches!(role, shell::Role::Tab(_) | shell::Role::Peek(_)) && crate::reader::close(browser) {
+                        return 1;
+                    }
                     // Not from the toolbar: there Escape leaves the address or find box.
                     if role != shell::Role::Ui && crate::peek::is_open(win) {
                         on_ui(move || {
@@ -753,6 +756,8 @@ wrap_load_handler! {
             let (Some(browser), Some(frame)) = (browser, frame) else { return };
             if frame.is_main() == 1 {
                 shields::reset_tab(browser.identifier());
+                shell::on_new_page(browser);
+                shell::set_reader_state(browser, 0);
                 crate::inject::refresh_if_stale(browser);
             }
             let url = us(&frame.url());
@@ -864,7 +869,7 @@ wrap_display_handler! {
 
         fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
             let (Some(b), Some(list)) = (browser, icon_urls) else { return };
-            let urls: Vec<String> = list.clone().into_iter().collect();
+            let urls: Vec<String> = std::mem::take(list).into_iter().collect();
             if let Some(u) = urls.into_iter().find(|u| u.starts_with("http") || u.starts_with("data:")) {
                 shell::on_favicon(b, &u);
             }

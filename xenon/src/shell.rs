@@ -43,7 +43,9 @@ pub struct Tab {
     pub view: Option<BrowserView>,
     pub url: String,
     pub title: String,
+    /// Address of the site's icon, and the picture itself as a data: URL.
     pub favicon: String,
+    pub icon: String,
     pub loading: bool,
     pub progress: f64,
     pub can_back: bool,
@@ -56,6 +58,8 @@ pub struct Tab {
     pub find: (i32, i32),
     /// A video is playing (or popped out), so the pop-out button is shown.
     pub video: bool,
+    /// Reader mode: 0 = nothing to read here, 1 = available, 2 = open.
+    pub reader: u8,
     /// A link preview floating over this tab.
     pub peek: Option<Box<crate::peek::Peek>>,
     /// The workspace it belongs to.
@@ -72,6 +76,7 @@ impl Tab {
             url: url.into(),
             title: title.into(),
             favicon: String::new(),
+            icon: String::new(),
             loading: false,
             progress: 0.0,
             can_back: false,
@@ -83,6 +88,7 @@ impl Tab {
             unloading: false,
             find: (0, 0),
             video: false,
+            reader: 0,
             peek: None,
             ws: 0,
             group: 0,
@@ -1326,7 +1332,7 @@ fn state_json(w: &Win) -> J {
             "id": t.id,
             "title": if t.title.is_empty() { tab_fallback_title(&t.url) } else { t.title.clone() },
             "url": t.url,
-            "favicon": t.favicon,
+            "favicon": t.icon,
             "loading": t.loading,
             "pinned": t.pinned,
             "split": w.split.is_some_and(|(a, b)| a == t.id || b == t.id),
@@ -1347,6 +1353,7 @@ fn state_json(w: &Win) -> J {
             "zoom": active.map(|t| t.zoom).unwrap_or(100),
             "blocked": blocked,
             "video": active.is_some_and(|t| t.video),
+            "reader": active.map_or(0, |t| t.reader),
             "shields": s.shields && !s.is_allowlisted(&host),
             "find": active.map(|t| json!({"count": t.find.0, "index": t.find.1})),
         },
@@ -1788,14 +1795,38 @@ pub fn on_title(browser: &Browser, title: &str) {
     mark_dirty(w);
 }
 
+wrap_download_image_callback! {
+    struct IconLoaded {
+        browser: Browser,
+        url: String,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: ::std::os::raw::c_int, image: Option<&mut Image>) {
+            let Some(png) = image.and_then(|i| i.as_png(1.0, 1, Some(&mut 0), Some(&mut 0))) else { return };
+            let mut bytes = vec![0; png.size()];
+            png.data(Some(&mut bytes), 0);
+            let data = format!("data:image/png;base64,{}", CefString::from(&base64_encode(Some(&bytes))));
+            let Some((w, t)) = tab_of(&self.browser) else { return };
+            win(w, |w| {
+                // Not if the tab went to another page meanwhile.
+                if let Some(tab) = w.tab_mut(t).filter(|t| t.favicon == self.url) {
+                    tab.icon = data;
+                }
+            });
+            mark_dirty(w);
+        }
+    }
+}
+
+/// The tab itself fetches its icon, so it goes the way the page went (Tor, private windows);
+/// the toolbar only ever gets the finished picture.
 pub fn on_favicon(browser: &Browser, url: &str) {
     let Some((w, t)) = tab_of(browser) else { return };
-    win(w, |w| {
-        if let Some(tab) = w.tab_mut(t) {
-            tab.favicon = url.into();
-        }
-    });
-    mark_dirty(w);
+    win(w, |w| w.tab_mut(t).map(|x| x.favicon = url.into()));
+    if let Some(h) = browser.host() {
+        h.download_image(Some(&cs(url)), 1, 32, 0, Some(&mut IconLoaded::new(browser.clone(), url.into())));
+    }
 }
 
 pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
@@ -1805,15 +1836,25 @@ pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
             tab.loading = loading;
             tab.can_back = back;
             tab.can_fwd = fwd;
-            if loading {
-                tab.video = false;
-                tab.favicon.clear();
-            }
         }
     });
     mark_dirty(w);
     if let Some(tab) = tab_json(t) {
         crate::ext::tab_event("onUpdated", tab, json!({"status": if loading { "loading" } else { "complete" }}));
+    }
+}
+
+/// A new page (not a frame inside it) starts: what belonged to the old one goes.
+pub fn on_new_page(browser: &Browser) {
+    if let Some((w, t)) = tab_of(browser) {
+        win(w, |w| {
+            if let Some(tab) = w.tab_mut(t) {
+                tab.video = false;
+                tab.favicon.clear();
+                tab.icon.clear();
+            }
+        });
+        mark_dirty(w);
     }
 }
 
@@ -1978,7 +2019,8 @@ pub fn apply_dark(browser: &Browser) {
     let excluded = settings::host_of(&url).is_some_and(|h| s.dark_exceptions.iter().any(|e| h == *e || h.ends_with(&format!(".{e}"))));
     let Some(h) = browser.host() else { return };
     let Some(params) = dictionary_value_create() else { return };
-    if s.force_dark_pages && !excluded {
+    // The reader brings its own colours: darkening them again would turn its light and sepia dark.
+    if s.force_dark_pages && !excluded && reader_state(browser) != 2 {
         params.set_bool(Some(&cs("enabled")), 1);
     }
     // No "enabled" key = clear the override (the page decides).
@@ -1988,6 +2030,7 @@ pub fn apply_dark(browser: &Browser) {
 pub fn apply_dark_all() {
     for (b, _) in page_browsers() {
         apply_dark(&b);
+        crate::reader::restyle(&b);
     }
     for id in window_ids() {
         crate::peek::sync(id); // its card follows the theme
@@ -2049,6 +2092,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         "close_window" => {
             if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
                 w.close();
+            }
+        }
+        "reader_mode" => {
+            if let Some(b) = &browser {
+                crate::reader::toggle(win_id, b);
             }
         }
         "popout_video" => {
@@ -2257,6 +2305,19 @@ pub fn toggle_mute(win_id: u32, tab_id: u32) {
 pub fn on_video(browser: &Browser, on: bool) {
     let Some((w, t)) = tab_of(browser) else { return };
     win(w, |w| w.tab_mut(t).map(|x| x.video = on));
+    mark_dirty(w);
+}
+
+pub fn reader_state(browser: &Browser) -> u8 {
+    tab_of(browser).and_then(|(w, t)| win(w, |w| w.tab_mut(t).map(|x| x.reader)).flatten()).unwrap_or(0)
+}
+
+pub fn set_reader_state(browser: &Browser, state: u8) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    let was = win(w, |w| w.tab_mut(t).map(|x| std::mem::replace(&mut x.reader, state))).flatten().unwrap_or(0);
+    if settings::get().force_dark_pages && (was == 2) != (state == 2) {
+        apply_dark(browser);
+    }
     mark_dirty(w);
 }
 
@@ -2656,6 +2717,11 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     m.add_separator();
     if win(win_id, |w| w.page().is_some_and(|t| t.video)).unwrap_or(false) {
         act!("Pop out video", "popout_video");
+    }
+    match win(win_id, |w| w.page().map_or(0, |t| t.reader)).unwrap_or(0) {
+        0 => {}
+        1 => act!("Reader mode", "reader_mode"),
+        _ => act!("Leave reader mode", "reader_mode"),
     }
     act!("Find in page…", "find");
     if let Some(zoom) = b.sub(&m, "Zoom") {

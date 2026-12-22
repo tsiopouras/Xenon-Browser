@@ -19,6 +19,7 @@
 | Shields | Shield button in the capsule (count + per-site toggle), Settings › Shields |
 | Clear browsing data | Settings › Privacy (Ctrl+Shift+Delete) |
 | Site permissions | Prompt bar; Settings › Privacy › Site permissions |
+| Reader mode | Lines button in the capsule (only on articles), F9, main menu; its small strip on the right sets text size, width, font and colours |
 | Find / zoom / print / save / source / dev tools | Main menu and the usual shortcuts |
 | Startup, home page, new tab | Settings › General |
 | Search engine (Google, Bing, DuckDuckGo, Brave, Startpage, custom) | Settings › Search, first-run screen |

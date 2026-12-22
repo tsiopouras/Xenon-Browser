@@ -16,6 +16,9 @@ New:
   after a restart whatever "On startup" is set to; closing a window keeps its workspaces (main menu › Workspaces › Reopen).
 * Tab groups: give tabs a shared name and colour and fold them away with a click on the label. The tab you are on
   stays visible, and groups come back after a restart.
+* Reader mode: a button in the address bar, F9 or the main menu shows just the article (title, author, text, images,
+  code, tables) over the page. Text size, width, font and colours (like Xenon, light, sepia, dark) are remembered. Esc goes back to
+  the page as you left it. Videos and embedded players are left out.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.
@@ -27,6 +30,8 @@ Fixes:
 * A window could stay open on Exit after typing in the address bar, and Exit with several windows
   only remembered the last one.
 * A menu could vanish the moment it opened.
+* Tabs show the site's own icon (they only ever showed a letter). The tab fetches it itself, so in Tor windows it comes through Tor.
+* Choosing a file or folder in Xenon's own pages did nothing.
 * With the side bar on the right, menus and suggestions opened at the left edge of the window.
 
 ## 1.4.0 (2026-12-20)

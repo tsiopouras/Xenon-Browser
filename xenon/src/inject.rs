@@ -116,6 +116,7 @@ pub fn from_renderer(b: &Browser, m: &ProcessMessage) -> bool {
     match us(&m.name()).as_str() {
         MSG_IDLE => crate::shell::unload_if_idle(b),
         crate::reader::MSG => crate::reader::on_page(b, m),
+        crate::translate::MSG => crate::translate::on_page(b, m),
         MSG_VIDEO => crate::shell::on_video(b, m.argument_list().is_some_and(|a| a.bool(0) == 1)),
         _ => return false,
     }
@@ -222,6 +223,9 @@ wrap_render_process_handler! {
 
         fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             let (Some(b), Some(f), Some(ctx)) = (browser, frame, context) else { return };
+            if f.is_main() == 1 && us(&f.url()) == "xenon://translate/" {
+                return crate::translate::start_engine(ctx, f);
+            }
             let Some(cfg) = current(b.identifier()) else { return };
             let url = us(&f.url());
             if let Some(js) = script_for(&cfg, &url, f.is_main() == 1) {
@@ -238,6 +242,7 @@ wrap_render_process_handler! {
                         watch.execute_function(None, Some(&[Some(tell)]));
                     }
                     crate::reader::watch(ctx, f);
+                    crate::translate::watch(ctx, f);
                 }
                 crate::ext::inject(ctx, f, &cfg["ext"], &url);
             }
@@ -246,6 +251,7 @@ wrap_render_process_handler! {
         fn on_context_released(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _context: Option<&mut V8Context>) {
             if let Some(f) = frame {
                 crate::ext::context_released(f);
+                crate::translate::context_released(f);
             }
         }
 
@@ -262,6 +268,12 @@ wrap_render_process_handler! {
             if name == crate::reader::MSG {
                 if let Some(f) = frame {
                     crate::reader::on_browser(f, m);
+                }
+                return 1;
+            }
+            if name == crate::translate::MSG {
+                if let Some(f) = frame {
+                    crate::translate::on_browser(f, m);
                 }
                 return 1;
             }

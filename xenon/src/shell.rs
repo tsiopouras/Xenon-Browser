@@ -60,6 +60,9 @@ pub struct Tab {
     pub video: bool,
     /// Reader mode: 0 = nothing to read here, 1 = available, 2 = open.
     pub reader: u8,
+    /// The page's language as the packs call it, or empty; and 3 while it is being translated, 2 once it is.
+    pub lang: &'static str,
+    pub translate: u8,
     /// A link preview floating over this tab.
     pub peek: Option<Box<crate::peek::Peek>>,
     /// The workspace it belongs to.
@@ -89,6 +92,8 @@ impl Tab {
             find: (0, 0),
             video: false,
             reader: 0,
+            lang: "",
+            translate: 0,
             peek: None,
             ws: 0,
             group: 0,
@@ -113,6 +118,8 @@ pub enum InfobarData {
     Open(String, Kind),
     /// "update" restarts into the new version (or opens the download page); `sure`: already confirmed.
     Update { sure: bool },
+    /// "download" gets these language packs, "cancel" stops doing so.
+    Translate(Vec<&'static crate::translate::Pack>),
 }
 
 #[derive(Clone)]
@@ -369,6 +376,7 @@ pub(crate) fn expect_peek(id: Option<u32>) {
 }
 
 pub fn unregister_browser(browser_id: i32) {
+    crate::translate::forget(browser_id);
     shell(|s| s.ids.remove(&browser_id));
 }
 
@@ -493,6 +501,7 @@ wrap_window_delegate! {
                 shell(|s| s.quitting = true);
                 // Extension backgrounds are browsers too: close them, then quit once they are gone.
                 crate::ext::stop_all();
+                crate::translate::close_engine();
                 if settings::get().clear_on_exit {
                     if let Some(m) = cef::cookie_manager_get_global_manager(None) {
                         m.delete_cookies(None, None, None);
@@ -1360,6 +1369,7 @@ fn state_json(w: &Win) -> J {
             "blocked": blocked,
             "video": active.is_some_and(|t| t.video),
             "reader": active.map_or(0, |t| t.reader),
+            "translate": active.map_or(0, |t| t.translate.max(crate::translate::offers(&s, t.lang) as u8)),
             "shields": s.shields && !s.is_allowlisted(&host),
             "find": active.map(|t| json!({"count": t.find.0, "index": t.find.1})),
         },
@@ -1568,11 +1578,25 @@ pub fn add_infobar(win_id: u32, tab: u32, text: String, actions: Vec<(&'static s
         if matches!(data, InfobarData::Password { .. }) {
             w.infobars.retain(|b| !(b.tab == tab && matches!(b.data, InfobarData::Password { .. })));
         }
+        if matches!(data, InfobarData::Translate(_)) {
+            w.infobars.retain(|b| !(b.tab == tab && matches!(b.data, InfobarData::Translate(_))));
+        }
         w.infobars.push(Infobar { id, text, actions, tab, data });
     });
     relayout(win_id);
     mark_dirty(win_id);
     id
+}
+
+pub fn set_infobar_text(win_id: u32, id: u32, text: String) {
+    win(win_id, |w| w.infobars.iter_mut().filter(|b| b.id == id).for_each(|b| b.text = text.clone()));
+    mark_dirty(win_id);
+}
+
+pub fn remove_infobar(win_id: u32, id: u32) {
+    win(win_id, |w| w.infobars.retain(|b| b.id != id));
+    relayout(win_id);
+    mark_dirty(win_id);
 }
 
 /// The one bar about updates (update.rs), in `win_id` or the newest normal window.
@@ -1642,6 +1666,7 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
             _ => {}
         },
         InfobarData::Info => {}
+        InfobarData::Translate(packs) => crate::translate::bar_action(win_id, action, packs),
         InfobarData::Update { sure } => {
             if action == "update" {
                 crate::update::act(win_id, *sure);
@@ -1856,10 +1881,12 @@ pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
 
 /// A new page (not a frame inside it) starts: what belonged to the old one goes.
 pub fn on_new_page(browser: &Browser) {
+    crate::translate::forget(browser.identifier());
     if let Some((w, t)) = tab_of(browser) {
         win(w, |w| {
             if let Some(tab) = w.tab_mut(t) {
                 tab.video = false;
+                (tab.lang, tab.translate) = ("", 0);
                 tab.favicon.clear();
                 tab.icon.clear();
             }
@@ -2104,6 +2131,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 w.close();
             }
         }
+        "translate_page" => {
+            if let Some(b) = &browser {
+                crate::translate::toggle(b);
+            }
+        }
         "reader_mode" => {
             if let Some(b) = &browser {
                 crate::reader::toggle(win_id, b);
@@ -2334,6 +2366,42 @@ pub fn set_reader_state(browser: &Browser, state: u8) {
         apply_dark(browser);
     }
     mark_dirty(w);
+}
+
+fn page_tab<R>(browser: &Browser, f: impl FnOnce(&mut Tab) -> R) -> Option<R> {
+    let (w, t) = tab_of(browser)?;
+    let r = win(w, |w| w.tab_mut(t).map(f)).flatten();
+    mark_dirty(w);
+    r
+}
+
+pub fn page_lang(browser: &Browser) -> String {
+    page_tab(browser, |t| t.lang.to_string()).unwrap_or_default()
+}
+
+pub fn set_page_lang(browser: &Browser, lang: &'static str) {
+    page_tab(browser, |t| t.lang = lang);
+}
+
+pub fn translate_state(browser: &Browser) -> u8 {
+    page_tab(browser, |t| t.translate).unwrap_or(0)
+}
+
+pub fn set_translate_state(browser: &Browser, state: u8) {
+    page_tab(browser, |t| t.translate = state);
+}
+
+/// The menu entry for this page, if translating it makes sense.
+pub fn translate_label(browser: &Browser) -> Option<&'static str> {
+    if translate_state(browser) >= 2 {
+        return Some("Show original page");
+    }
+    crate::translate::offers(&settings::get(), &page_lang(browser)).then_some("Translate page")
+}
+
+/// The browser of the page being looked at.
+pub fn page_browser(win_id: u32) -> Option<Browser> {
+    active_browser(win_id)
 }
 
 /// Float the page's video above other windows, or put it back.
@@ -2738,6 +2806,9 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         1 => act!("Reader mode", "reader_mode"),
         _ => act!("Leave reader mode", "reader_mode"),
     }
+    if let Some(label) = active_browser(win_id).and_then(|b| translate_label(&b)) {
+        act!(label, "translate_page");
+    }
     act!("Find in page…", "find");
     if let Some(zoom) = b.sub(&m, "Zoom") {
         for (label, action) in [("Zoom in", "zoom_in"), ("Zoom out", "zoom_out"), ("Actual size", "zoom_reset")] {
@@ -2809,6 +2880,22 @@ pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
     m.add_separator();
     b.item(&m, "Reopen closed tab", keys_for("restore_tab").as_deref(), move || restore_closed_tab(win_id));
     show_menu(win_id, b, x, y, MenuAnchorPosition::TOPLEFT);
+}
+
+pub fn translate_menu(win_id: u32, x: i32, y: i32) {
+    let (Some(mut b), Some(page)) = (MenuBuilder::new(), active_browser(win_id)) else { return };
+    let m = b.model.clone();
+    let (label, always) = crate::translate::menu(&page);
+    let keys = keys_for("translate_page");
+    b.item(&m, &label, keys.as_deref(), move || {
+        run_action(win_id, "translate_page");
+    });
+    if let Some((lang, label)) = always {
+        let on = settings::get().translate_always.iter().any(|l| l == lang);
+        b.check(&m, &label, on, move || crate::translate::toggle_always(&page, lang));
+    }
+    b.item(&m, "Translation settings", None, move || open_url("xenon://settings/#translation"));
+    show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
 }
 
 pub fn shields_menu(win_id: u32, x: i32, y: i32) {
@@ -2903,6 +2990,7 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         "tab_move" => move_tab(win_id, n("id") as u32, n("to").max(0) as usize),
         "tab_menu" => tab_menu(win_id, n("id") as u32, n("x"), n("y")),
         "menu" => main_menu(win_id, n("x"), n("y")),
+        "translate_menu" => translate_menu(win_id, n("x"), n("y")),
         "shields_menu" => shields_menu(win_id, n("x"), n("y")),
         "reveal" => set_revealed(win_id, cmd["on"].as_bool().unwrap_or(false)),
         "ext_action" => ext_action(win_id, &s("id"), n("x"), n("y")),

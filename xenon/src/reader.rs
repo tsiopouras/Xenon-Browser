@@ -45,14 +45,14 @@ fn prefs_json(s: &Settings) -> String {
     .to_string()
 }
 
-fn message(text: &str) -> Option<ProcessMessage> {
-    let msg = process_message_create(Some(&cs(MSG)))?;
+pub fn message(name: &str, text: &str) -> Option<ProcessMessage> {
+    let msg = process_message_create(Some(&cs(name)))?;
     msg.argument_list()?.set_string(0, Some(&cs(text)));
     Some(msg)
 }
 
 fn send(b: &Browser, text: &str) {
-    if let (Some(f), Some(mut msg)) = (b.main_frame(), message(text)) {
+    if let (Some(f), Some(mut msg)) = (b.main_frame(), message(MSG, text)) {
         f.send_process_message(ProcessId::RENDERER, Some(&mut msg));
     }
 }
@@ -110,7 +110,7 @@ pub fn on_page(b: &Browser, m: &ProcessMessage) {
     }
 }
 
-fn is_web(url: &str) -> bool {
+pub fn is_web(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file:")
 }
 
@@ -119,12 +119,13 @@ fn is_web(url: &str) -> bool {
 wrap_v8_handler! {
     struct Tell {
         frame: Frame,
+        name: &'static str,
     }
 
     impl V8Handler {
         fn execute(&self, _name: Option<&CefString>, _object: Option<&mut V8Value>, arguments: Option<&[Option<V8Value>]>, _retval: Option<&mut Option<V8Value>>, _exception: Option<&mut CefString>) -> ::std::os::raw::c_int {
             let text = arguments.and_then(|a| a.first()?.as_ref()).filter(|v| v.is_string() == 1).map(|v| us(&v.string_value()));
-            if let Some(mut msg) = text.and_then(|t| message(&t)) {
+            if let Some(mut msg) = text.and_then(|t| message(self.name, &t)) {
                 self.frame.send_process_message(ProcessId::BROWSER, Some(&mut msg));
             }
             1
@@ -132,19 +133,17 @@ wrap_v8_handler! {
     }
 }
 
-/// Evaluate `js` (a function) and call it with the way back to the browser process and `text`.
-fn call(ctx: &V8Context, f: &Frame, js: &str, text: &str) {
+/// Evaluate `js` (a function) and call it with the way back to the browser process (messages called `name`) and `text`.
+pub fn call(ctx: &V8Context, f: &Frame, name: &'static str, js: &str, text: &str) -> Option<V8Value> {
     let (mut run, mut exc) = (None, None);
     ctx.eval(Some(&cs(js)), Some(&cs("xenon://reader")), 1, Some(&mut run), Some(&mut exc));
-    let tell = v8_value_create_function(Some(&cs("tell")), Some(&mut Tell::new(f.clone())));
-    if let (Some(run), Some(tell)) = (run, tell) {
-        run.execute_function(None, Some(&[Some(tell), v8_value_create_string(Some(&cs(text)))]));
-    }
+    let tell = v8_value_create_function(Some(&cs("tell")), Some(&mut Tell::new(f.clone(), name)));
+    run?.execute_function(None, Some(&[Some(tell?), v8_value_create_string(Some(&cs(text)))]))
 }
 
 /// A web page starts: have it say once whether it is readable.
 pub fn watch(ctx: &V8Context, f: &Frame) {
-    call(ctx, f, CHECK_JS, "");
+    call(ctx, f, MSG, CHECK_JS, "");
 }
 
 /// The browser process asks to open, restyle or leave the reader.
@@ -159,7 +158,7 @@ pub fn on_browser(f: &Frame, m: &ProcessMessage) {
     ctx.eval(Some(&cs(&tell_open)), Some(&cs("xenon://reader")), 1, Some(&mut open), Some(&mut exc));
     if !text.is_empty() && open.is_none_or(|v: V8Value| v.bool_value() == 0) {
         // `module` hides a global of the page that Readability would otherwise export itself into.
-        call(&ctx, f, &format!("(()=>{{let module;{READABILITY_JS}\nreturn ({READER_JS})}})()"), &text);
+        call(&ctx, f, MSG, &format!("(()=>{{let module;{READABILITY_JS}\nreturn ({READER_JS})}})()"), &text);
     }
     ctx.exit();
 }

@@ -216,6 +216,14 @@ const sections = [
     note('Shortcuts: start with !yt, !w, !gh, !r, !a, !maps, !i, !so, !mdn, !npm, !crates, !ddg or !g, then your search. “!yt lofi” searches YouTube.'),
     toggle('search_suggestions', 'Search suggestions', 'Sends what you type to your search engine. Never in incognito or Tor windows.'),
   ]],
+  ['translation', 'Translation', () => [
+    note('Pages are translated on this PC. Their text is never sent anywhere.'),
+    select('translate_to', 'Translate pages to', [['', `Same as Windows (${st.translate.system})`], ...st.translate.langs]),
+    listRow('Always translate', 'Pages in these languages are translated as soon as they open.', 'None. Click the translate button in the address bar of a page to add its language.',
+      st.translate.always.map(([code, name]) => [name, 'Stop translating ' + name + ' always', () => set('translate_always', st.settings.translate_always.filter(l => l !== code)).then(reload)])),
+    listRow('Language packs', 'Downloaded from Mozilla the first time you translate a language.', 'None yet.',
+      st.translate.packs.map(p => [`${p.title} · ${p.mb} MB`, 'Remove ' + p.title, () => act('translate_remove', {pair: p.pair}).then(reload)])),
+  ]],
   ['tabs', 'Tabs', () => [
     toggle('ctrl_tab_recent', 'Ctrl+Tab goes to the last used tab', 'Instead of the next tab to the right.'),
     toggle('memory_saver', 'Unload inactive tabs', 'Frees memory; a tab reloads when you return to it.'),
@@ -256,6 +264,13 @@ function clearRow() {
         const range = document.getElementById('clrrange').value;
         if (confirm(`Remove ${kinds.join(', ')} (${document.getElementById('clrrange').selectedOptions[0].text.toLowerCase()})? This cannot be undone.`)) act('clear_data', {kinds, range}).then(r => toast(r.error || 'Cleared'));
       }})));
+}
+/** items: [text, what Remove does (for screen readers), action] */
+function listRow(title, detail, empty, items) {
+  const list = el('div', {className: 'list'});
+  if (!items.length) list.append(el('div', {className: 'd', textContent: empty}));
+  items.forEach(([t, ariaLabel, onclick]) => list.append(el('div', {className: 'item'}, el('span', {textContent: t}), el('button', {className: 'link', textContent: 'Remove', ariaLabel, onclick}))));
+  return el('div', {className: 'row col'}, label(title, detail), list);
 }
 function forgetRows() {
   const sites = Object.keys(st.settings.forget_sites || {}), list = el('div', {className: 'list'});
@@ -397,6 +412,7 @@ function seg(key, opts) {
 }
 // Render ----------------------------------------------------------------------
 const ICONS = {
+  translation: 'M2 4h7M5.5 2.5V4M7.6 4c-.6 2.6-2.6 4.6-5.1 5.6M3.8 6c.8 1.6 2.2 2.8 3.9 3.5M8 13.5l3-7 3 7M9 11.2h4',
   general: 'M3 8h10M8 3v10', appearance: 'M8 2.5a5.5 5.5 0 100 11c.8 0 1-.6.7-1.2-.4-.8.1-1.6 1-1.6H11a2.5 2.5 0 002.5-2.5c0-3.1-2.5-5.7-5.5-5.7zM5 7.5h.01M7 5h.01M10 5.5h.01',
   privacy: 'M8 1.8l5 1.9v4c0 3.2-2.2 5.6-5 6.5-2.8-.9-5-3.3-5-6.5v-4z', security: 'M4.5 7V5.5a3.5 3.5 0 017 0V7M3.5 7h9v6.5h-9z',
   shields: 'M8 1.8l5 1.9v4c0 3.2-2.2 5.6-5 6.5-2.8-.9-5-3.3-5-6.5v-4zM5.8 8l1.6 1.6L10.4 6.6', vpn: 'M8 13.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM2.5 8h11M8 2.5c1.6 1.6 2.3 3.5 2.3 5.5s-.7 3.9-2.3 5.5',

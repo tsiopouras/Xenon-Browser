@@ -82,6 +82,10 @@ pub struct Settings {
     /// 0 = narrow, 1 = medium, 2 = wide.
     pub reader_width: u32,
     pub reader_sans: bool,
+    /// Language to translate pages into ("de"); empty: the one Windows is in.
+    pub translate_to: String,
+    /// Languages the user chose to have translated without asking.
+    pub translate_always: Vec<String>,
     pub do_not_track: bool,
     /// Render light-only websites dark (Chromium auto-dark mode), per tab, live.
     pub force_dark_pages: bool,
@@ -160,6 +164,8 @@ impl Default for Settings {
             reader_size: 20,
             reader_width: 1,
             reader_sans: false,
+            translate_to: String::new(),
+            translate_always: vec![],
             do_not_track: false,
             force_dark_pages: false,
             strip_tracking_params: true,

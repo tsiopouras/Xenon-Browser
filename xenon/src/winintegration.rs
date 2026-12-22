@@ -225,6 +225,20 @@ pub fn system_dark() -> bool {
     false
 }
 
+/// The language Windows itself is shown in, such as "el-GR".
+pub fn ui_language() -> String {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+        let mut name = [0u16; 85]; // LOCALE_NAME_MAX_LENGTH
+        // SAFETY: the buffer is as long as the length passed.
+        let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, name.as_mut_ptr(), name.len() as i32, 0) };
+        String::from_utf16_lossy(&name[..(n - 1).max(0) as usize])
+    }
+    #[cfg(not(windows))]
+    std::env::var("LANG").unwrap_or_default().split('.').next().unwrap_or_default().to_string()
+}
+
 #[cfg(not(windows))]
 pub fn show_in_folder(p: &std::path::Path) -> Result<(), String> {
     open_path(p.parent().unwrap_or(p))

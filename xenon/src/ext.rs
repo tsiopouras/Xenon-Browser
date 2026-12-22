@@ -1355,6 +1355,12 @@ wrap_client! {
     impl Client {
         fn render_handler(&self) -> Option<RenderHandler> { Some(self.render.clone()) }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
+        fn on_process_message_received(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _source_process: ProcessId, message: Option<&mut ProcessMessage>) -> ::std::os::raw::c_int {
+            if let (Some(b), Some(m)) = (browser, message) {
+                crate::translate::on_engine(b, m);
+            }
+            1
+        }
     }
 }
 

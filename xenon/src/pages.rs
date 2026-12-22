@@ -94,6 +94,8 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("settings", "") => page(SETTINGS),
         ("welcome", "") => page(WELCOME),
         ("tor", "") => page(TOR),
+        ("translate", "") => page("<!doctype html><title>Translator</title>"),
+        ("translate", "engine.wasm") => Reply { status: 200, mime: "application/wasm", body: crate::translate::ENGINE_WASM.to_vec(), favicons: false, ext: false },
         ("crashed", "") => page(CRASHED),
         ("insecure", "") => page(INSECURE),
         ("extensions", "") => Reply { favicons: true, ..page(EXTENSIONS) },
@@ -272,6 +274,7 @@ fn state(browser_id: i32) -> J {
     let bar: Vec<J> = if private { vec![] } else { store::bookmarks_read(|b| b.roots[0].children.iter().filter(|c| c.url.is_some()).take(12).map(|c| json!({"name": c.title, "url": c.url})).collect()) };
     json!({
         "private": private,
+        "translate": crate::translate::settings_json(),
         "settings": s,
         "search_url": settings::search_url(kind == shell::Kind::Tor),
         "shields": { "ads": ads, "trackers": trackers, "malware": malware, "ready": shields::is_ready() },
@@ -449,6 +452,7 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
                 }
             });
         }
+        "translate_remove" => crate::translate::remove(&s("pair")),
         "forget_remove" => crate::forget::remove(&s("site")),
         "remove_permission" => {
             let origin = s("origin");
@@ -667,6 +671,12 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
         let id = id.to_string();
         return json_reply(on_ui_sync(move || crate::ext::page_api(&id, browser_id, &arg)).unwrap_or(J::Null));
     }
+    if let Some(file) = path.strip_prefix("translate-pack/") {
+        return match crate::translate::read(file) {
+            Ok(body) => Reply { status: 200, mime: "application/octet-stream", body, favicons: false, ext: false },
+            Err(e) => Reply { status: 404, mime: "text/plain", body: e.into_bytes(), favicons: false, ext: false },
+        };
+    }
     if path == "action/ext_install_file" {
         // The raw .crx/.zip bytes are the body.
         return match crate::ext::install_bytes(body, None) {
@@ -750,7 +760,12 @@ wrap_scheme_handler_factory! {
                 };
                 return Some(XenonResource::new(Arc::new(Mutex::new(Some(reply))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))));
             }
-            if frame_host.starts_with("ext-") && path.starts_with("api/") {
+            // The translator's page works for web pages: it may read its engine and language packs, and nothing may read them but it.
+            let translator = frame_host == "translate" && host == "translate" && us(&request.method()) == "GET";
+            if let Some(file) = path.strip_prefix("pack/").filter(|_| translator) {
+                return Some(XenonResource::new(Arc::new(Mutex::new(None)), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Some((format!("translate-pack/{file}"), "GET".into(), vec![], -1))))));
+            }
+            if (frame_host.starts_with("ext-") || frame_host == "translate") && path.starts_with("api/") || host == "translate" && !path.is_empty() && !translator {
                 return Some(XenonResource::new(Arc::new(Mutex::new(Some(error(403, "forbidden")))), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(None))));
             }
             let reply = if let Some(path) = path.strip_prefix("api/").map(String::from) {
@@ -839,10 +854,12 @@ wrap_resource_handler! {
                         1,
                     );
                 } else if reply.mime == "text/html" {
+                    // Only the translator's page runs WebAssembly.
+                    let wasm = if reply.body.ends_with(b"<title>Translator</title>") { " 'wasm-unsafe-eval'" } else { "" };
                     let img = if reply.favicons { "img-src 'self' data: https: http: xenon:" } else { "img-src 'self' data:" };
                     r.set_header_by_name(
                         Some(&cs("Content-Security-Policy")),
-                        Some(&cs(&format!("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; {img}; connect-src 'self'; frame-ancestors 'none'"))),
+                        Some(&cs(&format!("default-src 'self'; script-src 'self' 'unsafe-inline'{wasm}; style-src 'self' 'unsafe-inline'; {img}; connect-src 'self'; frame-ancestors 'none'"))),
                         1,
                     );
                 }

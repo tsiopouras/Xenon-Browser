@@ -13,6 +13,7 @@ pub mod inject;
 pub mod pages;
 pub mod peek;
 pub mod reader;
+pub mod translate;
 pub mod settings;
 pub mod shell;
 pub mod shields;

@@ -107,7 +107,7 @@ fn trusted(url: &str) -> bool {
     url.strip_prefix(DOWNLOADS).is_some_and(|rest| rest.starts_with('/')) || test_base().is_some_and(|b| url.starts_with(&b))
 }
 
-fn sha256(f: &mut File) -> std::io::Result<String> {
+pub fn sha256(f: &mut File) -> std::io::Result<String> {
     let mut h = Sha256::new();
     std::io::copy(f, &mut h)?;
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
@@ -150,7 +150,7 @@ pub fn check() {
         if let Err(e) = std::fs::create_dir_all(dir()) {
             return finish(Err(disk_error(&e)));
         }
-        fetch(&format!("{}/files.json", base()), "files.json", MAX_TEXT, None, |r| finish(r.and_then(|()| got_release())));
+        fetch(&format!("{}/files.json", base()), &dir().join("files.json"), MAX_TEXT, trusted, |_| true, |r| finish(r.and_then(|()| got_release())));
     });
 }
 
@@ -179,7 +179,7 @@ fn got_release() -> Result<(), String> {
     if size > MAX_INSTALLER {
         return Err("The installer is larger than it should be, so Xenon did not download it.".into());
     }
-    fetch(&format!("{}/{SUMS}", base()), SUMS, MAX_TEXT, None, move |r| {
+    fetch(&format!("{}/{SUMS}", base()), &dir().join(SUMS), MAX_TEXT, trusted, |_| true, move |r| {
         finish(r.map_err(|e| format!("Could not get the checksum of the update. {e}")).and_then(|()| got_sums(version, size)))
     });
     Ok(())
@@ -195,7 +195,12 @@ fn got_sums(version: String, size: u64) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(&exe);
     set(Status::Downloading { version: version.clone(), percent: 0 });
-    fetch(&format!("{}/{INSTALLER}", base()), "Xenon-Setup.part", size, Some(version.clone()), move |r| {
+    let v = version.clone();
+    let progress = move |got| {
+        set(Status::Downloading { version: v.clone(), percent: got * 100 / size.max(1) });
+        true
+    };
+    fetch(&format!("{}/{INSTALLER}", base()), &dir().join("Xenon-Setup.part"), size, trusted, progress, move |r| {
         finish(r.and_then(|()| {
             let part = dir().join("Xenon-Setup.part");
             if !matches(&part, &sha) {
@@ -214,11 +219,12 @@ fn ready(version: String, sha: String) {
     on_ui(show_bar);
 }
 
-fn disk_error(e: &std::io::Error) -> String {
+pub fn disk_error(e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::StorageFull { "There is not enough free disk space.".into() } else { format!("Could not write to the disk: {e}") }
 }
 
 type Done = Box<dyn FnOnce(Result<(), String>) + Send>;
+type Progress = Box<dyn Fn(u64) -> bool + Send>;
 
 struct Download {
     file: File,
@@ -226,14 +232,16 @@ struct Download {
     /// The largest size accepted; for the installer, its exact size.
     max: u64,
     error: Option<String>,
-    /// The version whose progress to report.
-    progress: Option<String>,
+    /// Told the bytes received so far; false cancels the download.
+    progress: Progress,
+    trusted: fn(&str) -> bool,
     done: Option<Done>,
 }
 
-/// Stream `url` into `name` in the update folder, without cookies or cache. Call on the file thread; `done` runs there.
-fn fetch(url: &str, name: &str, max: u64, progress: Option<String>, done: impl FnOnce(Result<(), String>) + Send + 'static) {
-    let file = match File::create(dir().join(name)) {
+/// Stream `url` into the file `to`, without cookies or cache. `trusted` judges the address that answered in the end.
+/// Call on the file thread; `done` runs there.
+pub fn fetch(url: &str, to: &Path, max: u64, trusted: fn(&str) -> bool, progress: impl Fn(u64) -> bool + Send + 'static, done: impl FnOnce(Result<(), String>) + Send + 'static) {
+    let file = match File::create(to) {
         Ok(f) => f,
         Err(e) => return done(Err(disk_error(&e))),
     };
@@ -241,7 +249,7 @@ fn fetch(url: &str, name: &str, max: u64, progress: Option<String>, done: impl F
     req.set_url(Some(&CefString::from(url)));
     req.set_method(Some(&CefString::from("GET")));
     req.set_flags(sys::cef_urlrequest_flags_t::UR_FLAG_DISABLE_CACHE.0 as _);
-    let mut client = Fetch::new(Arc::new(Mutex::new(Download { file, size: 0, max, error: None, progress, done: Some(Box::new(done)) })));
+    let mut client = Fetch::new(Arc::new(Mutex::new(Download { file, size: 0, max, error: None, progress: Box::new(progress), trusted, done: Some(Box::new(done)) })));
     let _ = urlrequest_create(Some(&mut req), Some(&mut client), None);
 }
 
@@ -263,8 +271,8 @@ wrap_urlrequest_client! {
                 d.error = Some("The download was larger than announced, so Xenon stopped it.".into());
             } else if let Err(e) = d.file.write_all(chunk) {
                 d.error = Some(disk_error(&e));
-            } else if let Some(version) = d.progress.clone() {
-                set(Status::Downloading { version, percent: d.size * 100 / d.max.max(1) });
+            } else if !(d.progress)(d.size) {
+                d.error = Some("Cancelled.".into());
             }
             let stop = d.error.is_some();
             drop(d); // cancel() may complete the request right here
@@ -285,7 +293,7 @@ wrap_urlrequest_client! {
                 Some(e) => Err(e),
                 None if code == 0 => Err("Could not reach the download site, or the connection broke off.".into()),
                 None if code != 200 => Err(format!("The download site answered with error {code}.")),
-                None if !trusted(&url) => Err("The download came from an unexpected address, so Xenon did not use it.".into()),
+                None if !(d.trusted)(&url) => Err("The download came from an unexpected address, so Xenon did not use it.".into()),
                 None => d.file.sync_all().map_err(|e| disk_error(&e)),
             };
             drop(d);

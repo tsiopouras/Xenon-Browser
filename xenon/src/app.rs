@@ -570,6 +570,7 @@ const M_IMAGE_TAB: i32 = 26510;
 const M_IMAGE_SAVE: i32 = 26511;
 const M_IMAGE_COPY: i32 = 26512;
 const M_VIDEO: i32 = 26515;
+const M_TRANSLATE: i32 = 26516;
 const M_SEARCH: i32 = 26520;
 const M_GENERATE: i32 = 26530;
 const M_SHIELDS: i32 = 26540;
@@ -624,6 +625,9 @@ wrap_context_menu_handler! {
             if params.is_editable() == 1 {
                 add(M_GENERATE, "Generate strong password");
             }
+            if let Some(label) = crate::shell::translate_label(browser) {
+                add(M_TRANSLATE, label);
+            }
             if at > 0 {
                 model.insert_separator_at(at);
             }
@@ -668,6 +672,7 @@ wrap_context_menu_handler! {
                 }
                 M_IMAGE_COPY => crate::winintegration::set_clipboard(&src),
                 M_VIDEO => shell::popout_video(browser),
+                M_TRANSLATE => crate::translate::toggle(browser),
                 M_SEARCH => {
                     let q = us(&params.selection_text());
                     let url = settings::search_url(shell::kind_of_browser(browser) == shell::Kind::Tor).replace("%s", &crate::pages::url_encode(q.trim()));

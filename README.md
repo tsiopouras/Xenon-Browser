@@ -2,7 +2,7 @@
 
 **Everything you need in a browser. Nothing you don't.**
 
-Xenon is a desktop web browser for Windows. Pages are rendered by the real Chromium engine
+Xenon is a desktop web browser for Windows and Linux. Pages are rendered by the real Chromium engine
 (Chromium 158 via the Chromium Embedded Framework); everything around the page, from windows and tabs
 to the address bar, bookmarks, history, downloads, password vault, ad blocking, Tor, VPN control
 and settings, is Xenon's own and written in Rust.
@@ -20,7 +20,10 @@ Made by Gvnx and Claude.
 * **Portable:** unzip `Xenon-Windows.zip` anywhere and run `Xenon\Xenon.exe`.
 * Requires Windows 10 or 11 (64-bit). No other runtime is needed (the C runtime is linked statically).
 
-Your data lives in `%LOCALAPPDATA%\Xenon\Profiles\<profile>`.
+* **Linux:** `sudo apt install ./xenon-browser_1.6.0_amd64.deb` on Debian, Ubuntu, Mint and the like (64-bit). Pages run in
+  Chromium's sandbox. There is no VPN control on Linux, and Xenon tells you about updates but does not install them.
+
+Your data lives in `%LOCALAPPDATA%\Xenon\Profiles\<profile>` (Linux: `~/.config/Xenon/Profiles/<profile>`).
 
 ## The interface
 
@@ -63,6 +66,10 @@ input and inspected through the DevTools protocol:
 | Permissions | Xenon prompts for camera, microphone, location, notifications and others; remembered per site; reset in Settings |
 | Tor | Tor windows run through Arti (the Tor Project's Rust Tor client), started on demand. Verified: Arti starts with Xenon's config, Xenon shows Arti's bootstrap progress, and Tor-window traffic goes to Arti's SOCKS port with no direct fallback. If Tor stops, pages fail rather than connecting directly. New identity closes Tor windows and restarts Tor |
 | Shortcuts | Every default from the brief (Ctrl+T/N/Shift+N/W/Shift+T/L/D/H/J/R, Ctrl+Tab, Ctrl+1…9, Ctrl+Shift+Delete, F11, …) plus more, all remappable or disableable in Settings |
+| This page | Screenshots of the whole page with an editor (cut out, draw, arrow, box, cover for good); reading aloud with the computer's own voices; the address as a QR code for your phone; copies to read offline; highlights with notes that are there on the next visit |
+| Restoration | Scroll position, typed text (never passwords, cards or codes) and Back/Forward come back after a restart, a crash, unloading and reopening; after a crash the last tabs are offered |
+| Focus mode | Chosen sites wait for 15 to 90 minutes, also across a restart; their tabs return where they were |
+| Themes | Window colour, accent and start page picture, shared as one file; text contrast stays at 4.5:1 or more |
 | Start page & startup | Minimal start page (clock, frequent sites, bookmarks; each optional); startup: start page / continue where I left off / specific pages / blank; home page; new-tab page |
 | First run | Step-by-step setup: tab layout, look, bookmark import (Chromium family by profile, Firefox family), privacy choices, default browser |
 | Profiles | Separate profiles (each its own data and settings), opened side by side |
@@ -72,7 +79,7 @@ input and inspected through the DevTools protocol:
 The build machine is Linux, and Wine in that environment is broken. The Windows binaries were
 cross-compiled and statically verified (valid x64 PE files, `RunWinMain` exported, only system DLLs
 and `libcef.dll` imported, icon and version info present), but they were **not launched on Windows**
-before delivery. The same Rust code was tested on Linux.
+before delivery. The same Rust code was tested on Linux, and the Linux package was installed and run as a normal user.
 
 Windows-only code that was compiled but not executed:
 

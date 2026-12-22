@@ -50,7 +50,8 @@ New:
   forward, open, close, reload or reopen a tab. Each can be changed; hold Shift, or list a site, to leave the right button to the page.
 
 Fixes:
-* On a busy PC the first menus could open empty for up to ten seconds.
+* On a busy PC the first menus could open empty for up to ten seconds. They are now loaded right after starting.
+* If Xenon crashed or was ended in Task Manager with a Tor window open, Tor kept running in the background.
 * Links to a part of Settings now open at that part.
 * Choosing a folder for an unpacked extension crashed Xenon.
 * The first letters typed in the address bar after starting Xenon could get lost.

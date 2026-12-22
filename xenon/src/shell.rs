@@ -1620,15 +1620,11 @@ pub fn suggest(win_id: u32, text: &str, x: i32, y: i32, width: i32) {
 }
 
 fn show_popup(win_id: u32, x: i32, y: i32, width: i32) {
-    let Some((window, popup, n, kind)) = win(win_id, |w| (w.window.clone(), w.popup.as_ref().map(|p| p.1.clone()), w.suggestions.len(), w.kind)) else { return };
-    let Some(window) = window else { return };
+    let Some((popup, n)) = win(win_id, |w| (w.popup.as_ref().map(|p| p.1.clone()), w.suggestions.len())) else { return };
     let ctrl = match popup {
         Some(c) => c,
         None => {
-            let mut ctx = context_for(kind);
-            let mut c = client();
-            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/popup")), Some(&view_settings(true)), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Popup))) else { return };
-            let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
+            let Some((view, ctrl)) = new_overlay(win_id, "xenon://ui/popup", Role::Popup) else { return };
             win(win_id, |w| w.popup = Some((view, ctrl.clone())));
             ctrl
         }
@@ -2746,7 +2742,8 @@ pub(crate) fn new_overlay(win_id: u32, url: &str, role: Role) -> Option<(Browser
     let (window, kind) = win(win_id, |w| (w.window.clone(), w.kind))?;
     let mut delegate = UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, role);
     let view = browser_view_create(Some(&mut client()), Some(&cs(url)), Some(&view_settings(true)), None, context_for(kind).as_mut(), Some(&mut delegate))?;
-    let ctrl = window?.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)?;
+    // The suggestions never take the keyboard from the address bar.
+    let ctrl = window?.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, (role != Role::Popup) as i32)?;
     Some((view, ctrl))
 }
 
@@ -2768,6 +2765,21 @@ pub(crate) fn drop_overlays(win_id: u32) {
     let old = win(win_id, |w| [w.menu.take(), w.popup.take(), w.cmdbar.take_view()]);
     for (view, ctrl) in old.into_iter().flatten().flatten() {
         close_overlay(&view, &ctrl);
+    }
+}
+
+/// Load the suggestions and menu pages before they are needed. For its first seconds a new page's requests can get
+/// stuck when the PC is busy: a menu loaded on the first click then stays empty.
+fn warm_overlays(win_id: u32) {
+    if win(win_id, |w| w.popup.is_none()).unwrap_or(false) {
+        if let Some(o) = new_overlay(win_id, "xenon://ui/popup", Role::Popup) {
+            win(win_id, |w| w.popup = Some(o));
+        }
+    }
+    if win(win_id, |w| w.menu.is_none()).unwrap_or(false) {
+        if let Some(o) = new_overlay(win_id, "xenon://ui/menu", Role::Menu) {
+            win(win_id, |w| w.menu = Some(o));
+        }
     }
 }
 
@@ -3216,6 +3228,9 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
                 crate::peek::sync(win_id);
             } else {
                 mark_dirty(win_id);
+                if role == Role::Ui {
+                    on_ui_delayed(1000, move || warm_overlays(win_id));
+                }
             }
         }
         "tab_select" => {

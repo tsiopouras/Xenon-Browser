@@ -342,3 +342,23 @@ mod tests {
         assert!(find("RegisteredApplications", "Xenon").unwrap().ends_with("Capabilities"));
     }
 }
+
+/// Windows ends this helper when Xenon ends, also after a crash or from Task Manager.
+#[cfg(windows)]
+pub fn end_with_xenon(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::*;
+    // Never closed by us: Windows closes it with the process, which is what ends the helpers.
+    static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    // SAFETY: plain calls with valid pointers; `info` is a C struct of numbers.
+    unsafe {
+        let job = *JOB.get_or_init(|| {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of_val(&info) as u32);
+            job as usize
+        });
+        AssignProcessToJobObject(job as _, child.as_raw_handle() as _);
+    }
+}

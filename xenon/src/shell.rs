@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod groups;
+pub mod sidepanel;
 pub mod workspaces;
 use groups::Group;
 use workspaces::{Saved, Spaces, arrange};
@@ -130,6 +131,9 @@ pub struct Win {
     pub ui: Option<BrowserView>,
     pub popup: Option<(BrowserView, OverlayController)>,
     pub content: Option<Panel>,
+    /// Holds `content` and, beside it, the side panel.
+    body: Option<Panel>,
+    side: sidepanel::Side,
     pub tabs: Vec<Tab>,
     pub active: u32,
     pub extent: Arc<AtomicI32>,
@@ -171,16 +175,33 @@ pub struct Win {
 impl Win {
     /// The page the toolbar and shortcuts act on: the preview over the current tab, else the tab.
     pub fn page(&self) -> Option<&Tab> {
+        if self.side.acting {
+            return self.side.page();
+        }
         self.tabs.iter().find(|t| t.id == self.active).map(|t| t.peek.as_ref().map_or(t, |p| &p.tab))
     }
 
-    /// Any tab, or a preview.
+    /// The page the find bar searches.
+    fn find_page(&self) -> Option<&Tab> {
+        if self.side.find { self.side.page() } else { self.page() }
+    }
+
+    /// Where the pages are, in window coordinates.
+    pub fn page_area(&self) -> Option<Rect> {
+        let (b, c) = (self.body.as_ref()?.bounds(), self.content.as_ref()?.bounds());
+        Some(Rect { x: b.x + c.x, y: b.y + c.y, ..c })
+    }
+
+    /// Any tab, a preview or a side panel's page.
     fn tab_mut(&mut self, id: u32) -> Option<&mut Tab> {
+        if self.side.tab_mut(id).is_some() {
+            return self.side.tab_mut(id);
+        }
         self.tabs.iter_mut().find_map(|t| if t.id == id { Some(t) } else { t.peek.as_mut().map(|p| &mut p.tab).filter(|p| p.id == id) })
     }
 
     fn infobar_shown(&self, i: &Infobar) -> bool {
-        i.tab == 0 || self.page().is_some_and(|t| t.id == i.tab)
+        i.tab == 0 || self.page().into_iter().chain(self.side.page()).any(|t| t.id == i.tab)
     }
 }
 
@@ -251,6 +272,9 @@ pub enum Role {
     Peek(u32),
     /// An extension's toolbar popup.
     ExtPopup,
+    /// The side panel's rail, and a site in the panel.
+    SideBar,
+    Panel(u32),
     Tab(u32),
 }
 
@@ -279,6 +303,12 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
             if w.ext_popup.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
                 return Some((w.id, Role::ExtPopup));
             }
+            if w.side.rail().and_then(bid) == Some(browser_id) {
+                return Some((w.id, Role::SideBar));
+            }
+            if let Some(t) = w.side.tabs().find(|t| t.view.as_ref().and_then(bid) == Some(browser_id)) {
+                return Some((w.id, Role::Panel(t.id)));
+            }
             for t in &w.tabs {
                 if let Some(p) = &t.peek {
                     if bid(p.back_view()) == Some(browser_id) {
@@ -299,7 +329,7 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
 
 pub fn tab_of(browser: &Browser) -> Option<(u32, u32)> {
     match find_browser(browser.identifier()) {
-        Some((w, Role::Tab(t) | Role::Peek(t))) => Some((w, t)),
+        Some((w, Role::Tab(t) | Role::Peek(t) | Role::Panel(t))) => Some((w, t)),
         _ => None,
     }
 }
@@ -409,8 +439,9 @@ wrap_browser_view_delegate! {
             let (Some(view), Some(b)) = (browser_view, browser) else { return };
             let wid = self.win_id.load(Ordering::Relaxed);
             let mut v = View::from(&*view);
-            let tab = win(wid, |w| w.tabs.iter().find(|t| t.view.as_ref().is_some_and(|tv| View::from(tv).is_same(Some(&mut v)) == 1)).map(|t| t.id)).flatten();
-            let role = tab.map(Role::Tab).or_else(|| shell(|s| s.peek_id.take()).map(Role::Peek));
+            let mut is = |t: &&Tab| t.view.as_ref().is_some_and(|tv| View::from(tv).is_same(Some(&mut v)) == 1);
+            let known = win(wid, |w| w.tabs.iter().find(&mut is).map(|t| Role::Tab(t.id)).or_else(|| w.side.tabs().find(&mut is).map(|t| Role::Panel(t.id)))).flatten();
+            let role = known.or_else(|| shell(|s| s.peek_id.take()).map(Role::Peek));
             if let Some(r) = role {
                 register_browser(b, wid, r);
                 crate::inject::created(b);
@@ -508,7 +539,7 @@ wrap_window_delegate! {
                 ctrl.destroy();
             }
             let views: Vec<BrowserView> = win(self.win_id, |w| {
-                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.tabs.iter().filter_map(|t| t.peek.as_ref()?.tab.view.clone())).chain(w.ui.clone()).collect()
+                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.tabs.iter().filter_map(|t| t.peek.as_ref()?.tab.view.clone())).chain(w.side.tabs().filter_map(|t| t.view.clone())).chain(w.side.rail().cloned()).chain(w.ui.clone()).collect()
             })
             .unwrap_or_default();
             let mut all = true;
@@ -618,6 +649,8 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             ui: None,
             popup: None,
             content: None,
+            body: None,
+            side: Default::default(),
             tabs: vec![],
             active: 0,
             extent: Arc::new(AtomicI32::new(84)),
@@ -696,11 +729,15 @@ fn push_tab(win_id: u32, url: &str, title: &str) -> u32 {
 wrap_panel_delegate! {
     struct ContentDelegate {
         win_id: u32,
+        body: bool,
     }
 
     impl ViewDelegate {
         // The page area moved or resized (window, toolbar rows, tab layout): a preview follows it.
         fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            if self.body {
+                sidepanel::resized(self.win_id);
+            }
             crate::peek::sync(self.win_id);
         }
     }
@@ -722,12 +759,15 @@ fn build_window(win_id: u32, window: &mut Window) {
         ctx.as_mut(),
         Some(&mut UiViewDelegate::new(extent, vflag, win_id, Role::Ui)),
     );
-    let content = panel_create(Some(&mut ContentDelegate::new(win_id)));
-    let (Some(ui), Some(content)) = (ui, content) else { return };
+    let content = panel_create(Some(&mut ContentDelegate::new(win_id, false)));
+    let body = panel_create(Some(&mut ContentDelegate::new(win_id, true)));
+    let (Some(ui), Some(content), Some(body)) = (ui, content, body) else { return };
     content.set_to_fill_layout();
+    body.set_to_fill_layout();
+    body.add_child_view(Some(&mut View::from(&content)));
     window.add_child_view(Some(&mut View::from(&ui)));
-    window.add_child_view(Some(&mut View::from(&content)));
-    layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+    window.add_child_view(Some(&mut View::from(&body)));
+    layout.set_flex_for_view(Some(&mut View::from(&body)), 1);
     if win(win_id, |w| w.right).unwrap_or(false) {
         window.reorder_child_view(Some(&mut View::from(&ui)), -1);
     }
@@ -737,6 +777,7 @@ fn build_window(win_id: u32, window: &mut Window) {
         w.window = Some(window.clone());
         w.ui = Some(ui);
         w.content = Some(content);
+        w.body = Some(body);
     });
     // Only the active tab gets a live page now; the others load when first selected.
     let active = win(win_id, |w| w.active).unwrap_or(0);
@@ -832,6 +873,8 @@ pub(crate) fn adopt_tab(win_id: u32, after: u32, mut tab: Tab, view: BrowserView
 /// New tabs open right after the tab they come from (`opener`, 0 = just the current tab), in its workspace
 /// and group.
 fn place_after(w: &mut Win, tid: u32, opener: u32) {
+    // A side panel is no tab: its links open after the current one.
+    let opener = if w.side.tab_mut(opener).is_some() { 0 } else { opener };
     let after = if opener != 0 { opener } else { w.active };
     if let (Some(cur), Some(newi)) = (w.tabs.iter().position(|t| t.id == after), w.tabs.iter().position(|t| t.id == tid)) {
         if opener != 0 {
@@ -1072,6 +1115,7 @@ pub fn unload_tab(win_id: u32, tab_id: u32) {
 /// The page said it is neither playing nor being typed in.
 pub fn unload_if_idle(b: &Browser) {
     if let Some((w, t)) = tab_of(b) {
+        sidepanel::unload(w, t);
         unload_tab(w, t); // does nothing if it became the active tab meanwhile
     }
 }
@@ -1270,6 +1314,7 @@ fn flush() {
     });
     for id in ids {
         let Some((state, ui)) = win(id, |w| (state_json(w), w.ui.clone())) else { continue };
+        sidepanel::push(id);
         win(id, |w| w.focus_address = false);
         if let Some(frame) = ui.and_then(|u| u.browser()).and_then(|b| b.main_frame()) {
             frame.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.state({state})"))), None, 0);
@@ -1355,13 +1400,14 @@ fn state_json(w: &Win) -> J {
             "video": active.is_some_and(|t| t.video),
             "reader": active.map_or(0, |t| t.reader),
             "shields": s.shields && !s.is_allowlisted(&host),
-            "find": active.map(|t| json!({"count": t.find.0, "index": t.find.1})),
+            "find": w.find_page().map(|t| json!({"count": t.find.0, "index": t.find.1})),
         },
         "bookmarks_bar": bar,
         "infobars": w.infobars.iter().filter(|i| w.infobar_shown(i)).map(|i| json!({
             "id": i.id, "text": i.text, "actions": i.actions.iter().map(|(id, l)| json!({"id": id, "label": l})).collect::<Vec<_>>()
         })).collect::<Vec<_>>(),
         "find_open": w.find_open,
+        "find_panel": w.side.find,
         "focus_address": w.focus_address,
         "suggest_selected": w.suggestions.get(w.selected.max(0) as usize).filter(|_| w.selected >= 0).map(|s| s.url.clone()),
         "downloads": {
@@ -1712,8 +1758,12 @@ pub fn media_label(perms: u32) -> String {
 
 // ---------------------------------------------------------------- Find
 
+fn find_browser_in(win_id: u32) -> Option<Browser> {
+    win(win_id, |w| w.find_page().and_then(|t| t.view.clone())).flatten()?.browser()
+}
+
 pub fn find(win_id: u32, text: &str, forward: bool, next: bool) {
-    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+    if let Some(h) = find_browser_in(win_id).and_then(|b| b.host()) {
         if text.is_empty() {
             h.stop_finding(1);
         } else {
@@ -1723,9 +1773,14 @@ pub fn find(win_id: u32, text: &str, forward: bool, next: bool) {
 }
 
 pub fn find_toggle(win_id: u32, open: bool) {
-    win(win_id, |w| w.find_open = open);
+    win(win_id, |w| {
+        w.find_open = open;
+        if open {
+            w.side.find = w.side.acting;
+        }
+    });
     if !open {
-        if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+        if let Some(h) = find_browser_in(win_id).and_then(|b| b.host()) {
             h.stop_finding(1);
         }
     }
@@ -1883,7 +1938,7 @@ pub fn escape_fullscreen(win_id: u32) -> bool {
     if !win(win_id, |w| w.fullscreen).unwrap_or(false) {
         return false;
     }
-    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+    if let Some(h) = sidepanel::full_browser(win_id).or_else(|| active_browser(win_id)).and_then(|b| b.host()) {
         h.exit_fullscreen(1);
     }
     set_fullscreen(win_id, false);
@@ -1911,6 +1966,7 @@ pub fn on_fullscreen(browser: &Browser, fs: bool) {
     if let Role::Peek(_) = role {
         crate::peek::fullscreen(w, fs);
     }
+    sidepanel::fullscreen(w, fs && matches!(role, Role::Panel(_)));
     set_fullscreen(w, fs);
 }
 
@@ -1928,6 +1984,11 @@ pub fn set_fullscreen(win_id: u32, fs: bool) {
         window.set_fullscreen(fs as i32);
         window.layout();
     }
+    if !fs {
+        sidepanel::fullscreen(win_id, false);
+    }
+    sidepanel::arrange(win_id);
+    mark_dirty(win_id);
     crate::peek::refocus(win_id);
 }
 
@@ -1947,6 +2008,8 @@ pub fn do_close(browser: &Browser) -> i32 {
         crate::app::on_ui(move || remove_tab(w, t));
     } else if let Role::Peek(t) = role {
         crate::app::on_ui(move || crate::peek::gone(w, t));
+    } else if let Role::Panel(t) = role {
+        crate::app::on_ui(move || sidepanel::gone(w, t));
     }
     1
 }
@@ -1957,6 +2020,7 @@ pub fn on_before_close(browser: &Browser) {
     if let Some((w, t)) = r {
         remove_tab(w, t);
         crate::peek::gone(w, t);
+        sidepanel::gone(w, t);
     }
 }
 
@@ -1986,20 +2050,20 @@ pub fn refresh_all() {
 /// Switch a window between tabs on top and tabs in a side bar, live.
 pub fn set_orientation(win_id: u32, vertical: bool) {
     let right = vertical && settings::get().tabs_right;
-    let Some((window, content, ui, changed)) = win(win_id, |w| {
+    let Some((window, body, ui, changed)) = win(win_id, |w| {
         let changed = w.vertical != vertical || w.right != right;
         w.vertical = vertical;
         w.right = right;
         w.vertical_flag.store(vertical, Ordering::Relaxed);
         w.extent.store(ui_extent(w), Ordering::Relaxed);
-        (w.window.clone(), w.content.clone(), w.ui.clone(), changed)
+        (w.window.clone(), w.body.clone(), w.ui.clone(), changed)
     }) else {
         return;
     };
-    if let (true, Some(window), Some(content)) = (changed, window, content) {
+    if let (true, Some(window), Some(body)) = (changed, window, body) {
         let settings = BoxLayoutSettings { horizontal: vertical as i32, cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() };
         if let Some(layout) = window.set_to_box_layout(Some(&settings)) {
-            layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+            layout.set_flex_for_view(Some(&mut View::from(&body)), 1);
         }
         // Tabs on the right: the toolbar view comes after the page.
         if let Some(ui) = ui {
@@ -2009,6 +2073,7 @@ pub fn set_orientation(win_id: u32, vertical: bool) {
             View::from(&ui).invalidate_layout();
         }
         window.layout();
+        sidepanel::arrange(win_id);
     }
 }
 
@@ -2085,6 +2150,12 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         "close_tab" => {
             if !crate::peek::close(win_id) {
                 close_tab(win_id, active);
+            }
+        }
+        "toggle_panel" => sidepanel::toggle(win_id),
+        "open_in_panel" => {
+            if let Some(t) = win(win_id, |w| w.page().map(|t| t.id)).flatten() {
+                sidepanel::open_tab(win_id, t);
             }
         }
         "peek_tab" => crate::peek::to_tab(win_id, false),
@@ -2631,9 +2702,10 @@ pub fn on_browser_focus(browser: &Browser) {
         }
     }
     if let Some((w, role)) = find_browser(browser.identifier()) {
+        sidepanel::focus_moved(w, role);
         if role != Role::Menu {
             // The click that opens a menu can hand the toolbar its focus just afterwards: the menu takes it back.
-            if role == Role::Ui && menu_just_opened(w) {
+            if matches!(role, Role::Ui | Role::SideBar) && menu_just_opened(w) {
                 on_ui_delayed(0, move || focus_menu(w));
             } else {
                 hide_menu(w);
@@ -2733,6 +2805,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         }
     }
     if let Some(more) = b.sub(&m, "More tools") {
+        sidepanel::main_menu_items(&mut b, &more, win_id);
         for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
             let k = keys_for(action);
             b.item(&more, label, k.as_deref(), move || {
@@ -2781,6 +2854,9 @@ pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
     b.item(&m, if pinned { "Unpin" } else { "Pin" }, None, move || toggle_pin(win_id, tab_id));
     b.item(&m, if muted { "Unmute site" } else { "Mute site" }, None, move || toggle_mute(win_id, tab_id));
     b.item(&m, "Move to new window", None, move || move_to_new_window(win_id, tab_id));
+    if kind == Kind::Normal && win(win_id, |w| w.tab_mut(tab_id).is_some_and(|t| sidepanel::can_open(&t.url))).unwrap_or(false) {
+        b.item(&m, "Open in side panel", None, move || sidepanel::open_tab(win_id, tab_id));
+    }
     groups::tab_menu_items(&mut b, &m, win_id, tab_id);
     workspaces::tab_menu_items(&mut b, &m, win_id, tab_id);
     if tab_id != active && win(win_id, |w| w.tabs.iter().any(|t| t.id == tab_id && t.view.is_some() && t.peek.is_none())).unwrap_or(false) {
@@ -2856,6 +2932,9 @@ pub fn bookmark_folder_menu(win_id: u32, folder: u64, x: i32, y: i32) {
 
 pub fn ui_command(browser_id: i32, cmd: &J) -> J {
     let Some((win_id, role)) = find_browser(browser_id) else { return json!({"error": "no window"}) };
+    if role == Role::SideBar {
+        return sidepanel::command(win_id, cmd);
+    }
     let s = |k: &str| cmd[k].as_str().unwrap_or("").to_string();
     // The toolbar sends its own coordinates; with the side bar on the right it does not start at the window's left edge.
     let left = win(win_id, |w| w.window.as_ref().filter(|_| w.right).map_or(0, |x| x.bounds().width - w.extent.load(Ordering::Relaxed))).unwrap_or(0);
@@ -2929,9 +3008,9 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
 
 // ---------------------------------------------------------------- Extensions
 
-/// Every page browser (tabs and previews) with its window kind.
+/// Every page browser (tabs, previews and side panels) with its window kind.
 pub fn page_browsers() -> Vec<(Browser, Kind)> {
-    shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter().flat_map(|t| std::iter::once(t).chain(t.peek.as_ref().map(|p| &p.tab))).filter_map(move |t| t.view.as_ref().and_then(|v| v.browser()).map(|b| (b, w.kind)))).collect())
+    shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter().flat_map(|t| std::iter::once(t).chain(t.peek.as_ref().map(|p| &p.tab))).chain(w.side.tabs()).filter_map(move |t| t.view.as_ref().and_then(|v| v.browser()).map(|b| (b, w.kind)))).collect())
 }
 
 /// Page browsers plus extension popups.

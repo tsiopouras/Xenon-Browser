@@ -107,7 +107,7 @@ pub fn sync(win_id: u32) {
     let Some((area, list)) = shell::win(win_id, |w| {
         let active = w.active;
         let list: Vec<Item> = w.tabs.iter().filter_map(|t| t.peek.as_ref().map(|p| (t.id == active, p.shown, p.full, p.page.clone(), p.back.clone()))).collect();
-        (w.content.as_ref().filter(|_| !list.is_empty()).map(|c| c.bounds()), list)
+        (if list.is_empty() { None } else { w.page_area() }, list)
     }) else {
         return;
     };

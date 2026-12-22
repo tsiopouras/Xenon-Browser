@@ -147,6 +147,7 @@ struct Ctx {
     bookmarked: bool,
     bar_marks: bool,
     peek: bool,
+    normal: bool,
 }
 
 /// The label of an action here and now, and On/Off if it is a switch. None: it would do nothing.
@@ -161,6 +162,8 @@ fn action_label(id: &str, label: &str, c: &Ctx, s: &settings::Settings) -> Optio
         "back" => c.back,
         "peek_tab" | "peek_split" => c.peek,
         "pin_tab" => !c.peek,
+        "open_in_panel" => c.normal && web,
+        "toggle_panel" => c.normal && (web || shell::sidepanel::any_saved()),
         "forward" => c.forward,
         "save_page" | "view_source" => web,
         "toggle_shields" => web && s.shields,
@@ -297,7 +300,7 @@ fn refresh(win_id: u32, text: &str) {
 }
 
 fn context(w: &Win) -> Ctx {
-    let mut c = Ctx { tor: w.kind == Kind::Tor, tabs: w.tabs.len(), closed: !w.closed.is_empty(), fullscreen: w.fullscreen, zoom: 100, peek: w.tabs.iter().any(|t| t.id == w.active && t.peek.is_some()), ..Default::default() };
+    let mut c = Ctx { normal: w.kind == Kind::Normal, tor: w.kind == Kind::Tor, tabs: w.tabs.len(), closed: !w.closed.is_empty(), fullscreen: w.fullscreen, zoom: 100, peek: w.tabs.iter().any(|t| t.id == w.active && t.peek.is_some()), ..Default::default() };
     if let Some(t) = w.page() {
         (c.url, c.back, c.forward, c.pinned, c.muted, c.zoom) = (t.url.clone(), t.can_back, t.can_fwd, t.pinned, t.muted, t.zoom);
     }

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Side panel</title>
+<style>
+:root{--bar:#f3f3f6;--hover:rgba(20,20,40,.06);--pill:#fff;--fg:#16171c;--muted:#6e7180;--line:rgba(20,20,40,.09);--accent:#5b6cff;--bad:#e5484d;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bar:#17181c;--hover:rgba(255,255,255,.07);--pill:#26282e;--fg:#ededf0;--muted:#9a9daa;--line:rgba(255,255,255,.08);color-scheme:dark}}
+:root[data-theme=dark]{--bar:#17181c;--hover:rgba(255,255,255,.07);--pill:#26282e;--fg:#ededf0;--muted:#9a9daa;--line:rgba(255,255,255,.08);color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bar);color:var(--fg);font:12.5px/1.3 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 10px;box-shadow:inset 1px 0 var(--line),inset -1px 0 var(--line)}
+button{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:none;color:var(--muted);cursor:default;transition:background .15s,color .15s}
+button:hover:not(:disabled){background:var(--hover);color:var(--fg)}
+button:disabled{opacity:.35}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+hr{width:18px;border:0;border-top:1px solid var(--line);margin:6px 0;flex:none}
+#sites{display:flex;flex-direction:column;gap:4px;flex:0 1 auto;min-height:32px;padding:2px;overflow-y:auto;scrollbar-width:none}
+#sites button{position:relative;opacity:.55}
+#sites .loaded{opacity:.85}
+#sites .open{opacity:1;background:var(--pill);box-shadow:0 0 0 1px var(--line)}
+#sites img{width:16px;height:16px;border-radius:4px}
+.fav{width:16px;height:16px;display:grid;place-items:center;border-radius:4px;font-size:9.5px;font-weight:700;background:var(--hover);text-transform:uppercase}
+#name{margin-top:auto;padding-top:14px;flex:0 100 auto;min-height:0;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);letter-spacing:.01em}
+#name.bad{color:var(--bad)}
+#grip{position:fixed;top:0;bottom:0;left:0;width:6px;cursor:col-resize;touch-action:none}
+#grip::after{content:"";position:absolute;inset:0 auto 0 0;width:2px;background:var(--accent);opacity:0;transition:opacity .15s}
+#grip:hover::after,#grip.on::after,#grip:focus-visible::after{opacity:1}
+#grip:focus-visible{outline:0}
+.left #grip{left:auto;right:0}
+.left #grip::after{inset:0 0 0 auto}
+.busy{animation:r .8s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+.reduced *{transition:none!important;animation:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body role="toolbar" aria-label="Side panel" aria-orientation="vertical">
+<button data-c="close" id="close" aria-label="Close side panel"><svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
+<button data-c="back" id="back" aria-label="Back" title="Back"><svg viewBox="0 0 16 16"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button>
+<button data-c="reload" aria-label="Reload" title="Reload"><svg id="spin" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg></button>
+<button data-c="tab" aria-label="Open as tab" title="Open as tab"><svg viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5L8 8M6.5 3.5h-2a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-2"/></svg></button>
+<button id="more" aria-label="Panel options" title="Options" aria-haspopup="menu"><svg viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".7" fill="currentColor"/><circle cx="8" cy="8" r=".7" fill="currentColor"/><circle cx="12.5" cy="8" r=".7" fill="currentColor"/></svg></button>
+<hr>
+<div id="sites" role="group" aria-label="Saved sites"></div>
+<div id="name"></div>
+<div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize side panel" tabindex="0"></div>
+<script>
+const $ = id => document.getElementById(id);
+const send = (cmd, o = {}) => fetch('/api/ui', {method: 'POST', body: JSON.stringify({cmd: 'panel_' + cmd, ...o})});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const root = document.documentElement;
+let S = null, last = '', drag = null;
+window.xenon = {
+  panel(p) {
+    S = p;
+    root.dataset.theme = p.theme;
+    if (p.accent) root.style.setProperty('--accent', p.accent);
+    document.body.classList.toggle('left', p.left);
+    document.body.classList.toggle('reduced', p.reduced);
+    const cur = p.sites.find(s => s.open);
+    $('close').title = `Close${p.key ? ` (${p.key})` : ''}\n${cur?.keep ? 'Keeps running in the background' : `Unloads after ${p.minutes} minutes, unless it plays sound`}`;
+    $('back').disabled = !p.back;
+    $('spin').classList.toggle('busy', p.loading);
+    $('name').textContent = p.name;
+    $('name').className = p.name && !p.secure ? 'bad' : '';
+    $('name').title = (p.title ? p.title + '\n' : '') + p.name + (p.name && !p.secure ? '\nNot secure: this connection is not encrypted' : '');
+    $('grip').setAttribute('aria-valuenow', p.width);
+    const html = p.sites.map(s => `<button data-id="${s.id}" class="${s.open ? 'open' : s.loaded ? 'loaded' : ''}" aria-pressed="${s.open}" aria-label="${esc(s.name)}" title="${esc(s.name)}">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : `<span class="fav">${esc(s.name[0])}</span>`}</button>`).join('');
+    if (html !== last) $('sites').innerHTML = last = html;
+  },
+};
+const menu = (id, el) => { const r = el.getBoundingClientRect(); send('menu', {id, x: Math.round(r.left), y: Math.round(r.bottom + 4)}); };
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-c]'), s = e.target.closest('[data-id]');
+  if (c) send(c.dataset.c);
+  if (s) send('open', {id: +s.dataset.id});
+});
+$('more').onclick = () => { const s = S?.sites.find(s => s.open); if (s) menu(s.id, $('more')); };
+document.addEventListener('contextmenu', e => { const s = e.target.closest('[data-id]'); e.preventDefault(); if (s) menu(+s.dataset.id, s); });
+const grip = $('grip'), dir = () => S.left ? 1 : -1;
+grip.addEventListener('pointerdown', e => { if (e.button || !S) return; grip.setPointerCapture(e.pointerId); grip.classList.add('on'); drag = {x: e.screenX, w: S.width, now: S.width}; });
+grip.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const w = Math.round(drag.w + (e.screenX - drag.x) * dir());
+  if (w === drag.now) return;
+  if (!drag.busy) requestAnimationFrame(() => { if (drag) { drag.busy = false; send('width', {w: drag.now}); } });
+  drag.now = w; drag.busy = true;
+});
+const end = () => { if (!drag) return; const d = drag; drag = null; grip.classList.remove('on'); if (d.now !== d.w) send('width', {w: d.now, done: true}); };
+grip.addEventListener('pointerup', end);
+grip.addEventListener('lostpointercapture', end);
+grip.addEventListener('keydown', e => { const d = {ArrowLeft: -20, ArrowRight: 20}[e.key]; if (d) { e.preventDefault(); send('width', {w: S.width + d * dir(), done: true}); } });
+fetch('/api/ui', {method: 'POST', body: '{"cmd":"ready"}'});
+</script>
+</body>
+</html>

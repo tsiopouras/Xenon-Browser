@@ -49,6 +49,8 @@ pub struct Tab {
     pub last_active: Instant,
     pub unloading: bool,
     pub find: (i32, i32),
+    /// A video is playing (or popped out), so the pop-out button is shown.
+    pub video: bool,
 }
 
 pub struct Infobar {
@@ -574,6 +576,7 @@ fn push_tab(win_id: u32, url: &str, title: &str) -> u32 {
                 last_active: Instant::now(),
                 unloading: false,
                 find: (0, 0),
+                video: false,
             });
         }
         id
@@ -1165,6 +1168,7 @@ fn state_json(w: &Win) -> J {
             "bookmarked": bookmarked,
             "zoom": active.map(|t| t.zoom).unwrap_or(100),
             "blocked": blocked,
+            "video": active.is_some_and(|t| t.video),
             "shields": s.shields && !s.is_allowlisted(&host),
             "find": active.map(|t| json!({"count": t.find.0, "index": t.find.1})),
         },
@@ -1628,6 +1632,7 @@ pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
             tab.can_back = back;
             tab.can_fwd = fwd;
             if loading {
+                tab.video = false;
                 tab.favicon.clear();
             }
         }
@@ -1855,6 +1860,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 w.close();
             }
         }
+        "popout_video" => {
+            if let Some(b) = &browser {
+                popout_video(b);
+            }
+        }
         "restore_tab" => restore_closed_tab(win_id),
         "duplicate_tab" => {
             let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
@@ -2045,6 +2055,21 @@ pub fn toggle_mute(win_id: u32, tab_id: u32) {
         h.set_audio_muted(m as i32);
     }
     mark_dirty(win_id);
+}
+
+pub fn on_video(browser: &Browser, on: bool) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    win(w, |w| w.tabs.iter_mut().filter(|x| x.id == t).for_each(|x| x.video = on));
+    mark_dirty(w);
+}
+
+/// Float the page's video above other windows, or put it back.
+pub fn popout_video(browser: &Browser) {
+    let (Some(h), Some(params)) = (browser.host(), dictionary_value_create()) else { return };
+    params.set_string(Some(&cs("expression")), Some(&cs(crate::inject::POPOUT_JS)));
+    // Chromium only allows this in response to the user, which this is.
+    params.set_bool(Some(&cs("userGesture")), 1);
+    h.execute_dev_tools_method(0, Some(&cs("Runtime.evaluate")), Some(&mut params.clone()));
 }
 
 pub fn toggle_pin(win_id: u32, tab_id: u32) {
@@ -2388,6 +2413,9 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     act!("Zoom out", "zoom_out");
     act!("Actual size", "zoom_reset");
     m.add_separator();
+    if win(win_id, |w| w.tabs.iter().any(|t| t.id == w.active && t.video)).unwrap_or(false) {
+        act!("Pop out video", "popout_video");
+    }
     act!("Find in page…", "find");
     act!("Print…", "print");
     act!("Save page as…", "save_page");

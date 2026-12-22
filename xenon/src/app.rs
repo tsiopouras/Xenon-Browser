@@ -512,6 +512,7 @@ const M_COPY_LINK: i32 = 26505;
 const M_IMAGE_TAB: i32 = 26510;
 const M_IMAGE_SAVE: i32 = 26511;
 const M_IMAGE_COPY: i32 = 26512;
+const M_VIDEO: i32 = 26515;
 const M_SEARCH: i32 = 26520;
 const M_GENERATE: i32 = 26530;
 const M_SHIELDS: i32 = 26540;
@@ -521,7 +522,7 @@ wrap_context_menu_handler! {
     struct XenonContextMenu;
 
     impl ContextMenuHandler {
-        fn on_before_context_menu(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
+        fn on_before_context_menu(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
             let (Some(browser), Some(params), Some(model)) = (browser, params, model) else { return };
             if is_ui_browser(browser) {
                 // The address bar keeps cut/copy/paste; everything else in the UI is Xenon's own.
@@ -551,6 +552,9 @@ wrap_context_menu_handler! {
                 add(M_IMAGE_TAB, "Open image in new tab");
                 add(M_IMAGE_SAVE, "Save image as…");
                 add(M_IMAGE_COPY, "Copy image address");
+            }
+            if params.media_type() == ContextMenuMediaType::VIDEO && frame.is_some_and(|f| f.is_main() == 1) {
+                add(M_VIDEO, "Pop out video");
             }
             if !sel.trim().is_empty() && link.is_empty() {
                 let short: String = sel.trim().chars().take(24).collect();
@@ -598,6 +602,7 @@ wrap_context_menu_handler! {
                     }
                 }
                 M_IMAGE_COPY => crate::winintegration::set_clipboard(&src),
+                M_VIDEO => shell::popout_video(browser),
                 M_SEARCH => {
                     let q = us(&params.selection_text());
                     let url = settings::search_url(shell::kind_of_browser(browser) == shell::Kind::Tor).replace("%s", &crate::pages::url_encode(q.trim()));

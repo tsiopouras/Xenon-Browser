@@ -185,6 +185,7 @@ body.compact .caption-slot{display:flex!important;height:100%}
     <input id="url" spellcheck="false" autocomplete="off" aria-label="Address and search bar" placeholder="Search or enter address">
     <span id="kindchip" class="chip" hidden></span>
     <button class="cbtn" id="zoom" title="Reset zoom" hidden></button>
+    <button class="cbtn" id="pop" title="Pop out video (Alt+Shift+O)" aria-label="Pop out video" hidden><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><rect x="8" y="8" width="4" height="3" rx=".8" fill="currentColor"/></svg></button>
     <button class="cbtn" id="star" title="Bookmark (Ctrl+D)" aria-label="Bookmark this page"><svg viewBox="0 0 16 16"><path d="M8 2.3l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.5l-3.6 1.9.7-4L2.2 6.6l4-.6z"/></svg></button>
     <span id="exts"></span>
     <button class="cbtn" id="shield" title="Shields" aria-label="Shields"><svg viewBox="0 0 16 16"><path d="M8 1.8l5 1.9v4c0 3.2-2.2 5.6-5 6.5-2.8-.9-5-3.3-5-6.5v-4z"/></svg><span class="n" id="blocked"></span></button>
@@ -305,6 +306,7 @@ function renderAddress() {
   }
   $('star').classList.toggle('on', p.bookmarked);
   $('star').hidden = !p.url;
+  $('pop').hidden = !p.video;
   $('zoom').hidden = p.zoom === 100;
   $('zoom').textContent = p.zoom + '%';
   $('shield').classList.toggle('on', p.shields);
@@ -380,6 +382,7 @@ $('back').onclick = () => act('back');
 $('fwd').onclick = () => act('forward');
 $('reload').onclick = () => act(S && S.page.loading ? 'stop' : 'reload');
 $('star').onclick = () => act('bookmark_page');
+$('pop').onclick = () => act('popout_video');
 $('zoom').onclick = () => act('zoom_reset');
 $('min').onclick = () => act('minimize');
 $('max').onclick = () => act('maximize');

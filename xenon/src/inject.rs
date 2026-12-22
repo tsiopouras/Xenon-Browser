@@ -23,11 +23,21 @@ const FP_JS: &str = include_str!("../pages/inject-fp.js");
 pub const CONFIG_KEY: &str = "xenon";
 pub const MSG_CONFIG: &str = "xenon_cfg";
 const MSG_IDLE: &str = "xenon_idle";
+const MSG_VIDEO: &str = "xenon_video";
+
+/// Tells Xenon whether the page has a playing video, for the pop-out button.
+const VIDEO_JS: &str = "(tell=>{let on=false;const look=()=>{const now=[...document.querySelectorAll('video')].some(v=>!v.paused&&!v.ended&&v.videoWidth>0)||!!document.pictureInPictureElement;\
+if(now!==on)tell(on=now)};for(const e of ['playing','pause','ended','emptied','enterpictureinpicture','leavepictureinpicture'])document.addEventListener(e,x=>{if(x.target instanceof HTMLVideoElement)look()},true)})";
+
+/// Pops the most prominent video out of the page, or puts it back.
+pub const POPOUT_JS: &str = "(async()=>{if(document.pictureInPictureElement)return document.exitPictureInPicture();\
+const area=v=>v.clientWidth*v.clientHeight*(v.paused?1:1e6),v=[...document.querySelectorAll('video')].filter(v=>v.readyState>0).sort((a,b)=>area(b)-area(a))[0];\
+if(v){v.disablePictureInPicture=false;await v.requestPictureInPicture()}})()";
 
 /// True when unloading the page would interrupt or lose something.
 /// shortcut: main frame only, and frameworks that mirror typing into the value attribute look unchanged;
 /// track input events per frame if that loses someone's text.
-const BUSY_JS: &str = "navigator.mediaSession?.playbackState==='playing'\
+const BUSY_JS: &str = "!!document.pictureInPictureElement||navigator.mediaSession?.playbackState==='playing'\
 ||[...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.muted)\
 ||[...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue)\
 ||[...document.querySelectorAll('[contenteditable]')].some(e=>e.isContentEditable&&e.innerText.trim())";
@@ -101,13 +111,14 @@ pub fn ask_idle(b: &Browser) {
     }
 }
 
-/// Browser process: a page answered `ask_idle` (busy pages do not answer).
+/// Browser process: a page answered `ask_idle` (busy pages do not answer) or a video started or stopped.
 pub fn from_renderer(b: &Browser, m: &ProcessMessage) -> bool {
-    let idle = us(&m.name()) == MSG_IDLE;
-    if idle {
-        crate::shell::unload_if_idle(b);
+    match us(&m.name()).as_str() {
+        MSG_IDLE => crate::shell::unload_if_idle(b),
+        MSG_VIDEO => crate::shell::on_video(b, m.argument_list().is_some_and(|a| a.bool(0) == 1)),
+        _ => return false,
     }
-    idle
+    true
 }
 
 thread_local! {
@@ -170,6 +181,25 @@ pub fn script_for(cfg: &J, url: &str, main_frame: bool) -> Option<String> {
     (!js.is_empty()).then_some(js)
 }
 
+wrap_v8_handler! {
+    struct TellVideo {
+        frame: Frame,
+    }
+
+    impl V8Handler {
+        fn execute(&self, _name: Option<&CefString>, _object: Option<&mut V8Value>, arguments: Option<&[Option<V8Value>]>, _retval: Option<&mut Option<V8Value>>, _exception: Option<&mut CefString>) -> ::std::os::raw::c_int {
+            let on = arguments.and_then(|a| a.first()?.as_ref()).is_some_and(|v| v.is_bool() == 1 && v.bool_value() == 1);
+            if let Some(mut msg) = process_message_create(Some(&cs(MSG_VIDEO))) {
+                if let Some(a) = msg.argument_list() {
+                    a.set_bool(0, on as i32);
+                }
+                self.frame.send_process_message(ProcessId::BROWSER, Some(&mut msg));
+            }
+            1
+        }
+    }
+}
+
 wrap_render_process_handler! {
     pub struct XenonRender;
 
@@ -199,6 +229,14 @@ wrap_render_process_handler! {
                 ctx.eval(Some(&cs(&js)), Some(&cs("xenon://inject")), 1, Some(&mut ret), Some(&mut exc));
             }
             if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file:") {
+                // shortcut: only videos of the page itself, not of embedded players (popping those out needs a user gesture inside their frame).
+                if f.is_main() == 1 {
+                    let (mut watch, mut exc) = (None, None);
+                    ctx.eval(Some(&cs(VIDEO_JS)), Some(&cs("xenon://inject")), 1, Some(&mut watch), Some(&mut exc));
+                    if let (Some(watch), Some(tell)) = (watch, v8_value_create_function(Some(&cs("tell")), Some(&mut TellVideo::new(f.clone())))) {
+                        watch.execute_function(None, Some(&[Some(tell)]));
+                    }
+                }
                 crate::ext::inject(ctx, f, &cfg["ext"], &url);
             }
         }

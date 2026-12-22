@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+* Pop out video: a button appears in the address bar while a video plays; the video then floats above
+  your other windows. Also in the menu, on right-click and as Alt+Shift+O. Not for players embedded from another site.
+
 ## 1.4.0 (2026-12-20)
 
 Extensions:

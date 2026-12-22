@@ -117,8 +117,8 @@ The reference is *Chrome for Testing 158*, the same Chromium major version.
 
 | | Xenon | Chrome for Testing 158 |
 |---|---|---|
-| Memory, 1 tab, idle | **~394 MB** (9 processes) | ~475 MB (15 processes) |
-| Memory, 5 tabs (start page + 4 pages of one site) | **~415 MB** (9 processes) | ~489 MB (17 processes) |
+| Memory, 1 tab, idle | **~424 MB** (9 processes) | ~475 MB (15 processes) |
+| Memory, 5 tabs (start page + 4 pages of one site) | **~448 MB** (9 processes) | ~491 MB (17 processes) |
 | Warm start to first page (1.0.0) | 286–364 ms | 271–316 ms |
 
 Xenon's totals include Shields (EasyList, EasyPrivacy, uBlock Origin's lists and scriptlets).
@@ -126,7 +126,7 @@ Xenon's totals include Shields (EasyList, EasyPrivacy, uBlock Origin's lists and
 Windows numbers, and comparisons with Edge, Firefox and Brave, were **not** measured. See
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the method.
 
-Sizes: `Xenon.dll` 3.8 MB (all Xenon code). The distribution is about 442 MB, of which Chromium
+Sizes: `Xenon.dll` 10.6 MB (all Xenon code, with the ad blocker and the translator). The distribution is about 487 MB, of which Chromium
 (`libcef.dll`) is 302 MB.
 
 ## Documentation

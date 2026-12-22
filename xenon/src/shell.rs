@@ -2442,6 +2442,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 crate::translate::toggle(b);
             }
         }
+        "screenshot" => {
+            if let Some(b) = &browser {
+                crate::capture::page(win_id, b);
+            }
+        }
         "highlight" => {
             if let Some(b) = &browser {
                 crate::marks::add(win_id, b);
@@ -3183,6 +3188,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     }
     act!("Find in page…", "find");
     if win(win_id, |w| w.page().is_some_and(|t| t.url.starts_with("http"))).unwrap_or(false) {
+        act!("Screenshot", "screenshot");
         act!("Listen to this page", "listen");
         act!("Send to phone", "send_to_phone");
     }

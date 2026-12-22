@@ -14,6 +14,7 @@ pub mod inject;
 pub mod pages;
 pub mod peek;
 pub mod reader;
+pub mod capture;
 pub mod focus;
 pub mod listen;
 pub mod marks;

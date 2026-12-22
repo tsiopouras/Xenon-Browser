@@ -15,6 +15,8 @@ New:
   it is at. Uses the voices of your computer; nothing is sent anywhere. Works in reader mode too.
 * Highlights and notes: select text, then right-click › Highlight or Alt+Shift+H. It is still marked on your next visit; click
   it to add a note, change the colour or remove it. All of them are under Bookmarks › Highlights and notes.
+* Screenshot (Ctrl+Shift+S): the whole page, also below the screen, in a small editor to cut out a part, draw, point at
+  things and cover private ones for good. Nothing is saved until you press Save.
 
 ## 1.5.0 (2026-12-22)
 

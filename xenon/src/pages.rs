@@ -21,6 +21,7 @@ const COMMAND: &str = include_str!("../pages/command.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
 const INSECURE: &str = include_str!("../pages/insecure.html");
 const FOCUS: &str = include_str!("../pages/focus.html");
+const SCREENSHOT: &str = include_str!("../pages/screenshot.html");
 const MARKS: &str = include_str!("../pages/marks.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
@@ -111,6 +112,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("history", "") => page(HISTORY),
         ("bookmarks", "") => page(BOOKMARKS),
         ("highlights", "") => page(MARKS),
+        ("screenshot", "") => page(SCREENSHOT),
         ("downloads", "") => page(DOWNLOADS),
         ("passwords", "") => page(PASSWORDS),
         _ => return None,
@@ -743,6 +745,18 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
             Err(e) => Reply { status: 404, mime: "text/plain", body: e.into_bytes(), favicons: false, ext: false },
         };
     }
+    if path == "shot" {
+        return match crate::capture::image() {
+            Some(body) => Reply { status: 200, mime: "image/png", body, favicons: false, ext: false },
+            None => error(404, "There is no screenshot"),
+        };
+    }
+    if path == "action/shot_save" {
+        return match crate::capture::save(body) {
+            Ok(path) => json_reply(json!({ "path": path })),
+            Err(e) => error(400, &e),
+        };
+    }
     if path == "action/ext_install_file" {
         // The raw .crx/.zip bytes are the body.
         return match crate::ext::install_bytes(body, None) {
@@ -756,6 +770,7 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
     }
     match path {
         "state" => json_reply(state(browser_id)),
+        "shot_about" => json_reply(crate::capture::about()),
         "ui" => {
             // Only the window UI pages may drive windows.
             let role = on_ui_sync(move || shell::find_browser(browser_id).map(|x| x.1)).flatten();

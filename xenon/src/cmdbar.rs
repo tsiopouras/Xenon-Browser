@@ -168,7 +168,7 @@ fn action_label(id: &str, label: &str, c: &Ctx, s: &settings::Settings) -> Optio
         "toggle_panel" => !c.private && (c.panel && web || shell::sidepanel::any_saved()),
         "forward" => c.forward,
         "save_page" | "view_source" | "send_to_phone" | "listen" | "screenshot" => web,
-        "restyle" | "highlight" => web && !c.private,
+        "restyle" | "highlight" | "save_offline" => web && !c.private,
         "toggle_shields" => web && s.shields,
         "forget_site" => web && !c.private,
         "zoom_reset" => c.zoom != 100,

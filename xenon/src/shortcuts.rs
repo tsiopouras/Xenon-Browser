@@ -40,6 +40,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("focus_mode", "Focus mode"),
     ("listen", "Listen to this page"),
     ("screenshot", "Screenshot"),
+    ("save_offline", "Save for offline"),
+    ("offline", "Offline pages"),
     ("highlight", "Highlight selected text"),
     ("highlights", "Highlights and notes"),
     ("translate_page", "Translate page / show original"),

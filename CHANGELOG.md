@@ -7,16 +7,18 @@ New:
   was, still holds what you typed, and its Back and Forward go on where they were. Passwords, card numbers and codes are
   never kept; typed text is encrypted for your Windows account and can be turned off (Settings › General).
 * After a crash Xenon offers to bring your tabs back.
-* Send to phone (main menu, or right-click a link): a code on the screen that your phone's camera opens. No account, and
+* Send to phone (main menu › This page, or right-click a link): a code on the screen that your phone's camera opens. No account, and
   nothing goes over the internet.
 * Focus mode (start page, main menu or command bar): for 15 to 90 minutes the sites on your list do not open. Tabs already
   on them wait, and return where they were when the time is up. The list is in Settings › Focus mode.
-* Listen to this page (main menu or command bar): reads the article, or the text you selected, aloud and marks the sentence
+* Listen (main menu › This page, or command bar): reads the article, or the text you selected, aloud and marks the sentence
   it is at. Uses the voices of your computer; nothing is sent anywhere. Works in reader mode too.
 * Highlights and notes: select text, then right-click › Highlight or Alt+Shift+H. It is still marked on your next visit; click
   it to add a note, change the colour or remove it. All of them are under Bookmarks › Highlights and notes.
 * Screenshot (Ctrl+Shift+S): the whole page, also below the screen, in a small editor to cut out a part, draw, point at
   things and cover private ones for good. Nothing is saved until you press Save.
+* Save for offline (main menu › This page): keeps a page with its pictures to read without internet, under Offline pages. If
+  a page cannot be reached and you have a copy, Xenon offers it.
 
 ## 1.5.0 (2026-12-22)
 

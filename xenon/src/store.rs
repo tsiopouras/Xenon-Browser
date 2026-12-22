@@ -428,7 +428,7 @@ fn rewrite_history(h: &[Visit]) {
 }
 
 pub fn history_add(url: &str, title: &str) {
-    if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) {
+    if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) || crate::offline::at(url).is_some() {
         return;
     }
     let v = Visit { url: url.to_string(), title: title.to_string(), ts: now() };

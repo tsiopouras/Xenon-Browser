@@ -387,7 +387,7 @@ function renderAddress() {
   if (!editing) {
     $('url').value = p.url;
     const m = /^(https?:\/\/)([^/]+)/.exec(p.url || '');
-    const name = m ? m[2].replace(/^www\./, '') : p.url.startsWith('xenon://') ? 'Xenon · ' + p.url.slice(8).split(/[/?#]/)[0] : '';
+    const name = m ? (p.saved ? 'Saved copy · ' : '') + m[2].replace(/^www\./, '') : p.url.startsWith('xenon://') ? 'Xenon · ' + p.url.slice(8).split(/[/?#]/)[0] : '';
     $('site').innerHTML = name ? `<span class="dot ${p.secure}"></span>${esc(name)}` : '';
     $('addr').classList.toggle('has-site', !!name);
   }

@@ -861,6 +861,7 @@ wrap_load_handler! {
                 if error_code != Errorcode::ABORTED {
                     shell::on_address(browser, &url.to_string());
                 }
+                crate::offline::load_failed(browser, error_code, &url.to_string());
                 crate::https_only::load_failed(browser, frame, error_code, &url.to_string());
             }
         }

@@ -21,6 +21,7 @@ const COMMAND: &str = include_str!("../pages/command.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
 const INSECURE: &str = include_str!("../pages/insecure.html");
 const FOCUS: &str = include_str!("../pages/focus.html");
+const OFFLINE: &str = include_str!("../pages/offline.html");
 const SCREENSHOT: &str = include_str!("../pages/screenshot.html");
 const MARKS: &str = include_str!("../pages/marks.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
@@ -112,6 +113,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("history", "") => page(HISTORY),
         ("bookmarks", "") => page(BOOKMARKS),
         ("highlights", "") => page(MARKS),
+        ("offline", "") => page(OFFLINE),
         ("screenshot", "") => page(SCREENSHOT),
         ("downloads", "") => page(DOWNLOADS),
         ("passwords", "") => page(PASSWORDS),
@@ -543,6 +545,13 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             let items: Vec<(String, u64)> = arg["items"].as_array().into_iter().flatten().map(|i| (i["url"].as_str().unwrap_or("").to_string(), i["ts"].as_u64().unwrap_or(0))).collect();
             store::history_delete(&items);
         }
+        // ---- offline copies
+        "offline" => return Ok(json!(crate::offline::all())),
+        "offline_open" => {
+            let id = arg["id"].as_u64().unwrap_or(0);
+            let _ = on_ui_sync(move || crate::offline::open(id));
+        }
+        "offline_remove" => crate::offline::remove(arg["id"].as_u64().unwrap_or(0)),
         // ---- highlights
         "marks" => return Ok(json!(crate::marks::all())),
         "mark_open" => {

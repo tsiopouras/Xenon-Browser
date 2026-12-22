@@ -131,6 +131,8 @@ pub enum InfobarData {
     Info,
     /// The windows of a session that ended in a crash.
     Session(Vec<Saved>),
+    /// "open" shows this offline copy in the tab.
+    Copy(u64),
     /// "open" opens the URL: in a new Tor window for Kind::Tor (onion sites), else in a new tab.
     Open(String, Kind),
     /// "update" restarts into the new version (or opens the download page); `sure`: already confirmed.
@@ -1482,6 +1484,7 @@ fn state_json(w: &Win) -> J {
     let active = w.page();
     let url = active.map(|t| t.url.clone()).unwrap_or_default();
     let host = settings::host_of(&url).unwrap_or_default();
+    let saved = crate::offline::at(&url);
     let blocked = active.and_then(|t| t.view.as_ref()).and_then(|v| v.browser()).map(|b| shields::tab_count(b.identifier())).unwrap_or(0);
     let bookmarked = store::bookmarks_read(|b| b.find_url(&url).is_some());
     let bar: Vec<J> = if s.show_bookmarks_bar && w.kind != Kind::Tor {
@@ -1536,7 +1539,8 @@ fn state_json(w: &Win) -> J {
             "unloaded": t.view.is_none(),
         })).collect::<Vec<_>>(),
         "page": {
-            "url": display_url(&url),
+            "url": saved.as_ref().map_or_else(|| display_url(&url), |c| c.url.clone()),
+            "saved": saved.is_some(),
             "host": host,
             "secure": if url.starts_with("https://") { "secure" } else if url.starts_with("http://") { "insecure" } else if url.starts_with("xenon://") { "xenon" } else { "local" },
             "loading": active.is_some_and(|t| t.loading),
@@ -1855,6 +1859,11 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
             _ => {}
         },
         InfobarData::Info | InfobarData::Session(_) => {}
+        InfobarData::Copy(id) => {
+            if let Some((_, b)) = tab_browser(bar.tab).filter(|_| action == "open") {
+                crate::offline::show_in(&b, *id);
+            }
+        }
         InfobarData::Translate(packs) => crate::translate::bar_action(win_id, action, packs),
         InfobarData::Update { sure } => {
             if action == "update" {
@@ -2442,6 +2451,12 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 crate::translate::toggle(b);
             }
         }
+        "save_offline" => {
+            if let Some(b) = &browser {
+                crate::offline::save(win_id, b);
+            }
+        }
+        "offline" => open_url("xenon://offline"),
         "screenshot" => {
             if let Some(b) = &browser {
                 crate::capture::page(win_id, b);
@@ -3156,6 +3171,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     }
     act!("History", "history");
     act!("Downloads", "downloads");
+    act!("Offline pages", "offline");
     act!("Passwords", "passwords");
     act!("Extensions", "extensions");
     m.add_separator();
@@ -3188,9 +3204,14 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     }
     act!("Find in page…", "find");
     if win(win_id, |w| w.page().is_some_and(|t| t.url.starts_with("http"))).unwrap_or(false) {
-        act!("Screenshot", "screenshot");
-        act!("Listen to this page", "listen");
-        act!("Send to phone", "send_to_phone");
+        if let Some(page) = b.sub(&m, "This page") {
+            for (label, action) in [("Screenshot", "screenshot"), ("Listen", "listen"), ("Send to phone", "send_to_phone"), ("Save for offline", "save_offline")] {
+                let k = keys_for(action);
+                b.item(&page, label, k.as_deref(), move || {
+                    run_action(win_id, action);
+                });
+            }
+        }
     }
     if let Some(zoom) = b.sub(&m, "Zoom") {
         for (label, action) in [("Zoom in", "zoom_in"), ("Zoom out", "zoom_out"), ("Actual size", "zoom_reset")] {

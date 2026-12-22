@@ -203,6 +203,10 @@ pub fn gone(win_id: u32, id: u32) {
     });
     let full = p.full;
     discard(p);
+    // The window was waiting for this preview to close. A page in the window asks it again by itself, one above it does not.
+    if shell::win(win_id, |w| w.closing).unwrap_or(false) {
+        return crate::app::on_ui_delayed(0, move || shell::close_window(win_id));
+    }
     if full {
         shell::set_fullscreen(win_id, false);
     }

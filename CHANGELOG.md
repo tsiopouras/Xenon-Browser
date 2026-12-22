@@ -7,7 +7,7 @@ New:
 * Page restoration: a tab that comes back after a restart, a crash, having been unloaded or closed is scrolled to where it
   was, still holds what you typed, and its Back and Forward go on where they were. Passwords, card numbers and codes are
   never kept; typed text is encrypted for your Windows account and can be turned off (Settings › General).
-* After a crash Xenon offers to bring your tabs back.
+* When Xenon was not closed (a crash, or the PC was turned off), it offers to bring your tabs back.
 * Send to phone (main menu › This page, or right-click a link): a code on the screen that your phone's camera opens. No account, and
   nothing goes over the internet.
 * Focus mode (start page, main menu or command bar): for 15 to 90 minutes the sites on your list do not open. Tabs already
@@ -22,6 +22,11 @@ New:
   a page cannot be reached and you have a copy, Xenon offers it.
 * Themes (Settings › Appearance): seven ready ones or your own colour for the window, any accent colour, and your own picture
   on the start page. Text stays readable with every colour. Save a theme as one small file to share it.
+
+Fixes:
+* Closing Xenon while a link preview was open could leave it running.
+* Pages without a background of their own had black text on a dark background while Xenon was dark.
+* With tabs on the side, the Private and Tor labels covered the address.
 
 Privacy:
 * Chromium 158 brings an extension called "Gemini in Chrome" that Google's websites can talk to, and it was running in Xenon.

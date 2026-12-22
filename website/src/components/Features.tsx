@@ -2,13 +2,15 @@ import { C, body, display } from '../site'
 import Reveal from './Reveal'
 
 const FEATURES = [
-  ['Shields', 'Ads and trackers, blocked with uBlock lists.'],
+  ['Shields', 'Ads, trackers and cookie pop-ups, gone.'],
+  ['Private translation', 'Whole pages, translated on your PC.'],
+  ['Workspaces', 'A set of tabs for each part of your day.'],
+  ['Two accounts', 'Signed in twice, side by side.'],
+  ['Side panel', 'Your chat or music, always at hand.'],
+  ['Restyle any site', 'New colours, new font, less clutter.'],
   ['Extensions', 'Add Chrome’s, or write your own.'],
   ['Tor windows', 'Onion sites, one shortcut away.'],
-  ['Your layout', 'Tabs on top, left, right, or as icons.'],
-  ['Split view', 'Two tabs side by side.'],
   ['Password vault', 'Encrypted, and only on your PC.'],
-  ['Anti-fingerprinting', 'Makes your device harder to track.'],
   ['No account', 'No telemetry, no sign-up, ever.'],
 ]
 

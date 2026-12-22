@@ -90,7 +90,13 @@ fn error(status: i32, msg: &str) -> Reply {
 /// Assets and the API live under every page's own host (same origin, so no CORS needed).
 fn static_route(host: &str, path: &str) -> Option<Reply> {
     Some(match (host, path) {
-        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: STYLE.as_bytes().to_vec(), favicons: false, ext: false },
+        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: format!("{STYLE}\n{}", crate::themes::css(&settings::get())).into_bytes(), favicons: false, ext: false },
+        // For the pages of the window, which have their styles inside.
+        (_, "assets/theme.css") => Reply { status: 200, mime: "text/css", body: crate::themes::css(&settings::get()).into_bytes(), favicons: false, ext: false },
+        (_, "assets/start-picture") => {
+            let (mime, body) = crate::themes::picture()?;
+            Reply { status: 200, mime, body, favicons: false, ext: false }
+        }
         (_, "assets/live.js") => Reply { status: 200, mime: "text/javascript", body: LIVE.as_bytes().to_vec(), favicons: false, ext: false },
         (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false, ext: false },
         ("ui", "") => Reply { favicons: true, ..page(UI) },
@@ -321,12 +327,16 @@ pub fn after_settings_change(old: &settings::Settings, new: &settings::Settings)
         shields::reload();
     }
     crate::gestures::changed(old, new);
+    let tint = old.tint != new.tint;
     let _ = on_ui_sync(move || {
         for (ctx, kind) in shell::contexts() {
             if kind == shell::Kind::Normal {
                 app::apply_prefs(&ctx);
             }
             crate::https_only::apply(&ctx, kind);
+        }
+        if tint {
+            shell::theme_changed();
         }
         shell::refresh_all();
         shell::usage::watch_limit();
@@ -759,6 +769,14 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
             Some(body) => Reply { status: 200, mime: "image/png", body, favicons: false, ext: false },
             None => error(404, "There is no screenshot"),
         };
+    }
+    if let Some(r) = match path {
+        "action/theme_picture" => Some(crate::themes::set_picture(body).map(|_| json!({ "ok": true }))),
+        "action/theme_import" => Some(crate::themes::import(body)),
+        "action/theme_export" => Some(crate::themes::export().map(|p| json!({ "path": p }))),
+        _ => None,
+    } {
+        return r.map(json_reply).unwrap_or_else(|e| error(400, &e));
     }
     if path == "action/shot_save" {
         return match crate::capture::save(body) {

@@ -78,6 +78,8 @@ button{border-radius:9px;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%)}
 [hidden]{display:none!important}
 @media (max-width:820px){.app{grid-template-columns:1fr}.side{position:static;height:auto}#nav{flex-direction:row;flex-wrap:wrap}.layouts{grid-template-columns:repeat(2,1fr)}}
+.skin{width:26px;height:26px;padding:0;border-radius:50%;border:1px solid var(--line)}.skin[aria-pressed=true]{outline:2px solid var(--fg);outline-offset:2px}
+.own{appearance:none;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:conic-gradient(#e5484d,#ffb224,#30a46c,#0a84ff,#8e6cf0,#e5484d);cursor:pointer}.own::-webkit-color-swatch-wrapper{padding:6px}.own::-webkit-color-swatch{border:2px solid #fff;border-radius:50%}
 </style>
 </head>
 <body>
@@ -140,8 +142,11 @@ const sections = [
     defaultBrowserRow(),
   ]],
   ['appearance', 'Appearance', () => [
-    select('theme', 'Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
+    select('theme', 'Light or dark', [['system', 'Like the system'], ['light', 'Light'], ['dark', 'Dark']]),
+    themeRow(),
     accentRow(),
+    pictureRow(),
+    shareRow(),
     layoutPicker(),
     toggle('liquid_tab', 'Liquid tab', 'The tab you are on sits under a glass pane that glides, stretches and settles as you switch.'),
     toggle('force_dark_pages', 'Dark pages', 'Renders websites that have no dark mode in dark colours. Alt+Shift+D toggles it.'),
@@ -331,7 +336,46 @@ function accentRow() {
     b.onclick = () => set('accent', c).then(reload);
     wrap.append(b);
   });
-  return row('Accent color', null, wrap);
+  wrap.append(ownColour('accent', 'Another accent colour'));
+  return row('Accent colour', 'Buttons, links and the tab you are on.', wrap);
+}
+/** A round button that opens the system's colour picker. */
+function ownColour(key, name) {
+  const c = el('input', {type: 'color', title: name, ariaLabel: name, value: st.settings[key] || '#5b6cff', className: 'own'});
+  c.onchange = () => set(key, c.value).then(reload);
+  return c;
+}
+const THEMES = [['Plain', '', ''], ['Ocean', '#2b7fb8', '#0a84ff'], ['Forest', '#3f8f5f', '#2e9e6b'], ['Rose', '#c2577a', '#d6457a'], ['Sand', '#c49a4a', '#c77b30'], ['Violet', '#7a5cc9', '#8e6cf0'], ['Mint', '#2fa8a0', '#12a594']];
+function themeRow() {
+  const s = st.settings, wrap = el('div', {className: 'inline'});
+  THEMES.forEach(([name, tint, accent]) => {
+    const b = el('button', {title: name, className: 'skin', onclick: () => api('settings', {tint, accent}).then(reload)});
+    b.ariaLabel = 'Theme ' + name; b.ariaPressed = String((s.tint || '') === tint);
+    b.style.background = tint ? `linear-gradient(135deg, color-mix(in srgb, ${tint} 45%, #fff) 50%, ${accent} 50%)` : 'linear-gradient(135deg, var(--card) 50%, #5b6cff 50%)';
+    wrap.append(b);
+  });
+  wrap.append(ownColour('tint', 'Your own window colour'));
+  return row('Theme', 'The colour of the window. Xenon picks the shades, so that text stays easy to read.', wrap);
+}
+/** The picture, no larger than a big screen needs. */
+async function shrink(file) {
+  const i = await createImageBitmap(file), k = Math.min(1, 2560 / i.width, 1600 / i.height), c = new OffscreenCanvas(Math.round(i.width * k), Math.round(i.height * k));
+  c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+  for (const quality of [.85, .7, .5]) { const b = await c.convertToBlob({type: 'image/webp', quality}); if (b.size < 2.5e6) return b; }
+  throw new Error('This picture is too large');
+}
+const upload = (name, body) => fetch('/api/action/' + name, {method: 'POST', body}).then(r => r.json()).then(r => { if (r.error) toast(r.error); else reload(); });
+function pictureRow() {
+  const f = el('input', {type: 'file', accept: 'image/*', hidden: true}), wrap = el('div', {className: 'inline'}, f, el('button', {textContent: 'Choose…', onclick: () => f.click()}));
+  f.onchange = async () => { try { if (f.files[0]) await upload('theme_picture', await (await shrink(f.files[0])).arrayBuffer()); } catch { toast('This picture could not be read'); } };
+  if (st.settings.start_picture) wrap.append(el('button', {textContent: 'Remove', onclick: () => upload('theme_picture', new ArrayBuffer(0))}));
+  return row('Picture on the start page', 'Stays on this PC.', wrap);
+}
+function shareRow() {
+  const f = el('input', {type: 'file', accept: '.xenon-theme', hidden: true});
+  f.onchange = async () => f.files[0] && upload('theme_import', await f.files[0].arrayBuffer());
+  return row('Share this theme', 'Colours and picture in one small file.', el('div', {className: 'inline'}, f,
+    el('button', {textContent: 'Save as file', onclick: () => act('theme_export').then(r => r.path && toast('Saved to ' + r.path))}), el('button', {textContent: 'Open a theme…', onclick: () => f.click()})));
 }
 function shieldsStats() {
   const s = st.shields, n = x => x.toLocaleString();

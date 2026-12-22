@@ -29,6 +29,7 @@ pub mod shields;
 pub mod shortcuts;
 pub mod accounts;
 pub mod store;
+pub mod themes;
 pub mod tidy;
 pub mod sync;
 pub mod vault;

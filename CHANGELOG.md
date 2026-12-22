@@ -19,6 +19,8 @@ New:
   things and cover private ones for good. Nothing is saved until you press Save.
 * Save for offline (main menu › This page): keeps a page with its pictures to read without internet, under Offline pages. If
   a page cannot be reached and you have a copy, Xenon offers it.
+* Themes (Settings › Appearance): seven ready ones or your own colour for the window, any accent colour, and your own picture
+  on the start page. Text stays readable with every colour. Save a theme as one small file to share it.
 
 ## 1.5.0 (2026-12-22)
 

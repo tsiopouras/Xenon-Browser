@@ -608,7 +608,7 @@ pub(super) fn push(win_id: u32) {
             .collect()
     });
     let p = json!({
-        "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent, "reduced": s.reduced_motion, "left": left,
+        "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent, "tint": s.tint, "reduced": s.reduced_motion, "left": left,
         "width": width_in(win_id), "name": authority(&url), "secure": url.starts_with("https://"), "title": title, "loading": loading, "back": back,
         "sites": sites, "key": keys_for("toggle_panel"), "minutes": UNLOAD_MS / 60_000,
     });

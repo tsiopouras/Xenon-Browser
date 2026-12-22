@@ -29,6 +29,11 @@ form{width:100%}
 .focus button:hover{background:var(--hover);color:var(--fg)}
 .focus b{color:var(--accent);font-weight:650;min-width:3.2em;text-align:right}
 .corner{position:fixed;top:14px;right:18px;font-size:13px;color:var(--muted)}
+/* With a picture behind: light text, and a veil so that it can be read on any picture. */
+.pic{background:linear-gradient(#0005,#0003 40%,#0005),var(--pic) center/cover fixed!important;color:#fff;--fg:#fff;--muted:#fffc;--hover:#fff3;color-scheme:dark}
+.pic .clock,.pic .brand,.pic .tile span,.pic .marks a,.pic .corner,.pic .focus{text-shadow:0 1px 10px #0009}
+.pic #q{background:#ffffffeb;color:#16171c;border-color:transparent}.pic #q::placeholder{color:#5e6170}
+.pic .focus b{color:#fff}.pic .mono{color:#fff;backdrop-filter:blur(8px)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -80,6 +85,7 @@ api('state').then(st => {
   searchUrl = st.search_url;
   if (st.private) { document.querySelector('.brand').insertAdjacentHTML('beforeend', '<span style="font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--hover);color:var(--muted);margin-left:6px">Private</span>'); }
   if (s.start_clock) { document.getElementById('clock').hidden = false; tickClock(); }
+  if (s.start_picture) { document.body.style.setProperty('--pic', `url(/assets/start-picture?${s.start_picture})`); document.body.classList.add('pic'); }
   focusRow(s.focus_until, s.focus_minutes);
   // The site's own icon (only sites you have visited), the letter until it loads or if it has none.
   const siteIcon = t => {

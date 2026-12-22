@@ -1513,6 +1513,7 @@ fn state_json(w: &Win) -> J {
             "liquid": s.liquid_tab && !s.reduced_motion,
             "theme": s.theme,
             "accent": s.accent,
+            "tint": s.tint,
             "maximized": w.window.as_ref().is_some_and(|x| x.is_maximized() == 1),
             "active": w.window.as_ref().is_some_and(|x| x.is_active() == 1),
             "fullscreen": w.fullscreen,
@@ -2316,6 +2317,15 @@ pub fn set_toast(win_id: u32, toast: J) {
         win(win_id, |w| w.toast = None);
         mark_dirty(win_id);
     });
+}
+
+/// The menus and the like are loaded anew in the new colours; the toolbar fetches them itself.
+pub fn theme_changed() {
+    for id in window_ids() {
+        drop_overlays(id);
+        mark_dirty(id);
+        on_ui_delayed(1000, move || warm_overlays(id));
+    }
 }
 
 pub fn refresh_all() {

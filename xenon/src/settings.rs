@@ -21,6 +21,9 @@ pub struct Settings {
     /// New-tab page: "start" (Xenon start page) | "blank"
     pub new_tab: String,
     pub start_clock: bool,
+    /// The window's colour ("#rrggbb" or empty), and a number that changes with the start page's picture (0 = none).
+    pub tint: String,
+    pub start_picture: u64,
     pub start_top_sites: bool,
     pub start_bookmarks: bool,
     /// "system" | "light" | "dark"
@@ -144,6 +147,8 @@ impl Default for Settings {
             show_home_button: false,
             new_tab: "start".into(),
             start_clock: true,
+            tint: String::new(),
+            start_picture: 0,
             start_top_sites: true,
             start_bookmarks: false,
             theme: "system".into(),

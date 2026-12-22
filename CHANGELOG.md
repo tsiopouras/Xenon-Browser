@@ -26,7 +26,7 @@ New:
   code, tables) over the page. Text size, width, font and colours (like Xenon, light, sepia, dark) are remembered. Esc goes back to
   the page as you left it. Videos and embedded players are left out.
 * Private translation: whole pages, translated on your PC with Mozilla's engine from Firefox. The page is never sent
-  anywhere. Each language is downloaded once (14 to 38 MB, 58 languages to and from English, others go through English), after asking. Use
+  anywhere. Each language is downloaded once (14 to 38 MB; over 50 languages, going through English where needed), after asking. Use
   the button in the address bar, which appears on pages in another language, or Alt+Shift+L.
 * Accounts: right-click a tab and choose Open in account to be signed in to the same site twice, side by side. Each
   account has its own cookies and saved data; links and previews opened from its tabs stay in it. Rename or remove

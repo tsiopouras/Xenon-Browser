@@ -1,4 +1,4 @@
-import { C, DOWNLOAD_URL, INSTALLER_SIZE, PORTABLE_SIZE, PORTABLE_URL, CHECKSUMS_URL, VERSION, body, display } from '../site'
+import { C, DOWNLOAD_URL, INSTALLER_SIZE, LINUX_SIZE, LINUX_URL, PORTABLE_SIZE, PORTABLE_URL, CHECKSUMS_URL, VERSION, body, display } from '../site'
 import Reveal from './Reveal'
 
 export default function Get() {
@@ -8,13 +8,16 @@ export default function Get() {
         <h2 style={{ fontFamily: display, color: '#fff', fontSize: 'clamp(2.2rem, 5vw, 3.6rem)', lineHeight: 1.05, letterSpacing: '-0.045em' }}>
           <span style={{ fontWeight: 300 }}>Lighter starts </span><span style={{ fontWeight: 700 }}>now.</span>
         </h2>
-        <p style={{ margin: '16px auto 0', fontFamily: body, fontSize: '15px', color: C.muted }}>Free and open source. Windows 10 and 11, 64-bit.</p>
+        <p style={{ margin: '16px auto 0', fontFamily: body, fontSize: '15px', color: C.muted }}>Free and open source. Windows 10 and 11, and Linux, 64-bit.</p>
         <div style={{ marginTop: '34px', display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <a href={DOWNLOAD_URL} className="btn" style={{ padding: '14px 26px', borderRadius: '999px', background: '#fff', color: C.bg, textDecoration: 'none', fontFamily: body, fontWeight: 600, fontSize: '14px' }}>
             Installer · {INSTALLER_SIZE}
           </a>
           <a href={PORTABLE_URL} className="btn ghost" style={{ padding: '14px 26px', borderRadius: '999px', border: `1px solid ${C.line}`, color: '#fff', textDecoration: 'none', fontFamily: body, fontWeight: 500, fontSize: '14px' }}>
             Portable zip · {PORTABLE_SIZE}
+          </a>
+          <a href={LINUX_URL} className="btn ghost" style={{ padding: '14px 26px', borderRadius: '999px', border: `1px solid ${C.line}`, color: '#fff', textDecoration: 'none', fontFamily: body, fontWeight: 500, fontSize: '14px' }}>
+            Linux .deb · {LINUX_SIZE}
           </a>
         </div>
         <p style={{ margin: '22px auto 0', maxWidth: '420px', fontFamily: body, fontSize: '11.5px', lineHeight: 1.6, color: C.faint }}>

@@ -3,15 +3,17 @@ import Reveal from './Reveal'
 
 const FEATURES = [
   ['Shields', 'Ads, trackers and cookie pop-ups, gone.'],
+  ['Page restoration', 'Your place and your text come back.'],
+  ['Send to phone', 'Point your camera, and the page is there.'],
+  ['Listen', 'Any article, read aloud by your PC.'],
+  ['Highlights', 'Mark it once. It stays marked.'],
+  ['Focus mode', 'Distracting sites wait their turn.'],
   ['Private translation', 'Whole pages, translated on your PC.'],
   ['Workspaces', 'A set of tabs for each part of your day.'],
-  ['Two accounts', 'Signed in twice, side by side.'],
-  ['Side panel', 'Your chat or music, always at hand.'],
-  ['Restyle any site', 'New colours, new font, less clutter.'],
-  ['Extensions', 'Add Chrome’s, or write your own.'],
+  ['Screenshots', 'The whole page, not just the screen.'],
+  ['Read offline', 'Keep a page. No internet needed.'],
+  ['Themes', 'Your colours, your picture.'],
   ['Tor windows', 'Onion sites, one shortcut away.'],
-  ['Password vault', 'Encrypted, and only on your PC.'],
-  ['No account', 'No telemetry, no sign-up, ever.'],
 ]
 
 export default function Features() {

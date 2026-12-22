@@ -57,6 +57,35 @@ fn free_port() -> std::io::Result<u16> {
 
 /// Start Arti if needed and return the SOCKS port. The port is reserved even while
 /// bootstrapping so the Tor context can be configured immediately.
+/// Start the helper so that it ends when Xenon ends, also after a crash.
+#[cfg(windows)]
+fn spawn(mut cmd: Command) -> std::io::Result<Child> {
+    let child = cmd.spawn()?;
+    crate::winintegration::end_with_xenon(&child);
+    Ok(child)
+}
+
+#[cfg(unix)]
+fn spawn(mut cmd: Command) -> std::io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: prctl is async-signal-safe and only sets a flag of the new process.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    // The flag watches the thread that started the helper, so that thread stays for as long as Xenon runs.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(cmd.spawn());
+        loop {
+            std::thread::park();
+        }
+    });
+    rx.recv().unwrap_or_else(|e| Err(std::io::Error::other(e)))
+}
+
 pub fn start() -> Result<u16, String> {
     let (exe, data) = PATHS.get().ok_or("Tor not initialised")?;
     let mut t = TOR.lock().unwrap();
@@ -74,9 +103,10 @@ pub fn start() -> Result<u16, String> {
         toml_path(data.join("cache")),
         toml_path(data.join("state")),
     );
-    // Linux is only the development harness (often root in containers); Windows never needs this.
-    #[cfg(not(windows))]
-    let config = config + "\n[application]\nallow_running_as_root = true\n";
+    // Containers, where everything runs as root.
+    // SAFETY: geteuid has no arguments and cannot fail.
+    #[cfg(unix)]
+    let config = if unsafe { libc::geteuid() } == 0 { config + "\n[application]\nallow_running_as_root = true\n" } else { config };
     let cfg = data.join("arti.toml");
     std::fs::write(&cfg, config).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(exe);
@@ -86,9 +116,7 @@ pub fn start() -> Result<u16, String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash
     }
-    let mut child = cmd.spawn().map_err(|e| format!("Could not start Tor: {e}"))?;
-    #[cfg(windows)]
-    crate::winintegration::end_with_xenon(&child);
+    let mut child = spawn(cmd).map_err(|e| format!("Could not start Tor: {e}"))?;
     for pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|p| Box::new(p) as _)]
         .into_iter()
         .flatten()

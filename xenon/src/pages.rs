@@ -302,7 +302,7 @@ fn state(browser_id: i32) -> J {
         "shields": { "ads": ads, "trackers": trackers, "malware": malware, "ready": shields::is_ready() },
         "tor": { "available": tor::available(), "status": tor_status },
         "vpn": { "wireguard": vpn::wireguard_installed(), "configs": vpn_configs, "windows": cfg!(windows) },
-        "default_browser": { "supported": cfg!(windows), "is_default": winintegration::is_default(), "registered": winintegration::is_registered() },
+        "default_browser": { "supported": cfg!(windows) || winintegration::is_registered(), "is_default": winintegration::is_default(), "registered": winintegration::is_registered() },
         "shortcuts": shortcut_rows,
         "actions": actions,
         "gestures": crate::gestures::rows(&s),

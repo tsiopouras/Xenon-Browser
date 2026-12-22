@@ -159,7 +159,7 @@ const sections = [
     toggle('start_clock', 'Clock on start page'),
     toggle('start_top_sites', 'Frequently visited sites on start page'),
     toggle('start_bookmarks', 'Bookmarks on start page'),
-    note('Interface scaling follows the Windows display scale; page zoom is per tab (Ctrl + / Ctrl −).'),
+    note('Interface scaling follows the display scale of your system; page zoom is per tab (Ctrl + / Ctrl −).'),
   ]],
   ['privacy', 'Privacy', () => [
     clearRow(),
@@ -209,7 +209,7 @@ const sections = [
     note('Xenon fills saved logins on matching sites and offers to save new ones. Address and payment-card autofill are not implemented yet.'),
   ]],
   ['downloads', 'Downloads', () => [
-    toggle('ask_download', 'Ask where to save each file before downloading', 'Shows the Windows “Save as” dialog for every download.'),
+    toggle('ask_download', 'Ask where to save each file before downloading', 'Shows the “Save as” dialog for every download.'),
     text('download_dir', 'Download folder', 'Default: your Downloads folder', 'Paste a folder path. Leave empty for the default.'),
     row('Folder', null, el('div', {className: 'inline'}, el('button', {textContent: 'Open folder', onclick: () => act('open_folder', {which: 'downloads'})}), el('button', {textContent: 'Restore default', onclick: () => set('download_dir', '').then(reload)}))),
     xen('Downloads', 'xenon://downloads'),
@@ -229,7 +229,7 @@ const sections = [
   ]],
   ['translation', 'Translation', () => [
     note('Pages are translated on this PC. Their text is never sent anywhere.'),
-    select('translate_to', 'Translate pages to', [['', `Same as Windows (${st.translate.system})`], ...st.translate.langs]),
+    select('translate_to', 'Translate pages to', [['', `Same as the system (${st.translate.system})`], ...st.translate.langs]),
     listRow('Always translate', 'Pages in these languages are translated as soon as they open.', 'None. Click the translate button in the address bar of a page to add its language.',
       st.translate.always.map(([code, name]) => [name, 'Stop translating ' + name + ' always', () => set('translate_always', st.settings.translate_always.filter(l => l !== code)).then(reload)])),
     listRow('Language packs', 'Downloaded from Mozilla the first time you translate a language.', 'None yet.',
@@ -263,7 +263,7 @@ const sections = [
   ['gestures', 'Mouse gestures', gestureRows],
   ['accessibility', 'Accessibility', () => [
     toggle('reduced_motion', 'Reduce motion'),
-    note('Xenon follows Windows high contrast and text-size settings. Every part of the interface works with the keyboard: Ctrl+L address bar, Ctrl+Tab tabs, F6 to move focus.'),
+    note((st.vpn.windows ? 'Xenon follows Windows high contrast and text-size settings. ' : '') + 'Every part of the interface works with the keyboard: Ctrl+L address bar, Ctrl+Tab tabs, F6 to move focus.'),
   ]],
   ['about', 'About Xenon', aboutRows],
 ];
@@ -325,9 +325,9 @@ function permName(bits) {
 
 function defaultBrowserRow() {
   const d = st.default_browser;
-  if (!d.supported) return note('Default-browser registration is available on Windows.');
-  return row('Default browser', d.is_default ? 'Xenon is your default browser.' : 'Windows asks you to confirm in Default apps.',
-    d.is_default ? el('span', {className: 'pill ok', textContent: 'Default'}) : el('button', {textContent: 'Make default', onclick: () => act('default_browser')}));
+  if (!d.supported) return note('Install Xenon as a package to make it your default browser.');
+  return row('Default browser', d.is_default ? 'Xenon is your default browser.' : st.vpn.windows ? 'Windows asks you to confirm in Default apps.' : 'Links from other apps open in Xenon.',
+    d.is_default ? el('span', {className: 'pill ok', textContent: 'Default'}) : el('button', {textContent: 'Make default', onclick: () => act('default_browser').then(reload)}));
 }
 function accentRow() {
   const wrap = el('div', {className: 'inline'});

@@ -166,6 +166,8 @@ wrap_app! {
                 // queries, no Google search warm-up/prefetch, no optimization hints, no autofill server or
                 // media-router discovery traffic. Measured with --log-net-log (docs/PRIVACY.md).
                 cl.append_switch(Some(&cs("no-pings")));
+                // Extensions Chromium brings along that run in the background, such as "Gemini in Chrome", which Google's sites can talk to.
+                cl.append_switch(Some(&cs("disable-component-extensions-with-background-pages")));
                 // The computer's own voices, for "Listen to this page" (Windows has them without asking).
                 #[cfg(target_os = "linux")]
                 cl.append_switch(Some(&cs("enable-speech-dispatcher")));

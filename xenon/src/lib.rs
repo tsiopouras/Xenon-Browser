@@ -48,7 +48,7 @@ pub fn install_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_default()
 }
 
-/// %LOCALAPPDATA%\Xenon on Windows.
+/// %LOCALAPPDATA%\Xenon on Windows, ~/.config/Xenon on Linux.
 pub fn data_root() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
@@ -152,6 +152,9 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
         .unwrap_or_else(|| "Default".into());
     let root = data_root().join("Profiles").join(&name);
     let _ = std::fs::create_dir_all(&root);
+    // Only this user may look into it, as in other browsers.
+    #[cfg(unix)]
+    let _ = std::fs::set_permissions(data_root(), std::os::unix::fs::PermissionsExt::from_mode(0o700));
     let _ = PROFILE.set((root.clone(), name));
     settings::init(&root);
     if std::env::var_os("XENON_SKIP_STORE").is_none() { store::init(&root, settings::get().history_days); }

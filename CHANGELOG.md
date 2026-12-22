@@ -1,8 +1,9 @@
 # Changelog
 
-## 1.6.0 (in the works)
+## 1.6.0 (2026-12-22)
 
 New:
+* Xenon for Linux: a package for Debian, Ubuntu, Mint and the like.
 * Page restoration: a tab that comes back after a restart, a crash, having been unloaded or closed is scrolled to where it
   was, still holds what you typed, and its Back and Forward go on where they were. Passwords, card numbers and codes are
   never kept; typed text is encrypted for your Windows account and can be turned off (Settings › General).
@@ -22,7 +23,11 @@ New:
 * Themes (Settings › Appearance): seven ready ones or your own colour for the window, any accent colour, and your own picture
   on the start page. Text stays readable with every colour. Save a theme as one small file to share it.
 
-## 1.5.0 (2026-12-22)
+Privacy:
+* Chromium 158 brings an extension called "Gemini in Chrome" that Google's websites can talk to, and it was running in Xenon.
+  It is left out now, with everything else of its kind.
+
+## 1.5.0 (not released on its own: part of 1.6.0)
 
 New:
 * Pop out video: a button appears in the address bar while a video plays; the video then floats above

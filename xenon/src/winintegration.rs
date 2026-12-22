@@ -282,7 +282,10 @@ pub fn show_in_folder(p: &std::path::Path) -> Result<(), String> {
 #[cfg(not(windows))]
 mod stub {
     use std::path::Path;
-    // Linux is only a development harness: no key storage, so sync asks for its passphrase at each start.
+    /// The entry in the application menu that the package installs (scripts/build-linux.sh).
+    const ENTRY: &str = "xenon-browser.desktop";
+    // No key storage yet: sync asks for its passphrase at each start, and what is kept in the profile is protected by
+    // the folder's permissions alone.
     pub fn protect(_: &[u8]) -> Option<Vec<u8>> {
         None
     }
@@ -290,14 +293,18 @@ mod stub {
         None
     }
     pub fn register() -> Result<(), String> {
-        Err("Default-browser registration is implemented for Windows".into())
+        let ok = std::process::Command::new("xdg-settings").args(["set", "default-web-browser", ENTRY]).status().is_ok_and(|s| s.success());
+        ok.then_some(()).ok_or_else(|| "Your desktop did not accept Xenon as the default browser. Choose it in the system settings".into())
     }
     pub fn unregister() {}
     pub fn is_default() -> bool {
-        false
+        let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".config")));
+        let list = base.and_then(|b| std::fs::read_to_string(b.join("mimeapps.list")).ok()).unwrap_or_default();
+        list.lines().find_map(|l| l.strip_prefix("x-scheme-handler/https=")).is_some_and(|v| v.split(';').next() == Some(ENTRY))
     }
+    /// Installed as a package, so there is an entry to make the default.
     pub fn is_registered() -> bool {
-        false
+        Path::new("/usr/share/applications").join(ENTRY).exists()
     }
     pub fn is_installed_copy() -> bool {
         false
@@ -309,7 +316,7 @@ mod stub {
         Err("Windows only".into())
     }
     pub fn set_clipboard(text: &str) {
-        // Linux is only a development harness; use xclip when present.
+        // The package depends on xclip.
         if let Ok(mut c) = std::process::Command::new("xclip").args(["-selection", "clipboard"]).stdin(std::process::Stdio::piped()).spawn() {
             use std::io::Write;
             if let Some(i) = c.stdin.as_mut() {

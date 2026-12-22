@@ -7,6 +7,7 @@
 | Theme, accent colour, compact mode, reduce motion | Settings › Appearance |
 | New / private / Tor window | Main menu, Ctrl+N / Ctrl+Shift+N / Alt+Shift+N |
 | Tab actions (pin, mute, duplicate, move, close others/right, reopen) | Right-click a tab |
+| Workspaces (named, coloured sets of tabs in one window) | Main menu › New workspace (Alt+Shift+W), or right-click a tab › Move to workspace; then the workspace button next to the tabs. Alt+Shift+Left / Right to switch |
 | Search tabs | Type in the address capsule; open tabs appear as "Switch to tab" |
 | Bookmarks | Star in the capsule (Ctrl+D), bar (Ctrl+Shift+B), main menu, xenon://bookmarks (Ctrl+Shift+O) |
 | History | xenon://history (Ctrl+H) |

@@ -15,6 +15,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bar);color:var(-
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default}
 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .drag{-webkit-app-region:drag}
+/* an open menu lies over the bars: a click on it must not start dragging the window */
+body.menu .drag{-webkit-app-region:no-drag}
 .nodrag,button,input,.tab,#addr{-webkit-app-region:no-drag}
 .row{display:flex;align-items:center}
 .ib{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--fg);transition:background .15s ease,opacity .15s}
@@ -47,6 +49,16 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke
 .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:r .7s linear infinite;flex:none}
 @keyframes r{to{transform:rotate(360deg)}}
 .tab.drop-before::before{content:"";position:absolute;left:-3px;top:5px;bottom:5px;width:2px;border-radius:1px;background:var(--accent)}
+/* workspace button: only there when the window has more than one */
+#ws{display:flex;align-items:center;gap:7px;height:28px;padding:0 9px;border-radius:9px;color:var(--muted);font-size:12.5px;flex:none;transition:background .15s ease,color .15s ease}
+#ws:hover{background:var(--hover);color:var(--fg)}
+#ws i{width:9px;height:9px;border-radius:50%;background:var(--accent);flex:none}
+#ws span{max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rename{position:fixed;z-index:2;height:28px;min-width:130px;padding:0 9px;border:0;border-radius:9px;outline:1.5px solid var(--accent);background:var(--pill);color:var(--fg);font:inherit;font-size:12.5px;user-select:text}
+body.vertical #ws{margin:0 2px 6px;height:30px;padding:0 10px}
+body.vertical #ws span{max-width:none}
+body.mini #ws{justify-content:center;padding:0}
+body.mini #ws span{display:none}
 #newtab{width:28px;height:28px;flex:none;margin:0 52px 0 8px} /* room after the last tab, and a drag area after + */
 .caption{display:flex;height:100%;align-items:stretch;margin-left:auto}
 .caption button{width:44px;display:grid;place-items:center}
@@ -160,6 +172,7 @@ body.compact .caption-slot{display:flex!important;height:100%}
 <body>
 <div id="top" class="row drag">
   <img class="mark" src="/assets/logo.svg" alt="">
+  <button id="ws" aria-haspopup="menu" hidden><i></i><span></span></button>
   <div id="tabs" role="tablist" aria-label="Tabs"></div>
   <button class="ib" id="newtab" title="New tab (Ctrl+T)" aria-label="New tab"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
   <div class="caption" id="caption">
@@ -214,15 +227,17 @@ body.compact .caption-slot{display:flex!important;height:100%}
   <button class="ib" id="vdark" title="Dark pages (Alt+Shift+D)" aria-label="Dark pages"><svg viewBox="0 0 16 16"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z"/></svg></button>
   <button class="ib" id="vtop" title="Tabs on top (Alt+Shift+V)" aria-label="Move tabs to the top"><svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6.5h11"/></svg></button>
 </div>
+<input id="rename" class="nodrag" maxlength="40" spellcheck="false" autocomplete="off" aria-label="Name" hidden>
 <script>
 const $ = id => document.getElementById(id);
 const send = (cmd, o = {}) => fetch('/api/ui', {method: 'POST', body: JSON.stringify(Object.assign({cmd}, o))}).then(r => r.json()).catch(() => ({}));
 // Any click in the toolbar closes an open Xenon menu (a click on the menu button then toggles it shut).
 document.addEventListener('mousedown', () => send('menu_close'), true);
 // Auto-hide tabs: tell Xenon when the mouse arrives and leaves (it ignores this when the setting is off).
+const typing = el => el?.id === 'url' || el?.id === 'rename';
 document.documentElement.addEventListener('mouseenter', () => send('reveal', {on: true}));
-document.documentElement.addEventListener('mouseleave', () => { if (document.activeElement?.id !== 'url') send('reveal', {on: false}); });
-document.addEventListener('focusout', e => { if (e.target.id === 'url' && !document.documentElement.matches(':hover')) send('reveal', {on: false}); });
+document.documentElement.addEventListener('mouseleave', () => { if (!typing(document.activeElement)) send('reveal', {on: false}); });
+document.addEventListener('focusout', e => { if (typing(e.target) && !document.documentElement.matches(':hover')) send('reveal', {on: false}); });
 const act = name => send('action', {name});
 const ICON = {
   lock: '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
@@ -249,7 +264,9 @@ function favicon(t) {
 const tabHtml = (t, i) => `<div class="tab${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.unloaded ? ' unloaded' : ''}" role="tab" tabindex="0" aria-selected="${t.active}" draggable="true" data-id="${t.id}" data-i="${i}" title="${esc(t.title)}${t.url ? '\n' + esc(t.url) : ''}">${favicon(t)}<span class="t">${esc(t.title)}</span>${t.split ? '<svg class="m sp" viewBox="0 0 16 16" aria-label="In split view"><rect x="2" y="3.5" width="12" height="9" rx="2"/><path d="M8 3.5v9"/></svg>' : ''}${t.muted ? ICON.muted : ''}<button class="x" tabindex="-1" aria-label="Close tab"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
 
 // Liquid tab: move the glass pane onto the active tab. The first placement jumps; later ones glide.
+let sliding = false;
 function placeGlass() {
+  if (sliding) return;
   const g = $('glass'), a = document.body.classList.contains('liquid') && document.querySelector('#tabs .tab.active, #pins .tab.active, #vtabs .tab.active');
   if (!a || !a.offsetParent) { g.style.opacity = 0; return; }
   const r = a.getBoundingClientRect();
@@ -285,6 +302,33 @@ function renderTabs() {
   $('pins').innerHTML = $('vtabs').innerHTML = '';
   placeStrip();
   $('tabs').innerHTML = S.tabs.map(tabHtml).join('');
+}
+
+// Workspace button, in front of the tabs in every layout; switching slides the new tabs in.
+function renderWorkspace(before) {
+  const w = S.ws, b = $('ws'), next = vertical() ? $('pins') : $('tabs');
+  if (b.nextElementSibling !== next) next.before(b);
+  b.hidden = !w;
+  if (!w) return;
+  b.lastChild.textContent = w.name;
+  b.title = `Workspace: ${w.name}`;
+  b.setAttribute('aria-label', b.title);
+  const d = before ? Math.sign(w.i - before.i) * 18 : 0;
+  if (!d || S.win.reduced_motion || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  placeGlass(); // the pane glides to its place while the tabs slide in
+  sliding = true;
+  const anims = [$('tabs'), $('pins'), $('vtabs')].map(el => el.animate([{transform: `translateX(${d}px)`, opacity: 0}, {transform: 'none', opacity: 1}], {duration: 200, easing: 'ease-out'}));
+  Promise.allSettled(anims.map(a => a.finished)).then(() => { sliding = false; placeGlass(); });
+}
+
+// Rename in place: a text box over the element `el`. Enter or clicking elsewhere saves, Escape cancels.
+let renamed = null;
+function rename(el, name, done) {
+  if (name == null) return;
+  const i = $('rename'), place = () => { const r = el.getBoundingClientRect(); i.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px`; };
+  renamed = done;
+  i.value = name; i.hidden = false; place(); i.focus(); i.select();
+  if (S.win.mini || S.win.peek) { send('reveal', {on: true}); setTimeout(place, 150); }
 }
 
 function renderAddress() {
@@ -335,25 +379,28 @@ function renderBars() {
 }
 
 window.xenon = {
+  rename() { rename($('ws'), S.ws?.name, name => send('ws_edit', {name})); },
   state(s) {
+    const before = S && S.ws;
     S = s;
     const w = s.win, root = document.documentElement;
     // Dark pages also darkens Xenon's own bars, so the window is one consistent surface.
     root.dataset.theme = w.dark_pages ? 'dark' : w.theme;
     root.dataset.kind = w.kind;
-    root.style.setProperty('--accent', w.kind === 'tor' ? '#a283f2' : w.kind === 'normal' && w.accent ? w.accent : '#5b6cff');
+    root.style.setProperty('--accent', w.kind === 'tor' ? '#a283f2' : s.ws && s.ws.color ? s.ws.color : w.kind === 'normal' && w.accent ? w.accent : '#5b6cff');
     document.body.classList.toggle('vertical', w.vertical);
     document.body.classList.toggle('compact', w.compact && !w.vertical);
     document.body.classList.toggle('peek', !!w.peek);
     document.body.classList.toggle('mini', !!w.mini);
     document.body.classList.toggle('right', !!w.right);
     document.body.classList.toggle('liquid', !!w.liquid);
+    document.body.classList.toggle('menu', !!w.menu);
     document.body.classList.toggle('reduced', w.reduced_motion);
     $('max').innerHTML = w.maximized ? ICON.restore : ICON.max;
     $('max').setAttribute('aria-label', w.maximized ? 'Restore' : 'Maximize');
     $('kindchip').hidden = w.kind === 'normal';
     $('kindchip').textContent = w.kind === 'tor' ? 'Tor' : 'Private';
-    renderTabs(); renderAddress(); renderBars();
+    renderTabs(); renderWorkspace(before); renderAddress(); renderBars();
     $('exts').innerHTML = (s.exts || []).map(e => `<button class="cbtn" data-ext="${esc(e.id)}" title="${esc(e.title)}" aria-label="${esc(e.title)}">${e.icon ? `<img src="${esc(e.icon)}" alt="">` : esc((e.title || '?')[0])}${e.badge ? `<span class="bd" style="${e.badge_color ? 'background:' + esc(e.badge_color) : ''}">${esc(String(e.badge).slice(0, 4))}</span>` : ''}</button>`).join('');
     requestAnimationFrame(placeGlass);
     if (s.focus_address) { $('url').focus(); $('url').select(); }
@@ -389,6 +436,7 @@ $('vdark').onclick = () => act('toggle_dark_pages');
 $('vtop').onclick = () => act('toggle_tab_layout');
 $('toastopen').onclick = e => fetch('/api/action/download_open', {method: 'POST', body: JSON.stringify({path: e.target.dataset.path})});
 const anchor = (el, right) => { const r = el.getBoundingClientRect(); return {x: Math.round(right ? r.right : r.left), y: Math.round(r.bottom + 4)}; };
+$('ws').onclick = () => send('ws_menu', anchor($('ws')));
 $('menu').onclick = () => send('menu', anchor($('menu'), true));
 $('exts').addEventListener('click', e => { const b = e.target.closest('[data-ext]'); if (b) send('ext_action', Object.assign({id: b.dataset.ext}, anchor(b, true))); });
 $('vmenu').onclick = () => send('menu', anchor($('vmenu'), false));
@@ -415,6 +463,8 @@ $('bm').addEventListener('mousedown', e => {
   if (e.button === 1) { e.preventDefault(); send('open_new_tab', {url: b.dataset.url}); } else if (e.button === 0) send('open', {url: b.dataset.url});
 });
 $('infos').addEventListener('click', e => { const b = e.target.closest('button'); if (b) send('infobar', {id: +b.closest('.info').dataset.id, action: b.dataset.action}); });
+$('rename').addEventListener('keydown', e => { if (e.key === 'Escape') renamed = null; if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.target.blur(); send('focus_page'); } });
+$('rename').addEventListener('blur', e => { e.target.hidden = true; if (renamed) renamed(e.target.value); renamed = null; });
 const fq = $('findq');
 fq.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(() => send('find', {text: fq.value, forward: true, next: false}), 80); });
 fq.addEventListener('keydown', e => { if (e.key === 'Enter') send('find', {text: fq.value, forward: !e.shiftKey, next: true}); if (e.key === 'Escape') send('find_close'); });

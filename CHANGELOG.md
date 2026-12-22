@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0
+
+New:
+* Workspaces: keep several named, coloured sets of tabs in one window and switch between them. They come back
+  after a restart whatever "On startup" is set to; closing a window keeps its workspaces (main menu › Workspaces › Reopen).
+
+Fixes:
+* Closing a window did nothing if you had typed in its address bar while another window was open.
+* Address-bar suggestions in a normal window could show the titles of open private tabs.
+* With the side bar on the right, menus and suggestions opened at the left edge of the window.
+
 ## 1.4.0 (2026-12-20)
 
 Extensions:

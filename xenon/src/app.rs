@@ -218,9 +218,7 @@ wrap_browser_process_handler! {
             apply_prefs(&global);
             let s = settings::get();
             match (&self.initial_url, s.first_run_done) {
-                (Some(u), _) => {
-                    shell::new_window(Kind::Normal, vec![u.clone()], 0);
-                }
+                (Some(u), _) => shell::workspaces::start(vec![u.clone()]),
                 (None, false) => {
                     shell::new_window(Kind::Normal, vec!["xenon://welcome".into()], 0);
                 }
@@ -230,15 +228,9 @@ wrap_browser_process_handler! {
                             shell::new_window(Kind::Normal, vec![], 0);
                         }
                     }
-                    "urls" if !s.startup_urls.is_empty() => {
-                        shell::new_window(Kind::Normal, s.startup_urls.clone(), 0);
-                    }
-                    "blank" => {
-                        shell::new_window(Kind::Normal, vec!["about:blank".into()], 0);
-                    }
-                    _ => {
-                        shell::new_window(Kind::Normal, vec![], 0);
-                    }
+                    "urls" if !s.startup_urls.is_empty() => shell::workspaces::start(s.startup_urls.clone()),
+                    "blank" => shell::workspaces::start(vec!["about:blank".into()]),
+                    _ => shell::workspaces::start(vec![]),
                 },
             }
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));

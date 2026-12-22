@@ -19,7 +19,7 @@ const shot = n => fs.writeFileSync(path.join(out, n + '.png'), adb('exec-out', '
 const alive = () => !!sh('pidof', APP);
 
 const nodes = () => {
-  sh('uiautomator', 'dump', '/sdcard/u.xml');
+  sh('rm', '-f', '/sdcard/u.xml'); sh('uiautomator', 'dump', '/sdcard/u.xml'); // it gives up while something moves; never read the map before
   const x = sh('cat', '/sdcard/u.xml'), text = s => s.replace(/&quot;/g, '"').replace(/&#10;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   return [...x.matchAll(/<node ([^>]*?)\/?>/g)].map(m => { const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(p => [p[1], text(p[2])])); const [l, t, r, b] = a.bounds.match(/\d+/g).map(Number); return {name: a['content-desc'] || a.text, l, t, r, b, tap: a.clickable === 'true', cls: a.class}; });
 };
@@ -29,7 +29,7 @@ const find = name => until(() => {
   return all.find(n => n.name?.startsWith(name));
 }, 15000);
 const tap = async name => { let n = await find(name); for (let i = 0, m; n && i < 5 && (m = await find(name)) && m.t !== n.t; i++) n = m; // a sheet may still be sliding in
-  if (!n) throw new Error(`nothing called "${name}" on the screen: ${nodes().map(n => n.name).filter(Boolean).slice(0, 30).join(' | ')}`); sh('input', 'tap', String((n.l + n.r) >> 1), String((n.t + n.b) >> 1)); await sleep(900); };
+  if (!n) throw new Error(`nothing called "${name}" on the screen: ${nodes().map(n => n.name).filter(Boolean).slice(0, 30).join(' | ')}`); sh('input', 'tap', String((n.l + n.r) >> 1), String((n.t + n.b) >> 1)); await sleep(900); return n; };
 const type = s => sh('input', 'text', s.replaceAll(' ', '%s'));
 const key = async k => { sh('input', 'keyevent', String(k)); await sleep(700); };
 
@@ -71,11 +71,11 @@ await part('Reader mode, find, dark pages', async () => {
   await tap('Menu'); await tap('Dark pages'); await sleep(2500); shot('06-dark-page'); ck('still on the page', await ev('/ads.html', 'document.title'), 'Harbour story'); await tap('Menu'); await tap('Dark pages'); await sleep(1500);
 });
 await part('Listen', async () => {
-  await tap('Menu'); await tap('Listen'); const mark = () => ev('/ads.html', "[...(CSS.highlights.get('xenon-listen')||[])].map(String).join('|')");
+  const menu = await tap('Menu'), item = await tap('Listen'); const mark = () => ev('/ads.html', "[...(CSS.highlights.get('xenon-listen')||[])].map(String).join('|')");
   const first = await until(mark, 25000); ck('reads and marks the sentence', !!first); await sleep(2500); shot('06b-listen');
   ck('the bar is on the screen', await ev('/ads.html', "(()=>{const h=document.querySelector('html>xenon-listen');return !!h&&h.isConnected})()")); say('   ' + await ev('/ads.html', "JSON.stringify([innerWidth,innerHeight,document.adoptedStyleSheets.map(s=>s.cssRules.length),[...document.adoptedStyleSheets].some(s=>[...s.cssRules].some(r=>r.cssText.includes('xenon-listen')))])")); say('   ' + first);
   ck('goes on to the next one', !!(await until(async () => { const m = await mark(); return m && m !== first; }, 30000)));
-  await tap('Menu'); await tap('Listen'); await sleep(900); await sleep(600); ck('same button ends it', await mark(), '');
+  for (const n of [menu, item]) { sh('input', 'tap', String((n.l + n.r) >> 1), String((n.t + n.b) >> 1)); await sleep(2500); } // the page moves all the time now, so no new map await sleep(600); ck('same button ends it', await mark(), '');
 });
 await part('Tabs and private tabs', async () => {
   await go(SITE + '/set.html', '/set.html'); await go(SITE + '/two.html', '/two.html'); ck('cookies work', await ev('/two.html', 'c.textContent'), 'who=me');

@@ -34,6 +34,8 @@ New:
   longest unused first, to stay near it. Tabs on screen, used in the last minute, playing, or holding typed text stay.
 * Tidy old tabs (off by default, Settings › Tabs): tabs not opened for a day, 3 days, a week or a month are closed
   and kept under History › Tidied tabs. Pinned and grouped tabs and pages with unsaved typing stay.
+* Mouse gestures (off by default, Settings › Mouse gestures): hold the right button, drag and release to go back or
+  forward, open, close, reload or reopen a tab. Each can be changed; hold Shift, or list a site, to leave the right button to the page.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.

@@ -283,6 +283,7 @@ fn state(browser_id: i32) -> J {
         "default_browser": { "supported": cfg!(windows), "is_default": winintegration::is_default(), "registered": winintegration::is_registered() },
         "shortcuts": shortcut_rows,
         "actions": actions,
+        "gestures": crate::gestures::rows(&s),
         "bookmarks": bar,
         "browsers": browser_sources().into_iter().map(|b| b.0).collect::<Vec<_>>(),
         "profiles": profiles(),
@@ -302,6 +303,7 @@ fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
     if (old.list_ads, old.list_trackers, old.list_malware, old.list_cookies, &old.custom_rules) != (new.list_ads, new.list_trackers, new.list_malware, new.list_cookies, &new.custom_rules) {
         shields::reload();
     }
+    crate::gestures::changed(old, new);
     let _ = on_ui_sync(move || {
         for (ctx, kind) in shell::contexts() {
             if kind == shell::Kind::Normal {

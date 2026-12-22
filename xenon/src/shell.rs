@@ -1839,6 +1839,7 @@ pub fn zoom(win_id: u32, dir: i32) {
 
 pub fn on_address(browser: &Browser, url: &str) {
     let Some((w, t)) = tab_of(browser) else { return };
+    crate::gestures::shown(browser);
     let s = settings::get();
     if s.force_dark_pages && !s.dark_exceptions.is_empty() {
         apply_dark(browser); // per-site exceptions depend on the new address

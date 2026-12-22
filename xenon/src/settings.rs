@@ -100,6 +100,12 @@ pub struct Settings {
     /// More accounts besides the main one, and removed ones whose folder is still to be deleted.
     pub accounts: Vec<crate::accounts::Account>,
     pub accounts_removed: Vec<u32>,
+    /// Hold the right mouse button and drag.
+    pub mouse_gestures: bool,
+    /// Changed gestures: directions ("DR") -> action name ("none" = nothing).
+    pub gestures: BTreeMap<String, String>,
+    /// Sites that keep the right mouse button for themselves.
+    pub gesture_exceptions: Vec<String>,
     /// origin -> [(permission bits, allowed)]; media permissions are stored shifted left by 24.
     pub site_permissions: BTreeMap<String, Vec<(u32, bool)>>,
 }
@@ -177,6 +183,9 @@ impl Default for Settings {
             forget_sites: BTreeMap::new(),
             accounts: vec![],
             accounts_removed: vec![],
+            mouse_gestures: false,
+            gestures: BTreeMap::new(),
+            gesture_exceptions: vec![],
             site_permissions: BTreeMap::new(),
         }
     }

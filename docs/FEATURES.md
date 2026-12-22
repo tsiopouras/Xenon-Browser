@@ -27,6 +27,7 @@
 | Clear browsing data | Settings › Privacy (Ctrl+Shift+Delete) |
 | Site permissions | Prompt bar; Settings › Privacy › Site permissions |
 | Reader mode | Lines button in the capsule (only on articles), F9, main menu; its small strip on the right sets text size, width, font and colours |
+| Mouse gestures | Off by default; Settings › Mouse gestures: hold the right button on a page, drag, release. Six drags, each can be given another action; Shift or a site list leaves the right button to the page |
 | Find / zoom / print / save / source / dev tools | Main menu and the usual shortcuts |
 | Startup, home page, new tab | Settings › General |
 | Search engine (Google, Bing, DuckDuckGo, Brave, Startpage, custom) | Settings › Search, first-run screen |

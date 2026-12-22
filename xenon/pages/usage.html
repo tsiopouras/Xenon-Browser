@@ -29,7 +29,7 @@ api('state').then(s => { document.documentElement.dataset.theme = s.settings.for
 const mem = b => !b ? '…' : b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + ' GB' : Math.round(b / 2 ** 20) + ' MB';
 const nums = g => `<span class="num">${mem(g.memory)}</span><span class="num cpu">${Math.round(g.cpu)}%</span>`;
 const host = u => { try { const x = new URL(u); return x.protocol === 'xenon:' ? 'Xenon' : x.host.replace(/^www\./, ''); } catch (e) { return u; } };
-const acts = t => `<div class="acts">${t.idle ? `<button class="btn-ghost" data-do="unload" data-id="${t.id}" aria-label="Unload ${esc(t.title)}" title="Free its memory; it reloads when you return to it">Unload</button>` : '<span class="sub" style="padding:4px 8px">In use</span>'}<button class="btn-ghost" data-do="close" data-id="${t.id}" aria-label="Close ${esc(t.title)}">Close</button></div>`;
+const acts = t => `<div class="acts">${t.idle ? `<button class="btn-ghost" data-do="unload" data-id="${t.id}" aria-label="Unload ${esc(t.title)}" title="Free its memory; it reloads when you return to it">Unload</button>` : '<span class="muted" style="padding:4px 8px">In use</span>'}<button class="btn-ghost" data-do="close" data-id="${t.id}" aria-label="Close ${esc(t.title)}">Close</button></div>`;
 const row = (t, figures, cls = '') => `<div class="li ${cls}">${/^data:image\//.test(t.icon) ? `<img class="ic" src="${esc(t.icon)}" alt="">` : `<span class="mono">${esc(host(t.url)[0] || '?')}</span>`}<div class="main"><button class="ttl" data-do="show" data-id="${t.id}" title="${esc(t.url)}">${esc(t.title)}</button><span class="sub">${esc([host(t.url), t.ws].filter(Boolean).join(' · '))}</span></div>${figures}${acts(t)}</div>`;
 let order = [], timer, running = false;
 const key = g => g.tabs[0].id;

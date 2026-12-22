@@ -19,6 +19,10 @@ New:
 * Reader mode: a button in the address bar, F9 or the main menu shows just the article (title, author, text, images,
   code, tables) over the page. Text size, width, font and colours (like Xenon, light, sepia, dark) are remembered. Esc goes back to
   the page as you left it. Videos and embedded players are left out.
+* Tab usage (Shift+Esc, or main menu › More tools): the memory and processor use of every open tab and of Xenon as a
+  whole, with Unload and Close buttons. Tabs that share a process share one figure.
+* Memory limit (Settings › Performance, off by default): above 1, 2, 4 or 8 GB, Xenon unloads unused tabs one by one, the
+  longest unused first, to stay near it. Tabs on screen, used in the last minute, playing, or holding typed text stay.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.

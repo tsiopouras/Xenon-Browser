@@ -185,8 +185,8 @@ fn check() {
         // One at a time: measure again before the next one goes.
         Some(_) if shell(|s| s.wins.iter().flat_map(|w| &w.tabs).any(|t| t.unloading)) => SETTLE_MS,
         Some(_) => {
-            let idle: Vec<(u32, u64)> = shell(|s| {
-                s.wins.iter().flat_map(|w| w.tabs.iter().filter(|t| in_background(w, t) && !t.loading).map(|t| (t.id, t.last_active.elapsed().as_secs()))).collect()
+            let idle: Vec<(u32, u128)> = shell(|s| {
+                s.wins.iter().flat_map(|w| w.tabs.iter().filter(|t| in_background(w, t) && !t.loading).map(|t| (t.id, t.last_active.elapsed().as_millis()))).collect()
             });
             let pick = state(|s| {
                 s.asked.retain(|_, at| at.elapsed().as_secs() < RECENT_SECS);
@@ -209,9 +209,9 @@ fn check() {
     on_ui_delayed(next, check);
 }
 
-/// The tab (id, seconds since used) that was left longest ago, if any may go.
-fn least_recent(tabs: &[(u32, u64)], skip: impl Fn(u32) -> bool) -> Option<u32> {
-    tabs.iter().filter(|t| t.1 >= RECENT_SECS && !skip(t.0)).max_by_key(|t| t.1).map(|t| t.0)
+/// The tab (id, milliseconds since used) that was left longest ago, if any may go.
+fn least_recent(tabs: &[(u32, u128)], skip: impl Fn(u32) -> bool) -> Option<u32> {
+    tabs.iter().filter(|t| t.1 >= RECENT_SECS as u128 * 1000 && !skip(t.0)).max_by_key(|t| t.1).map(|t| t.0)
 }
 
 #[cfg(test)]
@@ -227,9 +227,9 @@ mod tests {
 
     #[test]
     fn oldest_tab_goes_first() {
-        let tabs = [(1, 70), (2, 500), (3, 90), (4, 5)];
+        let tabs = [(1, 70_000), (2, 90_200), (3, 90_100), (4, 5_000)];
         assert_eq!(least_recent(&tabs, |_| false), Some(2));
         assert_eq!(least_recent(&tabs, |t| t == 2), Some(3));
-        assert_eq!(least_recent(&[(4, 5), (5, 59)], |_| false), None, "just left");
+        assert_eq!(least_recent(&[(4, 5_000), (5, 59_000)], |_| false), None, "just left");
     }
 }

@@ -8,6 +8,7 @@ pub mod app;
 pub mod cmdbar;
 pub mod ext;
 pub mod forget;
+pub mod https_only;
 pub mod inject;
 pub mod pages;
 pub mod settings;

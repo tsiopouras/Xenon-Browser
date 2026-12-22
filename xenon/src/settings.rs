@@ -42,6 +42,8 @@ pub struct Settings {
     pub hardware_acceleration: bool,
     pub block_third_party_cookies: bool,
     pub webrtc_protect: bool,
+    /// Open every site over https; ask before going on without it.
+    pub https_only: bool,
     /// User shortcut overrides: "Ctrl+Shift+X" -> action name ("none" disables).
     pub shortcuts: BTreeMap<String, String>,
     /// Selected WireGuard config file name (in <profile>/vpn).
@@ -126,6 +128,7 @@ impl Default for Settings {
             hardware_acceleration: true,
             block_third_party_cookies: true,
             webrtc_protect: true,
+            https_only: false,
             shortcuts: BTreeMap::new(),
             vpn_config: String::new(),
             blocked_ads: 0,

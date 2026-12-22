@@ -16,6 +16,7 @@ const POPUP: &str = include_str!("../pages/popup.html");
 const MENU: &str = include_str!("../pages/menu.html");
 const COMMAND: &str = include_str!("../pages/command.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
+const INSECURE: &str = include_str!("../pages/insecure.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
@@ -92,6 +93,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("welcome", "") => page(WELCOME),
         ("tor", "") => page(TOR),
         ("crashed", "") => page(CRASHED),
+        ("insecure", "") => page(INSECURE),
         ("extensions", "") => Reply { favicons: true, ..page(EXTENSIONS) },
         ("history", "") => page(HISTORY),
         ("bookmarks", "") => page(BOOKMARKS),
@@ -299,6 +301,9 @@ fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
         if let Some(ctx) = request_context_get_global_context() {
             app::apply_prefs(&ctx);
         }
+        for (ctx, kind) in shell::contexts() {
+            crate::https_only::apply(&ctx, kind);
+        }
         shell::refresh_all();
     });
     if new.check_updates && !old.check_updates {
@@ -433,6 +438,14 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         "remove_top_site" => {
             let host = s("host");
             settings::update(|st| st.top_sites.retain(|t| t.host != host));
+        }
+        "allow_http" => {
+            let url = s("url");
+            let _ = on_ui_sync(move || {
+                if let Some(b) = shell::browser_by_id(browser_id) {
+                    crate::https_only::allow(&b, &url);
+                }
+            });
         }
         "forget_remove" => crate::forget::remove(&s("site")),
         "remove_permission" => {

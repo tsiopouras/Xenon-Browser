@@ -268,13 +268,16 @@ fn context_for(kind: Kind) -> Option<RequestContext> {
         crate::app::set_pref(&ctx, "proxy", json!({"mode": "fixed_servers", "server": format!("socks5://127.0.0.1:{port}")}));
         crate::app::set_pref(&ctx, "webrtc.ip_handling_policy", json!("disable_non_proxied_udp"));
         crate::app::set_pref(&ctx, "net.network_prediction_options", json!(2));
-        // Keep upgrading normal sites (exit relays shouldn't see plain http), but never .onion:
-        // onion services are end-to-end encrypted by Tor and mostly serve only http, so an upgrade
-        // attempt costs a slow failed circuit before falling back, as in Tor Browser.
-        crate::app::set_pref(&ctx, "https_upgrades.policy.http_allowlist", json!(["[*.]onion"]));
     }
+    crate::https_only::apply(&ctx, kind);
     shell(|s| if kind == Kind::Tor { s.tor_ctx = Some(ctx.clone()) } else { s.incognito_ctx = Some(ctx.clone()) });
     Some(ctx)
+}
+
+/// The live contexts with their window kind, for settings that apply everywhere.
+pub fn contexts() -> Vec<(RequestContext, Kind)> {
+    let private = shell(|s| [(s.incognito_ctx.clone(), Kind::Incognito), (s.tor_ctx.clone(), Kind::Tor)]);
+    std::iter::once((request_context_get_global_context(), Kind::Normal)).chain(private).filter_map(|(c, k)| Some((c?, k))).collect()
 }
 
 // ---------------------------------------------------------------- View delegates
@@ -384,6 +387,7 @@ wrap_window_delegate! {
             if let Some(k) = kind.filter(|k| *k != Kind::Normal) {
                 if last_window(Some(k)).is_none() {
                     shell(|s| if k == Kind::Tor { s.tor_ctx = None } else { s.incognito_ctx = None });
+                    crate::https_only::forget(k);
                     if k == Kind::Tor {
                         tor::stop();
                     }

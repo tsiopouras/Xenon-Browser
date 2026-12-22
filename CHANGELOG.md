@@ -13,6 +13,8 @@ New:
   let you in after an answer; there the pop-up stays.
 * Forget this site when I close it (shield button): when its last tab closes, or Xenon does, the site's cookies and
   stored data are deleted. The list is in Settings › Privacy.
+* Always use secure connections (off by default, Settings › Privacy): every site opens over https, and Xenon asks
+  before going on without it. Devices on your own network and onion sites are left alone.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.
@@ -23,6 +25,7 @@ Fixes:
 * A window could stay open on Exit after typing in the address bar, and Exit with several windows
   only remembered the last one.
 * Ads and pop-ups that a page adds late are now hidden at once, and filter rules that restyle a page (`:style`) work.
+* When a page could not be opened, the address bar kept showing the previous site's address.
 
 ## 1.4.0 (2026-12-20)
 

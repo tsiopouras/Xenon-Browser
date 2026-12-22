@@ -154,6 +154,7 @@ const sections = [
   ['privacy', 'Privacy', () => [
     clearRow(),
     toggle('block_third_party_cookies', 'Block third-party cookies'),
+    toggle('https_only', 'Always use secure connections', 'Opens every site over https and asks before going on if a site can’t. Devices on your own network are left alone.'),
     toggle('webrtc_protect', 'Protect local IP addresses from WebRTC'),
     toggle('global_privacy_control', 'Send Global Privacy Control', 'Tells sites not to sell or share your data. Legally binding in some places, such as California.'),
     toggle('fingerprint_noise', 'Fingerprinting protection', 'Adds tiny random noise to canvas, WebGL and audio readouts, different per site and session, so sites can’t recognise your device by them.'),

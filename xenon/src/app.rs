@@ -222,6 +222,7 @@ wrap_browser_process_handler! {
             let Some(global) = request_context_get_global_context() else { return };
             crate::pages::register_on(&global);
             apply_prefs(&global);
+            crate::https_only::apply(&global, Kind::Normal);
             let url = self.initial_url.clone();
             // Sites a crash kept from being forgotten are cleared before any tab can open them.
             crate::forget::clean(move || open_first_window(url));
@@ -403,6 +404,9 @@ wrap_request_handler! {
             // The browser UI pages never navigate away.
             if is_ui_browser(browser) && !target.starts_with("xenon://ui") {
                 return 1;
+            }
+            if frame.is_main() == 1 {
+                crate::https_only::navigating(browser, &target);
             }
             // Websites may not link into xenon:// pages (typed addresses and Xenon's own pages may).
             let link = (request.transition_type().get_raw() as u32 & 0xFF) == 0;
@@ -759,6 +763,17 @@ wrap_load_handler! {
                     crate::forget::frame_loaded(&url, &browser.main_frame().map(|f| us(&f.url())).unwrap_or_default());
                 }
                 inject_cosmetics(frame, &url);
+            }
+        }
+
+        fn on_load_error(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, error_code: Errorcode, _error_text: Option<&CefString>, failed_url: Option<&CefString>) {
+            let (Some(browser), Some(frame), Some(url)) = (browser, frame, failed_url) else { return };
+            if frame.is_main() == 1 {
+                // Error pages do not report an address: without this the previous site's stays in the bar.
+                if error_code != Errorcode::ABORTED {
+                    shell::on_address(browser, &url.to_string());
+                }
+                crate::https_only::load_failed(browser, frame, error_code, &url.to_string());
             }
         }
 

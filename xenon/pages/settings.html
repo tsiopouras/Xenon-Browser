@@ -210,7 +210,6 @@ const sections = [
     clearRow(),
   ]],
   ['search', 'Search', () => [
-    toggle('check_updates', 'Check for updates', 'Once a day, asks GitHub whether a newer Xenon is out and tells you. Off by default: Xenon contacts no one on its own.'),
     note('Shortcuts: start with !yt, !w, !gh, !r, !a, !maps, !i, !so, !mdn, !npm, !crates, !ddg or !g, then your search. “!yt lofi” searches YouTube.'),
     toggle('search_suggestions', 'Search suggestions', 'Sends what you type to your search engine. Never in incognito or Tor windows.'),
   ]],
@@ -351,13 +350,31 @@ function shortcutRows() {
     overridden.length ? btnRow('Custom shortcuts', 'Reset all', () => set('shortcuts', {}).then(reload), `${overridden.length} changed`) : null,
   ].filter(Boolean);
 }
+// The button acts on what is known; the text follows a running check or download, then stops asking.
+function updateRows() {
+  const text = el('span', {className: 'd', role: 'status'}), b = el('button');
+  const r = el('div', {className: 'row'}, el('div', {className: 't'}, el('span', {textContent: 'Updates'}), text), b);
+  const show = u => {
+    text.textContent = {idle: 'Not checked since Xenon started.', checking: 'Asking GitHub…', current: `Xenon ${st.about.version} is the newest version.`, available: `Xenon ${u.version} is out. This is a portable copy: download it and replace this folder.`, downloading: `Downloading Xenon ${u.version}… ${u.percent}%`, ready: `Xenon ${u.version} is ready. Your tabs come back after the restart.`, failed: u.message}[u.state];
+    const act1 = {available: 'Download', ready: 'Restart to update'}[u.state], busy = ['checking', 'downloading'].includes(u.state);
+    b.textContent = act1 || 'Check now';
+    b.className = act1 ? 'primary' : '';
+    b.disabled = busy;
+    b.onclick = () => act1 ? act('update_act') : act('update_check').then(u => u.state && show(u));
+    if (busy) setTimeout(() => r.isConnected && api('action/update_status', {}).then(show), 500);
+  };
+  const auto = toggle('check_updates', 'Update automatically', 'Once a day, asks GitHub for a newer Xenon, downloads it and tells you when it is ready. Off by default: Xenon contacts no one on its own.');
+  auto.addEventListener('change', () => setTimeout(() => api('action/update_status', {}).then(show), 300));
+  setTimeout(show, 0, st.update);
+  return [r, auto];
+}
 function aboutRows() {
   const a = st.about;
   return [
     row('Xenon', 'Everything you need in a browser. Nothing you don’t.', el('span', {className: 'kbd', textContent: a.version})),
     row('Chromium', 'Rendering engine, via the Chromium Embedded Framework ' + a.cef, el('span', {className: 'kbd', textContent: a.chromium})),
     row('Profile data', a.data_dir, el('button', {textContent: 'Open', onclick: () => act('open_folder', {which: 'profile'})})),
-    note('Updates: install the newest Xenon-Setup.exe over the current installation; your data is kept. There is no automatic update service yet.'),
+    ...updateRows(),
     note('Open-source licenses: see LICENSES and THIRD-PARTY-NOTICES in the Xenon folder.'),
     note('Made by Tramis, Gvnx and Claude.'),
   ];

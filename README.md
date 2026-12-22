@@ -97,7 +97,7 @@ Windows-only code that was compiled but not executed:
 * **Address and payment-card autofill** (login autofill works). **Passkey management** is not
   implemented; websites can still use Windows Hello passkeys through Chromium's own WebAuthn support,
   but this is untested.
-* **Tab groups**, automatic updates (install a newer `Xenon-Setup.exe` over the old one; data is kept),
+* **Tab groups**,
   importing history or passwords directly from other browsers (use bookmark import and password CSV
   import), and translation.
 * **Google Safe Browsing** needs Google API keys; Shields' malware and phishing lists are used instead.

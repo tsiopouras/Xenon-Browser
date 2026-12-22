@@ -15,6 +15,7 @@ pub mod shortcuts;
 pub mod store;
 pub mod vault;
 pub mod tor;
+pub mod update;
 pub mod vpn;
 pub mod winintegration;
 
@@ -167,6 +168,7 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
     settings::flush();
     tor::stop();
     shutdown();
+    update::launch_if_asked();
     0
 }
 

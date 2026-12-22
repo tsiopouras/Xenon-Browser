@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+* Updates: if you say yes in the setup or in Settings › About, Xenon checks GitHub once a day, downloads and
+  verifies the new version, and "Restart to update" brings your windows and tabs back. *Check now* does it by hand.
+* The installer unpacks first and swaps the files afterwards, so a full disk no longer leaves a broken Xenon.
+* Fixed: a window could stay open on Exit after typing in the address bar, and Exit with several windows
+  only remembered the last one.
+
 ## 1.4.0 (2026-12-20)
 
 Extensions:

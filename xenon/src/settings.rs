@@ -51,7 +51,7 @@ pub struct Settings {
     pub compact: bool,
     /// Tabs stay hidden until the mouse reaches the toolbar (top) or the left edge (side).
     pub autohide_tabs: bool,
-    /// Opt-in: ask GitHub once a day whether a newer Xenon exists.
+    /// Opt-in: once a day, ask GitHub for a newer Xenon and download it.
     pub check_updates: bool,
     /// Noise in canvas/WebGL/audio readouts, per site and session (fingerprinting protection).
     pub fingerprint_noise: bool,

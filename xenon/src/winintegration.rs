@@ -186,6 +186,14 @@ pub fn is_registered() -> bool {
     imp::get("Software\\RegisteredApplications", "Xenon").is_some()
 }
 
+/// This copy is the one Xenon-Setup.exe installed (see installer/xenon.nsi), not a portable folder.
+#[cfg(windows)]
+pub fn is_installed_copy() -> bool {
+    let real = |p: std::path::PathBuf| std::fs::canonicalize(p).ok();
+    let reg = imp::get("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Xenon", "InstallLocation");
+    reg.and_then(|d| real(d.into())).is_some_and(|d| Some(d) == real(crate::install_dir()))
+}
+
 /// Opens Windows Settings > Default apps on Xenon's page, where the user confirms.
 #[cfg(windows)]
 pub fn open_default_apps() -> Result<(), String> {
@@ -233,6 +241,9 @@ mod stub {
         false
     }
     pub fn is_registered() -> bool {
+        false
+    }
+    pub fn is_installed_copy() -> bool {
         false
     }
     pub fn open_default_apps() -> Result<(), String> {

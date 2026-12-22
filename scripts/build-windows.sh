@@ -69,4 +69,6 @@ convert "$WORK"/i{16,24,32,48,64,128}.png assets/xenon-256.png assets/xenon.ico
 cp README.md "$DIST/Xenon/README.md"
 rm -f "$DIST/Xenon-Windows.zip" && (cd "$DIST" && zip -qr -9 Xenon-Windows.zip Xenon)
 makensis -V2 -DSRC="$DIST/Xenon" -DICON="$ROOT/assets/xenon.ico" -DOUT="$DIST/Xenon-Setup.exe" installer/xenon.nsi
+# Xenon's updater refuses a release without this file (upload it with the other two).
+(cd "$DIST" && sha256sum Xenon-Setup.exe Xenon-Windows.zip > SHA256SUMS.txt)
 ls -la "$DIST"

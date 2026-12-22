@@ -236,6 +236,8 @@ const sections = [
   ]],
   ['performance', 'Performance', () => [
     toggle('memory_saver', 'Unload inactive tabs'),
+    select('memory_limit_gb', 'Memory limit', [[0, 'Off'], [1, '1 GB'], [2, '2 GB'], [4, '4 GB'], [8, '8 GB']], 'Above this, Xenon unloads unused tabs to stay near it, the longest unused first. Tabs on screen, used in the last minute, playing or holding text you typed stay, so it can go over.', true),
+    openRow('Tab usage', 'xenon://usage', 'Memory and processor use of every open tab.'),
     toggle('hardware_acceleration', 'Use hardware acceleration', 'Takes effect after restarting Xenon.'),
   ]],
   ['shortcuts', 'Keyboard shortcuts', shortcutRows],

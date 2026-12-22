@@ -23,6 +23,7 @@ const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
 const WELCOME: &str = include_str!("../pages/welcome.html");
 const TOR: &str = include_str!("../pages/tor.html");
+const USAGE: &str = include_str!("../pages/usage.html");
 const HISTORY: &str = include_str!("../pages/history.html");
 const BOOKMARKS: &str = include_str!("../pages/bookmarks.html");
 const DOWNLOADS: &str = include_str!("../pages/downloads.html");
@@ -97,6 +98,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("crashed", "") => page(CRASHED),
         ("insecure", "") => page(INSECURE),
         ("extensions", "") => Reply { favicons: true, ..page(EXTENSIONS) },
+        ("usage", "") => page(USAGE),
         ("history", "") => page(HISTORY),
         ("bookmarks", "") => page(BOOKMARKS),
         ("downloads", "") => page(DOWNLOADS),
@@ -308,6 +310,7 @@ fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
             crate::https_only::apply(&ctx, kind);
         }
         shell::refresh_all();
+        shell::usage::watch_limit();
     });
     if new.check_updates && !old.check_updates {
         app::on_ui(update::auto);
@@ -480,6 +483,20 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
                 }
             };
             winintegration::open_path(&p)?;
+        }
+        // ---- tab usage
+        "usage" => return Ok(on_ui_sync(move || shell::usage::report(browser_id)).unwrap_or_default()),
+        "usage_act" => {
+            let (tab, what) = (id("tab") as u32, s("what"));
+            let ask = what == "ask";
+            if !on_ui_sync(move || shell::usage::act(browser_id, tab, &what)).unwrap_or(false) {
+                return Err("That tab is gone".into());
+            }
+            if ask {
+                // A page that is playing or holds typing does not answer.
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                return Ok(json!({ "busy": on_ui_sync(move || shell::usage::is_loaded(tab)) }));
+            }
         }
         // ---- history
         "history" => {

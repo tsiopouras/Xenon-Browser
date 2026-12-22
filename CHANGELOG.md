@@ -28,6 +28,10 @@ New:
 * Accounts: right-click a tab and choose Open in account to be signed in to the same site twice, side by side. Each
   account has its own cookies and saved data; links and previews opened from its tabs stay in it. Rename or remove
   them in Settings › Privacy.
+* Tab usage (Shift+Esc, or main menu › More tools): the memory and processor use of every open tab and of Xenon as a
+  whole, with Unload and Close buttons. Tabs that share a process share one figure.
+* Memory limit (Settings › Performance, off by default): above 1, 2, 4 or 8 GB, Xenon unloads unused tabs one by one, the
+  longest unused first, to stay near it. Tabs on screen, used in the last minute, playing, or holding typed text stay.
 * Tidy old tabs (off by default, Settings › Tabs): tabs not opened for a day, 3 days, a week or a month are closed
   and kept under History › Tidied tabs. Pinned and grouped tabs and pages with unsaved typing stay.
 

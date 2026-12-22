@@ -12,6 +12,8 @@
 | Tab groups (name, colour, fold away) | Right-click a tab › Add to new group; click the group's label to fold it, right-click it for more; drag tabs in and out |
 | Accounts (signed in to one site twice) | Right-click a tab › Open in account; a coloured ring on the tab and the account's name in the address bar show which. Settings › Privacy |
 | Tidy old tabs (forgotten tabs move to a list) | Settings › Tabs; the list is History › Tidied tabs |
+| Tab usage (memory and processor use per tab, unload or close from the list) | Shift+Esc, or main menu › More tools › Tab usage |
+| Memory limit (unload unused tabs above 1–8 GB; not a hard cap) | Settings › Performance |
 | Search tabs | Type in the address capsule; open tabs appear as "Switch to tab" |
 | Command bar: go to any open tab, bookmark, history page or setting, or run any action by name | Ctrl+Shift+P, main menu |
 | Bookmarks | Star in the capsule (Ctrl+D), bar (Ctrl+Shift+B), main menu, xenon://bookmarks (Ctrl+Shift+O) |

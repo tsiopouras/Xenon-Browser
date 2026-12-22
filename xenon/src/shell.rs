@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod groups;
+pub mod usage;
 pub mod workspaces;
 use groups::Group;
 pub use workspaces::COLORS;
@@ -1134,10 +1135,11 @@ pub fn move_tab(win_id: u32, tab_id: u32, to: usize) {
 /// Unload a background tab: its page is closed to free memory; it reloads when selected.
 pub fn unload_tab(win_id: u32, tab_id: u32) {
     let host = win(win_id, |w| {
-        if w.active == tab_id {
+        let i = w.tabs.iter().position(|t| t.id == tab_id)?;
+        if !usage::in_background(w, &w.tabs[i]) {
             return None;
         }
-        let t = w.tabs.iter_mut().find(|t| t.id == tab_id && t.peek.is_none())?;
+        let t = &mut w.tabs[i];
         let h = t.view.as_ref().and_then(|v| v.browser()).and_then(|b| b.host())?;
         t.unloading = true;
         Some(h)
@@ -1151,7 +1153,7 @@ pub fn unload_tab(win_id: u32, tab_id: u32) {
 /// The page said it is neither playing nor being typed in.
 pub fn unload_if_idle(b: &Browser) {
     if let Some((w, t)) = tab_of(b) {
-        unload_tab(w, t); // does nothing if it became the active tab meanwhile
+        unload_tab(w, t); // does nothing if it came on screen meanwhile
     }
 }
 
@@ -1166,8 +1168,7 @@ pub fn unload_idle_tabs() {
                 .flat_map(|w| {
                     w.tabs
                         .iter()
-                        .filter(|t| t.id != w.active && !(w.split_shown && w.split.is_some_and(|(a, b)| t.id == a || t.id == b)))
-                        .filter(|t| t.view.is_some() && t.peek.is_none() && !t.loading && t.last_active.elapsed().as_secs() > limit)
+                        .filter(|t| usage::in_background(w, t) && !t.loading && t.last_active.elapsed().as_secs() > limit)
                         .map(|t| (w.id, t.id))
                         .collect::<Vec<_>>()
                 })
@@ -2226,6 +2227,9 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         "history" => {
             new_tab(win_id, "xenon://history", true);
         }
+        "tab_usage" => {
+            new_tab(win_id, "xenon://usage", true);
+        }
         "downloads" => {
             new_tab(win_id, "xenon://downloads", true);
         }
@@ -2823,7 +2827,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         }
     }
     if let Some(more) = b.sub(&m, "More tools") {
-        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
+        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Tab usage", "tab_usage"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
             let k = keys_for(action);
             b.item(&more, label, k.as_deref(), move || {
                 run_action(win_id, action);

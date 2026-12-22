@@ -230,6 +230,7 @@ wrap_browser_process_handler! {
             crate::forget::clean(move || open_first_window(url));
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
+            on_ui_delayed(60_000, shell::usage::watch_limit);
             on_ui_delayed(30_000, crate::update::auto);
             on_ui_delayed(1_500, crate::ext::start_all);
             schedule_stats_flush();

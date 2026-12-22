@@ -63,6 +63,8 @@ h1{font-size:34px;font-weight:750;letter-spacing:-.035em;line-height:1.08;margin
 .nav{display:flex;gap:8px}
 .nav .primary{padding:9px 20px;border-radius:12px;font-weight:600}
 .nav button{border-radius:12px}
+#updates button{padding:11px 18px;transition:box-shadow .15s}
+#updates button.on{box-shadow:0 0 0 2px var(--accent);font-weight:600}
 #muted{font-size:12.5px;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){.step,.logo,.progress i{transition:none;animation:none}}
 </style>
@@ -121,11 +123,18 @@ h1{font-size:34px;font-weight:750;letter-spacing:-.035em;line-height:1.08;margin
     <div class="card">
       <div class="row"><span>Shields</span><input id="shields" class="switch" type="checkbox"></div>
       <div class="row"><span>Ask where to save each download</span><input id="ask" class="switch" type="checkbox"></div>
-      <div class="row"><span>Tell me when an update is out<span class="d">Asks GitHub once a day. Off unless you turn it on.</span></span><input id="updates" class="switch" type="checkbox"></div>
     </div>
   </section>
 
-  <section class="step hero" data-step="5">
+  <section class="step" data-step="5">
+    <div class="k">Updates</div>
+    <h1>Keep Xenon up to date?</h1>
+    <p class="lead">Browsers need security fixes quickly. If you say yes, Xenon asks GitHub once a day for a new version, downloads it, and you choose when to restart.</p>
+    <div class="nav" id="updates" role="radiogroup" aria-label="Keep Xenon up to date"><button role="radio" data-v="1">Yes, keep it up to date</button><button role="radio" data-v="">No, I'll update it myself</button></div>
+    <p class="lead" style="font-size:12.5px">GitHub sees your IP address, like any site you visit. Without a yes, Xenon never asks on its own.</p>
+  </section>
+
+  <section class="step hero" data-step="6">
     <img class="logo" src="/assets/logo.svg" alt="" style="animation:none">
     <h1>You're all set</h1>
     <p class="lead" id="defl">Make Xenon your default browser so links open here.</p>
@@ -153,6 +162,7 @@ function paint() {
   const layout = !S.vertical_tabs ? 'top' : S.tabs_icons ? 'icons' : S.tabs_right ? 'right' : 'left';
   document.querySelectorAll('.opt').forEach(b => { const on = b.dataset.l === layout; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
   document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === S.theme));
+  document.querySelectorAll('#updates button').forEach(b => { const on = !!b.dataset.v === S.check_updates; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
   document.querySelectorAll('#accents button').forEach(b => b.classList.toggle('on', (S.accent || '') === b.dataset.c));
 }
 
@@ -193,7 +203,7 @@ $('dark').onchange = e => set({force_dark_pages: e.target.checked});
 // Step: privacy
 $('shields').onchange = e => set({shields: e.target.checked});
 $('ask').onchange = e => set({ask_download: e.target.checked});
-$('updates').onchange = e => set({check_updates: e.target.checked});
+document.querySelectorAll('#updates button').forEach(b => b.onclick = () => set({check_updates: !!b.dataset.v}));
 // Step: import
 const res = t => $('impres').textContent = t;
 const picked = () => [...document.querySelectorAll('#impb input:checked')];
@@ -218,7 +228,7 @@ api('state').then(st => {
   S = st.settings;
   $('autohide').checked = S.autohide_tabs; $('liquid').checked = S.liquid_tab;
   $('dark').checked = S.force_dark_pages; $('shields').checked = S.shields;
-  $('ask').checked = S.ask_download; $('updates').checked = S.check_updates;
+  $('ask').checked = S.ask_download;
   st.browsers.forEach(b => {
     const l = document.createElement('label'); l.className = 'chip';
     const c = document.createElement('input'); c.type = 'checkbox'; c.value = b;

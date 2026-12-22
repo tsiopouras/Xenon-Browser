@@ -2,8 +2,37 @@
 
 ## 1.5.0
 
+New:
 * Pop out video: a button appears in the address bar while a video plays; the video then floats above
   your other windows. Also in the menu, on right-click and as Alt+Shift+O. Not for players embedded from another site.
+* Command bar (Ctrl+Shift+P or the main menu): type to jump to an open tab, bookmark, history page or
+  setting, or to run any browser action by name. Anything else is opened as an address or searched.
+* Updates: if you say yes in the setup or in Settings › About, Xenon checks GitHub once a day, downloads and
+  verifies the new version, and "Restart to update" brings your windows and tabs back. *Check now* does it by hand.
+* Peek: Shift+click a link (or right-click › Peek at link) to open it in a preview over the page. Esc or a
+  click outside closes it; buttons turn it into a tab, as it is, or open it in split view (Alt+Shift+T: as a tab).
+  Shift+click used to open a new window; that stays in the right-click menu.
+* Workspaces: keep several named, coloured sets of tabs in one window and switch between them. They come back
+  after a restart whatever "On startup" is set to; closing a window keeps its workspaces (main menu › Workspaces › Reopen).
+* Tab groups: give tabs a shared name and colour and fold them away with a click on the label. The tab you are on
+  stays visible, and groups come back after a restart.
+* Reader mode: a button in the address bar, F9 or the main menu shows just the article (title, author, text, images,
+  code, tables) over the page. Text size, width, font and colours (like Xenon, light, sepia, dark) are remembered. Esc goes back to
+  the page as you left it. Videos and embedded players are left out.
+
+Fixes:
+* The first letters typed in the address bar after starting Xenon could get lost.
+* Xenon's menus work with the keyboard (arrows, Enter, shortcuts) from the first time they open.
+* Shortcuts work again right after closing a menu with Esc (before, not until you clicked the page).
+* Closing one of several windows after using a menu in it could crash Xenon.
+* The address bar no longer suggests tabs of private windows in normal windows, or the other way round.
+* The installer unpacks first and swaps the files afterwards, so a full disk no longer leaves a broken Xenon.
+* A window could stay open on Exit after typing in the address bar, and Exit with several windows
+  only remembered the last one.
+* A menu could vanish the moment it opened.
+* Tabs show the site's own icon (they only ever showed a letter). The tab fetches it itself, so in Tor windows it comes through Tor.
+* Choosing a file or folder in Xenon's own pages did nothing.
+* With the side bar on the right, menus and suggestions opened at the left edge of the window.
 
 ## 1.4.0 (2026-12-20)
 

@@ -15,7 +15,7 @@ fn dir() -> &'static Path {
     DIR.get().map(PathBuf::as_path).unwrap_or(Path::new("."))
 }
 
-fn write_atomic(name: &str, bytes: &[u8]) {
+pub fn write_atomic(name: &str, bytes: &[u8]) {
     let p = dir().join(name);
     let tmp = p.with_extension("tmp");
     if std::fs::write(&tmp, bytes).is_ok() {

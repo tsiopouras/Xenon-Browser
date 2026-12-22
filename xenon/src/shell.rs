@@ -16,6 +16,11 @@ use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod groups;
+pub mod workspaces;
+use groups::Group;
+use workspaces::{Saved, Spaces, arrange};
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
     Normal,
@@ -38,7 +43,9 @@ pub struct Tab {
     pub view: Option<BrowserView>,
     pub url: String,
     pub title: String,
+    /// Address of the site's icon, and the picture itself as a data: URL.
     pub favicon: String,
+    pub icon: String,
     pub loading: bool,
     pub progress: f64,
     pub can_back: bool,
@@ -51,6 +58,42 @@ pub struct Tab {
     pub find: (i32, i32),
     /// A video is playing (or popped out), so the pop-out button is shown.
     pub video: bool,
+    /// Reader mode: 0 = nothing to read here, 1 = available, 2 = open.
+    pub reader: u8,
+    /// A link preview floating over this tab.
+    pub peek: Option<Box<crate::peek::Peek>>,
+    /// The workspace it belongs to.
+    pub ws: u32,
+    /// Its tab group, 0 = none.
+    pub group: u32,
+}
+
+impl Tab {
+    pub(crate) fn new(id: u32, url: &str, title: &str) -> Self {
+        Tab {
+            id,
+            view: None,
+            url: url.into(),
+            title: title.into(),
+            favicon: String::new(),
+            icon: String::new(),
+            loading: false,
+            progress: 0.0,
+            can_back: false,
+            can_fwd: false,
+            pinned: false,
+            muted: false,
+            zoom: 100,
+            last_active: Instant::now(),
+            unloading: false,
+            find: (0, 0),
+            video: false,
+            reader: 0,
+            peek: None,
+            ws: 0,
+            group: 0,
+        }
+    }
 }
 
 pub struct Infobar {
@@ -68,6 +111,8 @@ pub enum InfobarData {
     Info,
     /// "open" opens the URL: in a new Tor window for Kind::Tor (onion sites), else in a new tab.
     Open(String, Kind),
+    /// "update" restarts into the new version (or opens the download page); `sure`: already confirmed.
+    Update { sure: bool },
 }
 
 #[derive(Clone)]
@@ -95,7 +140,10 @@ pub struct Win {
     pub suggestions: Vec<Suggestion>,
     pub selected: i32,
     pub suggest_text: String,
-    pub closed: Vec<(String, String)>,
+    pub spaces: Spaces,
+    groups: Vec<Group>,
+    /// Closed tabs: address, title, workspace.
+    pub closed: Vec<(String, String, u32)>,
     pub toast: Option<J>,
     pub focus_address: bool,
     pub fullscreen: bool,
@@ -106,6 +154,7 @@ pub struct Win {
     menu_json: Option<J>,
     menu_rect: Rect,
     menu_closed_at: Option<std::time::Instant>,
+    menu_opened_at: Option<std::time::Instant>,
     /// Auto-hide tabs: the mouse is over the toolbar, so the tabs are shown.
     revealed: bool,
     reveal_gen: u32,
@@ -116,6 +165,23 @@ pub struct Win {
     split_shown: bool,
     /// An open extension popup: (view, overlay, anchor right edge, anchor top).
     ext_popup: Option<(BrowserView, OverlayController, i32, i32)>,
+    pub cmdbar: crate::cmdbar::Bar,
+}
+
+impl Win {
+    /// The page the toolbar and shortcuts act on: the preview over the current tab, else the tab.
+    pub fn page(&self) -> Option<&Tab> {
+        self.tabs.iter().find(|t| t.id == self.active).map(|t| t.peek.as_ref().map_or(t, |p| &p.tab))
+    }
+
+    /// Any tab, or a preview.
+    fn tab_mut(&mut self, id: u32) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find_map(|t| if t.id == id { Some(t) } else { t.peek.as_mut().map(|p| &mut p.tab).filter(|p| p.id == id) })
+    }
+
+    fn infobar_shown(&self, i: &Infobar) -> bool {
+        i.tab == 0 || self.page().is_some_and(|t| t.id == i.tab)
+    }
 }
 
 #[derive(Default)]
@@ -125,11 +191,17 @@ struct Shell {
     next_tab: u32,
     next_infobar: u32,
     background_popup: bool,
+    /// The popup being created was Shift+clicked: show it as a preview.
+    peek_popup: bool,
+    /// Id of the preview whose browser is being created.
+    peek_id: Option<u32>,
     flush_scheduled: bool,
     dirty: Vec<u32>,
     incognito_ctx: Option<RequestContext>,
     tor_ctx: Option<RequestContext>,
     quitting: bool,
+    /// Exit was chosen (a page may still refuse to close).
+    exit_at: Option<Instant>,
     /// browser id -> (window, role), filled when CEF creates each browser.
     ids: std::collections::HashMap<i32, (u32, Role)>,
 }
@@ -139,11 +211,15 @@ thread_local! {
     static DOWNLOAD_CALLBACKS: RefCell<std::collections::HashMap<u32, DownloadItemCallback>> = RefCell::new(Default::default());
 }
 
+pub(crate) fn with_windows<R>(f: impl FnOnce(&[Win]) -> R) -> R {
+    shell(|s| f(&s.wins))
+}
+
 fn shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
     SHELL.with(|s| f(&mut s.borrow_mut()))
 }
 
-fn win<R>(id: u32, f: impl FnOnce(&mut Win) -> R) -> Option<R> {
+pub(crate) fn win<R>(id: u32, f: impl FnOnce(&mut Win) -> R) -> Option<R> {
     shell(|s| s.wins.iter_mut().find(|w| w.id == id).map(f))
 }
 
@@ -168,6 +244,11 @@ pub enum Role {
     Ui,
     Popup,
     Menu,
+    /// The command bar.
+    Command,
+    /// The backdrop of a link preview, and the previewed page (with the id its tab will have).
+    PeekBack,
+    Peek(u32),
     /// An extension's toolbar popup.
     ExtPopup,
     Tab(u32),
@@ -192,10 +273,21 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
             if w.menu.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
                 return Some((w.id, Role::Menu));
             }
+            if w.cmdbar.browser_view().and_then(bid) == Some(browser_id) {
+                return Some((w.id, Role::Command));
+            }
             if w.ext_popup.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
                 return Some((w.id, Role::ExtPopup));
             }
             for t in &w.tabs {
+                if let Some(p) = &t.peek {
+                    if bid(p.back_view()) == Some(browser_id) {
+                        return Some((w.id, Role::PeekBack));
+                    }
+                    if p.tab.view.as_ref().and_then(bid) == Some(browser_id) {
+                        return Some((w.id, Role::Peek(p.tab.id)));
+                    }
+                }
                 if t.view.as_ref().and_then(bid) == Some(browser_id) {
                     return Some((w.id, Role::Tab(t.id)));
                 }
@@ -207,7 +299,7 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
 
 pub fn tab_of(browser: &Browser) -> Option<(u32, u32)> {
     match find_browser(browser.identifier()) {
-        Some((w, Role::Tab(t))) => Some((w, t)),
+        Some((w, Role::Tab(t) | Role::Peek(t))) => Some((w, t)),
         _ => None,
     }
 }
@@ -217,7 +309,7 @@ pub fn kind_of_browser(browser: &Browser) -> Kind {
 }
 
 fn active_browser(win_id: u32) -> Option<Browser> {
-    win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).and_then(|t| t.view.as_ref()).and_then(|v| v.browser())).flatten()
+    win(win_id, |w| w.page().and_then(|t| t.view.as_ref()).and_then(|v| v.browser())).flatten()
 }
 
 /// Any live page of a normal window (used for profile-wide operations like clearing cache).
@@ -265,8 +357,12 @@ fn context_for(kind: Kind) -> Option<RequestContext> {
 
 // ---------------------------------------------------------------- View delegates
 
-fn register_browser(browser: &Browser, win_id: u32, role: Role) {
+pub(crate) fn register_browser(browser: &Browser, win_id: u32, role: Role) {
     shell(|s| s.ids.insert(browser.identifier(), (win_id, role)));
+}
+
+pub(crate) fn expect_peek(id: Option<u32>) {
+    shell(|s| s.peek_id = id);
 }
 
 pub fn unregister_browser(browser_id: i32) {
@@ -314,8 +410,9 @@ wrap_browser_view_delegate! {
             let wid = self.win_id.load(Ordering::Relaxed);
             let mut v = View::from(&*view);
             let tab = win(wid, |w| w.tabs.iter().find(|t| t.view.as_ref().is_some_and(|tv| View::from(tv).is_same(Some(&mut v)) == 1)).map(|t| t.id)).flatten();
-            if let Some(t) = tab {
-                register_browser(b, wid, Role::Tab(t));
+            let role = tab.map(Role::Tab).or_else(|| shell(|s| s.peek_id.take()).map(Role::Peek));
+            if let Some(r) = role {
+                register_browser(b, wid, r);
                 crate::inject::created(b);
             }
             if settings::get().force_dark_pages {
@@ -327,7 +424,7 @@ wrap_browser_view_delegate! {
             Some(PageViewDelegate::new(self.win_id.clone()))
         }
 
-        fn on_popup_browser_view_created(&self, _browser_view: Option<&mut BrowserView>, popup_browser_view: Option<&mut BrowserView>, is_devtools: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+        fn on_popup_browser_view_created(&self, browser_view: Option<&mut BrowserView>, popup_browser_view: Option<&mut BrowserView>, is_devtools: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
             if is_devtools == 1 {
                 return 0; // DevTools get their own default window
             }
@@ -335,7 +432,12 @@ wrap_browser_view_delegate! {
             // window.open / target=_blank / Ctrl+click: becomes a tab (opener relationship kept).
             let wid = self.win_id.load(Ordering::Relaxed);
             let background = shell(|s| std::mem::take(&mut s.background_popup));
-            add_tab_with_view(wid, view.clone(), !background);
+            let opener = browser_view.and_then(|v| v.browser()).and_then(|b| tab_of(&b)).map_or(0, |x| x.1);
+            if shell(|s| std::mem::take(&mut s.peek_popup)) && !crate::peek::is_open(wid) {
+                crate::peek::open_view(wid, view.clone(), "");
+            } else {
+                add_tab_with_view(wid, view.clone(), !background, opener);
+            }
             1
         }
     }
@@ -361,8 +463,15 @@ wrap_window_delegate! {
             if last {
                 save_session_now();
             }
-            let kind = win(self.win_id, |w| w.kind);
-            shell(|s| s.wins.retain(|w| w.id != self.win_id));
+            let kind = win(self.win_id, |w| {
+                if !last {
+                    workspaces::park(w);
+                }
+                w.kind
+            });
+            // Dropped outside the borrow: its overlays close their browsers, which calls back.
+            let gone = shell(|s| s.wins.iter().position(|w| w.id == self.win_id).map(|i| s.wins.remove(i)));
+            drop(gone);
             // Private data of incognito/Tor windows is discarded with their last window.
             if let Some(k) = kind.filter(|k| *k != Kind::Normal) {
                 if last_window(Some(k)).is_none() {
@@ -391,8 +500,15 @@ wrap_window_delegate! {
 
         fn can_close(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int {
             win(self.win_id, |w| w.closing = true);
+            // The suggestions overlay closes only itself, never the window, so waiting for it would leave the window open.
+            if let Some((view, ctrl)) = win(self.win_id, |w| w.popup.take()).flatten() {
+                if let Some(h) = view.browser().and_then(|b| b.host()) {
+                    h.close_browser(1);
+                }
+                ctrl.destroy();
+            }
             let views: Vec<BrowserView> = win(self.win_id, |w| {
-                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.ui.clone()).chain(w.popup.as_ref().map(|p| p.0.clone())).collect()
+                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.tabs.iter().filter_map(|t| t.peek.as_ref()?.tab.view.clone())).chain(w.ui.clone()).collect()
             })
             .unwrap_or_default();
             let mut all = true;
@@ -419,12 +535,14 @@ wrap_window_delegate! {
             mark_dirty(self.win_id);
             hide_suggestions(self.win_id);
             hide_menu(self.win_id);
+            crate::cmdbar::place(self.win_id);
         }
 
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: ::std::os::raw::c_int) {
             if active == 0 {
                 hide_menu(self.win_id);
                 close_ext_popup(self.win_id);
+                crate::cmdbar::close(self.win_id, true);
             }
             mark_dirty(self.win_id);
         }
@@ -471,7 +589,7 @@ pub fn ui_extent(w: &Win) -> i32 {
     };
     let has_marks = store::bookmarks_read(|b| !b.roots[0].children.is_empty());
     let bar = if s.show_bookmarks_bar && has_marks && w.kind != Kind::Tor && !w.fullscreen { 32 } else { 0 };
-    base + bar + 40 * w.infobars.iter().filter(|i| i.tab == w.active || i.tab == 0).count() as i32 + if w.find_open { 40 } else { 0 }
+    base + bar + 40 * w.infobars.iter().filter(|i| w.infobar_shown(i)).count() as i32 + if w.find_open { 40 } else { 0 }
 }
 
 /// Open a new Xenon window. `urls` = tabs to open (first one active), empty = start page.
@@ -510,6 +628,8 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             suggestions: vec![],
             selected: -1,
             suggest_text: String::new(),
+            spaces: Spaces::default(),
+            groups: vec![],
             closed: vec![],
             toast: None,
             focus_address: false,
@@ -520,12 +640,14 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             menu_json: None,
             menu_rect: Rect::default(),
             menu_closed_at: None,
+            menu_opened_at: None,
             revealed: false,
             reveal_gen: 0,
             right: vertical && settings::get().tabs_right,
             split: None,
             split_shown: false,
             ext_popup: None,
+            cmdbar: Default::default(),
         });
         id
     });
@@ -555,32 +677,35 @@ pub fn default_new_tab(kind: Kind) -> String {
     }
 }
 
-fn push_tab(win_id: u32, url: &str, title: &str) -> u32 {
+pub(crate) fn next_tab_id() -> u32 {
     shell(|s| {
-        let id = s.next_tab;
         s.next_tab += 1;
-        if let Some(w) = s.wins.iter_mut().find(|w| w.id == win_id) {
-            w.tabs.push(Tab {
-                id,
-                view: None,
-                url: url.into(),
-                title: title.into(),
-                favicon: String::new(),
-                loading: false,
-                progress: 0.0,
-                can_back: false,
-                can_fwd: false,
-                pinned: false,
-                muted: false,
-                zoom: 100,
-                last_active: Instant::now(),
-                unloading: false,
-                find: (0, 0),
-                video: false,
-            });
-        }
-        id
+        s.next_tab - 1
     })
+}
+
+fn push_tab(win_id: u32, url: &str, title: &str) -> u32 {
+    let id = next_tab_id();
+    win(win_id, |w| {
+        w.tabs.push(Tab { ws: w.spaces.cur, ..Tab::new(id, url, title) });
+        arrange(&mut w.tabs, &w.spaces);
+    });
+    id
+}
+
+wrap_panel_delegate! {
+    struct ContentDelegate {
+        win_id: u32,
+    }
+
+    impl ViewDelegate {
+        // The page area moved or resized (window, toolbar rows, tab layout): a preview follows it.
+        fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            crate::peek::sync(self.win_id);
+        }
+    }
+
+    impl PanelDelegate {}
 }
 
 fn build_window(win_id: u32, window: &mut Window) {
@@ -597,7 +722,7 @@ fn build_window(win_id: u32, window: &mut Window) {
         ctx.as_mut(),
         Some(&mut UiViewDelegate::new(extent, vflag, win_id, Role::Ui)),
     );
-    let content = panel_create(None);
+    let content = panel_create(Some(&mut ContentDelegate::new(win_id)));
     let (Some(ui), Some(content)) = (ui, content) else { return };
     content.set_to_fill_layout();
     window.add_child_view(Some(&mut View::from(&ui)));
@@ -629,6 +754,12 @@ fn set_icon(window: &Window) {
     }
 }
 
+/// A web page of this window, in its private or Tor context.
+pub(crate) fn new_page_view(win_id: u32, kind: Kind, url: &str) -> Option<BrowserView> {
+    let mut delegate = PageViewDelegate::new(Arc::new(AtomicU32::new(win_id)));
+    browser_view_create(Some(&mut client()), Some(&cs(url)), Some(&view_settings(false)), crate::inject::extra_info(kind).as_mut(), context_for(kind).as_mut(), Some(&mut delegate))
+}
+
 /// Create the page view of a tab if it has none (new, restored or unloaded tab).
 fn ensure_view(win_id: u32, tab_id: u32) {
     let Some((url, has_view, content, kind)) = win(win_id, |w| {
@@ -642,11 +773,8 @@ fn ensure_view(win_id: u32, tab_id: u32) {
         return;
     }
     let Some(content) = content else { return };
-    let mut ctx = context_for(kind);
-    let mut c = client();
-    let mut delegate = PageViewDelegate::new(Arc::new(AtomicU32::new(win_id)));
     let url = if url.is_empty() { default_new_tab(kind) } else { url };
-    let Some(view) = browser_view_create(Some(&mut c), Some(&cs(&url)), Some(&view_settings(false)), crate::inject::extra_info(kind).as_mut(), ctx.as_mut(), Some(&mut delegate)) else { return };
+    let Some(view) = new_page_view(win_id, kind, &url) else { return };
     content.add_child_view(Some(&mut View::from(&view)));
     win(win_id, |w| {
         if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
@@ -656,7 +784,7 @@ fn ensure_view(win_id: u32, tab_id: u32) {
     show_active(win_id);
 }
 
-fn add_tab_with_view(win_id: u32, view: BrowserView, activate: bool) {
+fn add_tab_with_view(win_id: u32, view: BrowserView, activate: bool, opener: u32) {
     let tid = push_tab(win_id, "", "");
     if let Some(b) = view.browser() {
         register_browser(&b, win_id, Role::Tab(tid));
@@ -665,14 +793,11 @@ fn add_tab_with_view(win_id: u32, view: BrowserView, activate: bool) {
         if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tid) {
             t.view = Some(view.clone());
         }
-        // New tabs open right after the current one.
-        if let (Some(cur), Some(newi)) = (w.tabs.iter().position(|t| t.id == w.active), w.tabs.iter().position(|t| t.id == tid)) {
-            let t = w.tabs.remove(newi);
-            w.tabs.insert((cur + 1).min(w.tabs.len()), t);
-        }
+        place_after(w, tid, opener);
         w.content.clone()
     })
     .flatten();
+    let activate = activate && in_shown_workspace(win_id, tid);
     if let Some(c) = content {
         c.add_child_view(Some(&mut View::from(&view)));
     }
@@ -683,18 +808,58 @@ fn add_tab_with_view(win_id: u32, view: BrowserView, activate: bool) {
     }
 }
 
-pub fn new_tab(win_id: u32, url: &str, activate: bool) -> u32 {
-    let tid = push_tab(win_id, url, "");
-    win(win_id, |w| {
-        if let (Some(cur), Some(newi)) = (w.tabs.iter().position(|t| t.id == w.active), w.tabs.iter().position(|t| t.id == tid)) {
-            if url.starts_with("xenon://start") || url == "about:blank" {
-                return; // Ctrl+T tabs go to the end, like every browser
-            }
-            let t = w.tabs.remove(newi);
-            w.tabs.insert((cur + 1).min(w.tabs.len()), t);
+/// Put a finished preview into the tab list, right after the tab it was opened from.
+pub(crate) fn adopt_tab(win_id: u32, after: u32, mut tab: Tab, view: BrowserView) {
+    if let Some(b) = view.browser() {
+        register_browser(&b, win_id, Role::Tab(tab.id));
+    }
+    tab.view = Some(view.clone());
+    let content = win(win_id, |w| {
+        let at = w.tabs.iter().position(|t| t.id == after).map_or(w.tabs.len(), |i| i + 1);
+        if let Some(from) = w.tabs.iter().find(|t| t.id == after) {
+            (tab.ws, tab.group) = (from.ws, from.group);
         }
-    });
-    if activate {
+        w.tabs.insert(at, tab);
+        arrange(&mut w.tabs, &w.spaces);
+        w.content.clone()
+    })
+    .flatten();
+    if let Some(c) = content {
+        c.add_child_view(Some(&mut View::from(&view)));
+    }
+}
+
+/// New tabs open right after the tab they come from (`opener`, 0 = just the current tab), in its workspace
+/// and group.
+fn place_after(w: &mut Win, tid: u32, opener: u32) {
+    let after = if opener != 0 { opener } else { w.active };
+    if let (Some(cur), Some(newi)) = (w.tabs.iter().position(|t| t.id == after), w.tabs.iter().position(|t| t.id == tid)) {
+        if opener != 0 {
+            (w.tabs[newi].ws, w.tabs[newi].group) = (w.tabs[cur].ws, w.tabs[cur].group);
+        }
+        let t = w.tabs.remove(newi);
+        let cur = if newi < cur { cur - 1 } else { cur };
+        w.tabs.insert(cur + 1, t);
+        arrange(&mut w.tabs, &w.spaces);
+    }
+}
+
+/// A page in a hidden workspace may open tabs there, but not pull the user over to them.
+fn in_shown_workspace(win_id: u32, tab: u32) -> bool {
+    win(win_id, |w| w.tabs.iter().any(|t| t.id == tab && t.ws == w.spaces.cur)).unwrap_or(false)
+}
+
+pub fn new_tab(win_id: u32, url: &str, activate: bool) -> u32 {
+    new_tab_from(win_id, url, activate, 0)
+}
+
+fn new_tab_from(win_id: u32, url: &str, activate: bool, opener: u32) -> u32 {
+    let tid = push_tab(win_id, url, "");
+    // Ctrl+T tabs go to the end, like every browser.
+    if !(url.starts_with("xenon://start") || url == "about:blank") {
+        win(win_id, |w| place_after(w, tid, opener));
+    }
+    if activate && in_shown_workspace(win_id, tid) {
         select_tab(win_id, tid);
         if url.starts_with("xenon://start") || url == "about:blank" {
             focus_address(win_id);
@@ -706,7 +871,7 @@ pub fn new_tab(win_id: u32, url: &str, activate: bool) -> u32 {
 }
 
 /// Show only the active tab's view; everything else stays hidden (and may be unloaded).
-fn show_active(win_id: u32) {
+pub(crate) fn show_active(win_id: u32) {
     let Some((views, active, title, pair, was_split)) = win(win_id, |w| {
         // In split view both tabs of the pair are visible while either of them is active.
         let pair = w.split.filter(|(a, b)| w.active == *a || w.active == *b);
@@ -742,7 +907,8 @@ fn show_active(win_id: u32) {
             None => {}
         }
     }
-    if let Some((v, _, _)) = views.iter().find(|(_, _, id)| *id == active) {
+    crate::peek::sync(win_id);
+    if let (false, Some((v, _, _))) = (crate::peek::focus(win_id), views.iter().find(|(_, _, id)| *id == active)) {
         v.request_focus();
     }
     if let Some(window) = win(win_id, |w| w.window.clone()).flatten() {
@@ -761,7 +927,8 @@ pub fn select_tab(win_id: u32, tab_id: u32) {
         ensure_view(win_id, p);
     }
     win(win_id, |w| {
-        if w.tabs.iter().any(|t| t.id == tab_id) {
+        if let Some(ws) = w.tabs.iter().find(|t| t.id == tab_id).map(|t| t.ws) {
+            w.spaces.enter(ws, w.active);
             // The tab being left was in use until now: its idle time starts here.
             let left = std::mem::replace(&mut w.active, tab_id);
             for id in [left, tab_id] {
@@ -830,14 +997,17 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
             w.split = None;
         }
         if w.kind == Kind::Normal && t.url.starts_with("http") {
-            w.closed.push((t.url.clone(), t.title.clone()));
+            w.closed.push((t.url.clone(), t.title.clone(), t.ws));
         }
         w.infobars.retain(|b| b.tab != tab_id);
         if w.active == tab_id {
             // Like other browsers: activate the tab to the right, else the left one.
-            w.active = w.tabs.get(i).or_else(|| w.tabs.get(i.saturating_sub(1))).map(|t| t.id).unwrap_or(0);
+            w.active = workspaces::successor(&w.tabs, &w.groups, i, w.spaces.cur).unwrap_or(0);
         }
-        Some((t.view, w.content.clone(), false, w.tabs.is_empty(), w.window.clone()))
+        if let Some(p) = t.peek {
+            crate::app::on_ui(move || crate::peek::discard(*p));
+        }
+        Some((t.view, w.content.clone(), false, w.tabs.is_empty() && w.spaces.list.len() < 2, w.window.clone()))
     })
     .flatten() else {
         return;
@@ -855,32 +1025,31 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
         }
         return;
     }
-    let active = win(win_id, |w| w.active).unwrap_or(0);
-    select_tab(win_id, active);
+    match win(win_id, |w| (w.active, w.kind)) {
+        // The last tab of a workspace: it stays, with a new tab.
+        Some((0, kind)) => {
+            new_tab(win_id, &default_new_tab(kind), true);
+        }
+        Some((active, _)) => select_tab(win_id, active),
+        None => {}
+    }
     schedule_session_save();
 }
 
 pub fn restore_closed_tab(win_id: u32) {
-    if let Some((url, _)) = win(win_id, |w| w.closed.pop()).flatten() {
+    if let Some((url, _, ws)) = win(win_id, |w| w.closed.pop()).flatten() {
+        // Back where it was closed, if that workspace still exists.
+        win(win_id, |w| w.spaces.enter(ws, w.active));
         new_tab(win_id, &url, true);
     }
 }
 
 pub fn move_tab(win_id: u32, tab_id: u32, to: usize) {
     win(win_id, |w| {
-        if let Some(i) = w.tabs.iter().position(|t| t.id == tab_id) {
-            let t = w.tabs.remove(i);
-            let to = to.min(w.tabs.len());
-            w.tabs.insert(to, t);
-        }
-        sort_pinned(w);
+        workspaces::reorder(&mut w.tabs, &w.spaces, tab_id, to);
     });
     mark_dirty(win_id);
     schedule_session_save();
-}
-
-fn sort_pinned(w: &mut Win) {
-    w.tabs.sort_by_key(|t| !t.pinned); // stable: pinned tabs first, order kept
 }
 
 /// Unload a background tab: its page is closed to free memory; it reloads when selected.
@@ -889,7 +1058,7 @@ pub fn unload_tab(win_id: u32, tab_id: u32) {
         if w.active == tab_id {
             return None;
         }
-        let t = w.tabs.iter_mut().find(|t| t.id == tab_id)?;
+        let t = w.tabs.iter_mut().find(|t| t.id == tab_id && t.peek.is_none())?;
         let h = t.view.as_ref().and_then(|v| v.browser()).and_then(|b| b.host())?;
         t.unloading = true;
         Some(h)
@@ -919,7 +1088,7 @@ pub fn unload_idle_tabs() {
                     w.tabs
                         .iter()
                         .filter(|t| t.id != w.active && !(w.split_shown && w.split.is_some_and(|(a, b)| t.id == a || t.id == b)))
-                        .filter(|t| t.view.is_some() && !t.loading && t.last_active.elapsed().as_secs() > limit)
+                        .filter(|t| t.view.is_some() && t.peek.is_none() && !t.loading && t.last_active.elapsed().as_secs() > limit)
                         .map(|t| (w.id, t.id))
                         .collect::<Vec<_>>()
                 })
@@ -1045,14 +1214,25 @@ pub fn open_url(url: &str) {
 }
 
 pub fn open_in_new_tab_of(browser: &Browser, url: &str, activate: bool) {
+    let opener = tab_of(browser).map_or(0, |x| x.1);
     let wid = find_browser(browser.identifier()).map(|x| x.0).or_else(focused_window);
     match wid {
         Some(w) => {
-            new_tab(w, url, activate);
+            new_tab_from(w, url, activate, opener);
         }
         None => {
             new_window(Kind::Normal, vec![url.into()], 0);
         }
+    }
+}
+
+/// Give the keyboard to the current page.
+pub fn focus_page(win_id: u32) {
+    if crate::peek::focus(win_id) {
+        return;
+    }
+    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+        h.set_focus(1);
     }
 }
 
@@ -1106,7 +1286,7 @@ fn display_url(url: &str) -> String {
 
 fn state_json(w: &Win) -> J {
     let s = settings::get();
-    let active = w.tabs.iter().find(|t| t.id == w.active);
+    let active = w.page();
     let url = active.map(|t| t.url.clone()).unwrap_or_default();
     let host = settings::host_of(&url).unwrap_or_default();
     let blocked = active.and_then(|t| t.view.as_ref()).and_then(|v| v.browser()).map(|b| shields::tab_count(b.identifier())).unwrap_or(0);
@@ -1140,20 +1320,24 @@ fn state_json(w: &Win) -> J {
             "maximized": w.window.as_ref().is_some_and(|x| x.is_maximized() == 1),
             "active": w.window.as_ref().is_some_and(|x| x.is_active() == 1),
             "fullscreen": w.fullscreen,
+            "menu": w.menu_json.is_some(),
             "platform": if cfg!(windows) { "windows" } else { "other" },
             "reduced_motion": s.reduced_motion,
             "dark_pages": s.force_dark_pages,
         },
         "exts": if w.kind == Kind::Normal { crate::ext::toolbar_json() } else { json!([]) },
-        "tabs": w.tabs.iter().map(|t| json!({
+        "ws": workspaces::state(&w.spaces),
+        "groups": groups::shown(&w.tabs, &w.groups, w.spaces.cur).map(Group::save).collect::<Vec<_>>(),
+        "tabs": w.tabs.iter().filter(|t| t.ws == w.spaces.cur).map(|t| json!({
             "id": t.id,
             "title": if t.title.is_empty() { tab_fallback_title(&t.url) } else { t.title.clone() },
             "url": t.url,
-            "favicon": t.favicon,
+            "favicon": t.icon,
             "loading": t.loading,
             "pinned": t.pinned,
             "split": w.split.is_some_and(|(a, b)| a == t.id || b == t.id),
             "muted": t.muted,
+            "group": t.group,
             "active": t.id == w.active,
             "unloaded": t.view.is_none(),
         })).collect::<Vec<_>>(),
@@ -1169,11 +1353,12 @@ fn state_json(w: &Win) -> J {
             "zoom": active.map(|t| t.zoom).unwrap_or(100),
             "blocked": blocked,
             "video": active.is_some_and(|t| t.video),
+            "reader": active.map_or(0, |t| t.reader),
             "shields": s.shields && !s.is_allowlisted(&host),
             "find": active.map(|t| json!({"count": t.find.0, "index": t.find.1})),
         },
         "bookmarks_bar": bar,
-        "infobars": w.infobars.iter().filter(|i| i.tab == w.active || i.tab == 0).map(|i| json!({
+        "infobars": w.infobars.iter().filter(|i| w.infobar_shown(i)).map(|i| json!({
             "id": i.id, "text": i.text, "actions": i.actions.iter().map(|(id, l)| json!({"id": id, "label": l})).collect::<Vec<_>>()
         })).collect::<Vec<_>>(),
         "find_open": w.find_open,
@@ -1222,6 +1407,7 @@ pub fn suggest(win_id: u32, text: &str, x: i32, y: i32, width: i32) {
     let tabs: Vec<Suggestion> = shell(|sh| {
         sh.wins
             .iter()
+            .filter(|w| w.kind == kind) // private tabs stay out of normal windows
             .flat_map(|w| w.tabs.iter().map(move |tb| (w.id, tb)))
             .filter(|(_, tb)| tb.title.to_lowercase().contains(&q) || tb.url.to_lowercase().contains(&q))
             .filter(|(_, tb)| !tb.url.starts_with("xenon://start"))
@@ -1319,18 +1505,19 @@ pub fn suggest_pick(win_id: u32, index: i32, text: &str) {
     let pick = win(win_id, |w| w.suggestions.get(index.max(0) as usize).filter(|_| index >= 0).cloned()).flatten();
     hide_suggestions(win_id);
     match pick {
-        Some(s) if s.kind == "tab" && s.tab != 0 => {
-            let owner = shell(|sh| sh.wins.iter().find(|w| w.tabs.iter().any(|t| t.id == s.tab)).map(|w| w.id));
-            if let Some(o) = owner {
-                select_tab(o, s.tab);
-                if let Some(w) = win(o, |w| w.window.clone()).flatten() {
-                    w.activate();
-                }
-            }
-        }
+        Some(s) if s.kind == "tab" && s.tab != 0 => jump_to_tab(s.tab),
         Some(s) => navigate(win_id, &s.url),
         None if !text.trim().is_empty() => navigate(win_id, &resolve_input(text, settings::search_url(win(win_id, |w| w.kind) == Some(Kind::Tor)))),
         None => {}
+    }
+}
+
+/// Show a tab, in whichever window it is.
+pub fn jump_to_tab(tab_id: u32) {
+    let Some(o) = tab_window(tab_id) else { return };
+    select_tab(o, tab_id);
+    if let Some(w) = win(o, |w| w.window.clone()).flatten() {
+        w.activate();
     }
 }
 
@@ -1382,33 +1569,22 @@ pub fn add_infobar(win_id: u32, tab: u32, text: String, actions: Vec<(&'static s
     id
 }
 
-const RELEASES_API: &str = "https://api.github.com/repos/tsiopouras/xenon-browser/releases/latest";
-
-/// Opt-in (Settings › Privacy): once a day, ask GitHub whether a newer Xenon was released.
-pub fn check_for_update() {
-    if settings::get().check_updates {
-        crate::pages::http_get(RELEASES_API, |body| {
-            let Ok(v) = serde_json::from_slice::<J>(&body) else { return };
-            let tag = v["tag_name"].as_str().unwrap_or("");
-            if !newer_version(tag, env!("CARGO_PKG_VERSION")) {
-                return;
-            }
-            let url = v["html_url"].as_str().filter(|u| u.starts_with("https://github.com/")).unwrap_or("https://github.com/tsiopouras/xenon-browser/releases/latest");
-            if let Some(w) = last_window(Some(Kind::Normal)) {
-                add_infobar(w, 0, format!("Xenon {} is available.", tag.trim_start_matches('v')), vec![("open", "Download".into())], InfobarData::Open(url.to_string(), Kind::Normal));
-            }
-        });
+/// The one bar about updates (update.rs), in `win_id` or the newest normal window.
+pub fn update_bar(win_id: Option<u32>, text: String, action: Option<&str>, sure: bool) {
+    let Some(w) = win_id.or_else(|| last_window(Some(Kind::Normal))) else { return };
+    for id in window_ids() {
+        if win(id, |w| w.infobars.extract_if(.., |b| matches!(b.data, InfobarData::Update { .. })).count()).unwrap_or(0) > 0 {
+            relayout(id);
+            mark_dirty(id);
+        }
     }
-    on_ui_delayed(24 * 3600 * 1000, check_for_update);
+    let actions = action.map(|a| ("update", a.to_string())).into_iter().chain([("close", "✕".to_string())]).collect();
+    add_infobar(w, 0, text, actions, InfobarData::Update { sure });
 }
 
-/// "v1.10.0" is newer than "1.9.2"; anything unparsable is not newer.
-fn newer_version(tag: &str, current: &str) -> bool {
-    let parse = |s: &str| s.trim_start_matches('v').split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<u64>>>();
-    match (parse(tag), parse(current)) {
-        (Some(a), Some(b)) => a > b,
-        _ => false,
-    }
+/// Private windows are not restored after a restart, and running downloads stop.
+pub fn restart_loses_something() -> bool {
+    shell(|s| s.wins.iter().any(|w| w.kind != Kind::Normal)) || store::downloads().iter().any(|d| d.state == "in_progress")
 }
 
 /// Onion sites only exist inside Tor: offer to reopen one in a Tor window instead of failing.
@@ -1460,6 +1636,11 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
             _ => {}
         },
         InfobarData::Info => {}
+        InfobarData::Update { sure } => {
+            if action == "update" {
+                crate::update::act(win_id, *sure);
+            }
+        }
         InfobarData::Open(url, kind) => {
             if action == "open" {
                 if *kind == Kind::Tor {
@@ -1557,7 +1738,7 @@ pub fn find_toggle(win_id: u32, open: bool) {
 const ZOOMS: &[u32] = &[25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 
 pub fn zoom(win_id: u32, dir: i32) {
-    let Some((tab, cur)) = win(win_id, |w| (w.active, w.tabs.iter().find(|t| t.id == w.active).map(|t| t.zoom).unwrap_or(100))) else { return };
+    let Some((tab, cur)) = win(win_id, |w| w.page().map_or((0, 100), |t| (t.id, t.zoom))) else { return };
     let i = ZOOMS.iter().position(|z| *z == cur).unwrap_or(7) as i32;
     let next = if dir == 0 { 100 } else { ZOOMS[(i + dir).clamp(0, ZOOMS.len() as i32 - 1) as usize] };
     if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
@@ -1565,7 +1746,7 @@ pub fn zoom(win_id: u32, dir: i32) {
         h.set_zoom_level((next as f64 / 100.0).ln() / 1.2f64.ln());
     }
     win(win_id, |w| {
-        if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab) {
+        if let Some(t) = w.tab_mut(tab) {
             t.zoom = next;
         }
     });
@@ -1581,7 +1762,7 @@ pub fn on_address(browser: &Browser, url: &str) {
         apply_dark(browser); // per-site exceptions depend on the new address
     }
     win(w, |w| {
-        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+        if let Some(tab) = w.tab_mut(t) {
             if settings::host_of(&tab.url) != settings::host_of(url) {
                 tab.zoom = 100;
             }
@@ -1600,7 +1781,7 @@ pub fn on_address(browser: &Browser, url: &str) {
 pub fn on_title(browser: &Browser, title: &str) {
     let Some((w, t)) = tab_of(browser) else { return };
     let (url, kind) = win(w, |w| {
-        let tab = w.tabs.iter_mut().find(|x| x.id == t);
+        let tab = w.tab_mut(t);
         let url = tab.map(|tab| {
             tab.title = title.into();
             tab.url.clone()
@@ -1614,27 +1795,47 @@ pub fn on_title(browser: &Browser, title: &str) {
     mark_dirty(w);
 }
 
+wrap_download_image_callback! {
+    struct IconLoaded {
+        browser: Browser,
+        url: String,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: ::std::os::raw::c_int, image: Option<&mut Image>) {
+            let Some(png) = image.and_then(|i| i.as_png(1.0, 1, Some(&mut 0), Some(&mut 0))) else { return };
+            let mut bytes = vec![0; png.size()];
+            png.data(Some(&mut bytes), 0);
+            let data = format!("data:image/png;base64,{}", CefString::from(&base64_encode(Some(&bytes))));
+            let Some((w, t)) = tab_of(&self.browser) else { return };
+            win(w, |w| {
+                // Not if the tab went to another page meanwhile.
+                if let Some(tab) = w.tab_mut(t).filter(|t| t.favicon == self.url) {
+                    tab.icon = data;
+                }
+            });
+            mark_dirty(w);
+        }
+    }
+}
+
+/// The tab itself fetches its icon, so it goes the way the page went (Tor, private windows);
+/// the toolbar only ever gets the finished picture.
 pub fn on_favicon(browser: &Browser, url: &str) {
     let Some((w, t)) = tab_of(browser) else { return };
-    win(w, |w| {
-        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
-            tab.favicon = url.into();
-        }
-    });
-    mark_dirty(w);
+    win(w, |w| w.tab_mut(t).map(|x| x.favicon = url.into()));
+    if let Some(h) = browser.host() {
+        h.download_image(Some(&cs(url)), 1, 32, 0, Some(&mut IconLoaded::new(browser.clone(), url.into())));
+    }
 }
 
 pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
     let Some((w, t)) = tab_of(browser) else { return };
     win(w, |w| {
-        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+        if let Some(tab) = w.tab_mut(t) {
             tab.loading = loading;
             tab.can_back = back;
             tab.can_fwd = fwd;
-            if loading {
-                tab.video = false;
-                tab.favicon.clear();
-            }
         }
     });
     mark_dirty(w);
@@ -1643,10 +1844,24 @@ pub fn on_loading(browser: &Browser, loading: bool, back: bool, fwd: bool) {
     }
 }
 
+/// A new page (not a frame inside it) starts: what belonged to the old one goes.
+pub fn on_new_page(browser: &Browser) {
+    if let Some((w, t)) = tab_of(browser) {
+        win(w, |w| {
+            if let Some(tab) = w.tab_mut(t) {
+                tab.video = false;
+                tab.favicon.clear();
+                tab.icon.clear();
+            }
+        });
+        mark_dirty(w);
+    }
+}
+
 pub fn on_progress(browser: &Browser, p: f64) {
     let Some((w, t)) = tab_of(browser) else { return };
     win(w, |w| {
-        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+        if let Some(tab) = w.tab_mut(t) {
             tab.progress = p;
         }
     });
@@ -1656,7 +1871,7 @@ pub fn on_progress(browser: &Browser, p: f64) {
 pub fn on_find_result(browser: &Browser, count: i32, index: i32) {
     let Some((w, t)) = tab_of(browser) else { return };
     win(w, |w| {
-        if let Some(tab) = w.tabs.iter_mut().find(|x| x.id == t) {
+        if let Some(tab) = w.tab_mut(t) {
             tab.find = (count, index);
         }
     });
@@ -1675,11 +1890,13 @@ pub fn escape_fullscreen(win_id: u32) -> bool {
     true
 }
 
-/// A link opened "in a new tab" (Ctrl/middle-click) or "in a new window" (Shift-click).
+/// A link opened "in a new tab" (Ctrl/middle-click) or "in a new window" (Shift-click: a preview).
 pub fn open_from_tab(browser: &Browser, url: &str, disposition: WindowOpenDisposition) -> bool {
-    let Some((w, _)) = tab_of(browser) else { return false };
+    let Some((w, opener)) = tab_of(browser) else { return false };
     if disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB || disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB {
-        new_tab(w, url, disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB);
+        new_tab_from(w, url, disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB, opener);
+    } else if disposition == WindowOpenDisposition::NEW_WINDOW && crate::peek::can_peek(url) {
+        crate::peek::open(w, url);
     } else if disposition == WindowOpenDisposition::NEW_WINDOW {
         let kind = win(w, |x| x.kind).unwrap_or(Kind::Normal);
         new_window(kind, vec![url.to_string()], 0);
@@ -1690,7 +1907,10 @@ pub fn open_from_tab(browser: &Browser, url: &str, disposition: WindowOpenDispos
 }
 
 pub fn on_fullscreen(browser: &Browser, fs: bool) {
-    let Some((w, _)) = tab_of(browser) else { return };
+    let Some((w, role)) = find_browser(browser.identifier()) else { return };
+    if let Role::Peek(_) = role {
+        crate::peek::fullscreen(w, fs);
+    }
     set_fullscreen(w, fs);
 }
 
@@ -1708,6 +1928,7 @@ pub fn set_fullscreen(win_id: u32, fs: bool) {
         window.set_fullscreen(fs as i32);
         window.layout();
     }
+    crate::peek::refocus(win_id);
 }
 
 /// CEF's default for a closing browser is to close its whole top-level window, which on Windows
@@ -1724,6 +1945,8 @@ pub fn do_close(browser: &Browser) -> i32 {
     }
     if let Role::Tab(t) = role {
         crate::app::on_ui(move || remove_tab(w, t));
+    } else if let Role::Peek(t) = role {
+        crate::app::on_ui(move || crate::peek::gone(w, t));
     }
     1
 }
@@ -1733,11 +1956,12 @@ pub fn on_before_close(browser: &Browser) {
     unregister_browser(browser.identifier());
     if let Some((w, t)) = r {
         remove_tab(w, t);
+        crate::peek::gone(w, t);
     }
 }
 
-pub fn set_background_popup(bg: bool) {
-    shell(|s| s.background_popup = bg);
+pub fn set_popup_target(bg: bool, peek: bool) {
+    shell(|s| (s.background_popup, s.peek_popup) = (bg, peek));
 }
 
 pub fn set_toast(win_id: u32, toast: J) {
@@ -1795,7 +2019,8 @@ pub fn apply_dark(browser: &Browser) {
     let excluded = settings::host_of(&url).is_some_and(|h| s.dark_exceptions.iter().any(|e| h == *e || h.ends_with(&format!(".{e}"))));
     let Some(h) = browser.host() else { return };
     let Some(params) = dictionary_value_create() else { return };
-    if s.force_dark_pages && !excluded {
+    // The reader brings its own colours: darkening them again would turn its light and sepia dark.
+    if s.force_dark_pages && !excluded && reader_state(browser) != 2 {
         params.set_bool(Some(&cs("enabled")), 1);
     }
     // No "enabled" key = clear the override (the page decides).
@@ -1803,9 +2028,12 @@ pub fn apply_dark(browser: &Browser) {
 }
 
 pub fn apply_dark_all() {
-    let browsers: Vec<Browser> = shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter()).filter_map(|t| t.view.as_ref().and_then(|v| v.browser())).collect());
-    for b in browsers {
+    for (b, _) in page_browsers() {
         apply_dark(&b);
+        crate::reader::restyle(&b);
+    }
+    for id in window_ids() {
+        crate::peek::sync(id); // its card follows the theme
     }
 }
 
@@ -1854,10 +2082,21 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         "tor_window" => {
             new_window(Kind::Tor, vec![], 0);
         }
-        "close_tab" => close_tab(win_id, active),
+        "close_tab" => {
+            if !crate::peek::close(win_id) {
+                close_tab(win_id, active);
+            }
+        }
+        "peek_tab" => crate::peek::to_tab(win_id, false),
+        "peek_split" => crate::peek::to_tab(win_id, true),
         "close_window" => {
             if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
                 w.close();
+            }
+        }
+        "reader_mode" => {
+            if let Some(b) = &browser {
+                crate::reader::toggle(win_id, b);
             }
         }
         "popout_video" => {
@@ -1867,15 +2106,16 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         }
         "restore_tab" => restore_closed_tab(win_id),
         "duplicate_tab" => {
-            let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
-            new_tab(win_id, &url, true);
+            let url = win(win_id, |w| w.page().map(|t| t.url.clone())).flatten().unwrap_or_default();
+            new_tab_from(win_id, &url, true, active);
         }
         "next_tab" | "previous_tab" | "last_tab" | "tab_1" | "tab_2" | "tab_3" | "tab_4" | "tab_5" | "tab_6" | "tab_7" | "tab_8" => {
             let target = win(win_id, |w| {
-                let n = w.tabs.len();
-                let i = w.tabs.iter().position(|t| t.id == w.active).unwrap_or(0);
+                let tabs: Vec<&Tab> = w.tabs.iter().filter(|t| t.ws == w.spaces.cur && !groups::hidden(t, &w.groups, w.active)).collect();
+                let n = tabs.len();
+                let i = tabs.iter().position(|t| t.id == w.active).unwrap_or(0);
                 let recent = (action == "next_tab" && settings::get().ctrl_tab_recent)
-                    .then(|| w.tabs.iter().enumerate().filter(|(_, t)| t.id != w.active).max_by_key(|(_, t)| t.last_active).map(|(k, _)| k))
+                    .then(|| tabs.iter().enumerate().filter(|(_, t)| t.id != w.active).max_by_key(|(_, t)| t.last_active).map(|(k, _)| k))
                     .flatten();
                 let j = match action {
                     _ if recent.is_some() => recent.unwrap_or(i),
@@ -1884,13 +2124,14 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                     "last_tab" => n.saturating_sub(1),
                     a => a[4..].parse::<usize>().unwrap_or(1).saturating_sub(1).min(n.saturating_sub(1)),
                 };
-                w.tabs.get(j).map(|t| t.id)
+                tabs.get(j).map(|t| t.id)
             })
             .flatten();
             if let Some(t) = target {
                 select_tab(win_id, t);
             }
         }
+        "command_bar" => crate::cmdbar::toggle(win_id),
         "focus_address_bar" => focus_address(win_id),
         "bookmark_page" => toggle_bookmark(win_id),
         "toggle_bookmarks_bar" => {
@@ -1963,13 +2204,13 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
             }
         }
         "save_page" => {
-            let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
+            let url = win(win_id, |w| w.page().map(|t| t.url.clone())).flatten().unwrap_or_default();
             if let (Some(h), true) = (&host, url.starts_with("http")) {
                 h.start_download(Some(&cs(&url)));
             }
         }
         "view_source" => {
-            let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
+            let url = win(win_id, |w| w.page().map(|t| t.url.clone())).flatten().unwrap_or_default();
             if url.starts_with("http") {
                 new_tab(win_id, &format!("view-source:{url}"), true);
             }
@@ -1989,7 +2230,7 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
             }
             mark_dirty(win_id);
         }
-        "mute_tab" => toggle_mute(win_id, active),
+        "mute_tab" => toggle_mute(win_id, win(win_id, |w| w.page().map(|t| t.id)).flatten().unwrap_or(active)),
         "toggle_dark_pages" => {
             settings::update(|s| s.force_dark_pages = !s.force_dark_pages);
             apply_dark_all();
@@ -2004,7 +2245,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
             refresh_all();
         }
         "pin_tab" => toggle_pin(win_id, active),
+        "new_workspace" | "next_workspace" | "previous_workspace" => workspaces::action(win_id, action),
         "exit" => {
+            // Windows close one after the other: keep the session with all of them, not what is left at the end.
+            save_session_now();
+            shell(|s| s.exit_at = Some(Instant::now()));
             for id in window_ids() {
                 if let Some(w) = win(id, |w| w.window.clone()).flatten() {
                     w.close();
@@ -2029,7 +2274,7 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
 }
 
 pub fn toggle_bookmark(win_id: u32) {
-    let Some((url, title)) = win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| (t.url.clone(), t.title.clone()))).flatten() else { return };
+    let Some((url, title)) = win(win_id, |w| w.page().map(|t| (t.url.clone(), t.title.clone()))).flatten() else { return };
     if url.is_empty() || url.starts_with("xenon://start") {
         return;
     }
@@ -2046,7 +2291,7 @@ pub fn toggle_bookmark(win_id: u32) {
 
 pub fn toggle_mute(win_id: u32, tab_id: u32) {
     let host = win(win_id, |w| {
-        let t = w.tabs.iter_mut().find(|t| t.id == tab_id)?;
+        let t = w.tab_mut(tab_id)?;
         t.muted = !t.muted;
         t.view.as_ref().and_then(|v| v.browser()).and_then(|b| b.host()).map(|h| (h, t.muted))
     })
@@ -2059,7 +2304,20 @@ pub fn toggle_mute(win_id: u32, tab_id: u32) {
 
 pub fn on_video(browser: &Browser, on: bool) {
     let Some((w, t)) = tab_of(browser) else { return };
-    win(w, |w| w.tabs.iter_mut().filter(|x| x.id == t).for_each(|x| x.video = on));
+    win(w, |w| w.tab_mut(t).map(|x| x.video = on));
+    mark_dirty(w);
+}
+
+pub fn reader_state(browser: &Browser) -> u8 {
+    tab_of(browser).and_then(|(w, t)| win(w, |w| w.tab_mut(t).map(|x| x.reader)).flatten()).unwrap_or(0)
+}
+
+pub fn set_reader_state(browser: &Browser, state: u8) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    let was = win(w, |w| w.tab_mut(t).map(|x| std::mem::replace(&mut x.reader, state))).flatten().unwrap_or(0);
+    if settings::get().force_dark_pages && (was == 2) != (state == 2) {
+        apply_dark(browser);
+    }
     mark_dirty(w);
 }
 
@@ -2077,7 +2335,7 @@ pub fn toggle_pin(win_id: u32, tab_id: u32) {
         if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
             t.pinned = !t.pinned;
         }
-        sort_pinned(w);
+        arrange(&mut w.tabs, &w.spaces);
     });
     mark_dirty(win_id);
     schedule_session_save();
@@ -2087,7 +2345,7 @@ pub fn toggle_pin(win_id: u32, tab_id: u32) {
 fn close_others(win_id: u32, keep: u32, side: i8) {
     let ids: Vec<u32> = win(win_id, |w| {
         let i = w.tabs.iter().position(|t| t.id == keep).unwrap_or(0);
-        w.tabs.iter().enumerate().filter(|(j, t)| t.id != keep && !t.pinned && (side == 0 || (side > 0 && *j > i) || (side < 0 && *j < i))).map(|(_, t)| t.id).collect()
+        w.tabs.iter().enumerate().filter(|(j, t)| t.id != keep && t.ws == w.spaces.cur && !t.pinned && (side == 0 || (side > 0 && *j > i) || (side < 0 && *j < i))).map(|(_, t)| t.id).collect()
     })
     .unwrap_or_default();
     for t in ids {
@@ -2184,11 +2442,41 @@ impl MenuBuilder {
     }
 }
 
-fn keys_for(action: &str) -> Option<String> {
+pub(crate) fn keys_for(action: &str) -> Option<String> {
     shortcuts::effective(&settings::get().shortcuts).into_iter().find(|(_, a)| a == action).map(|(k, _)| k)
 }
 
 const MENU_WIDTH: i32 = 272;
+
+/// A Xenon page drawn above the web page, hidden until placed.
+pub(crate) fn new_overlay(win_id: u32, url: &str, role: Role) -> Option<(BrowserView, OverlayController)> {
+    let (window, kind) = win(win_id, |w| (w.window.clone(), w.kind))?;
+    let mut delegate = UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, role);
+    let view = browser_view_create(Some(&mut client()), Some(&cs(url)), Some(&view_settings(true)), None, context_for(kind).as_mut(), Some(&mut delegate))?;
+    let ctrl = window?.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)?;
+    Some((view, ctrl))
+}
+
+pub(crate) fn close_overlay(view: &BrowserView, ctrl: &OverlayController) {
+    ctrl.set_visible(0);
+    if let Some(h) = view.browser().and_then(|b| b.host()) {
+        h.close_browser(1);
+    }
+    ctrl.destroy();
+}
+
+/// Close the menu, suggestions and command bar for good. Overlays stack in the order they were
+/// created and cannot be raised, so new ones made after this sit above whatever is added now.
+pub(crate) fn drop_overlays(win_id: u32) {
+    hide_menu(win_id);
+    hide_suggestions(win_id);
+    crate::cmdbar::close(win_id, false);
+    close_ext_popup(win_id);
+    let old = win(win_id, |w| [w.menu.take(), w.popup.take(), w.cmdbar.take_view()]);
+    for (view, ctrl) in old.into_iter().flatten().flatten() {
+        close_overlay(&view, &ctrl);
+    }
+}
 
 /// Open a Xenon menu. (x, y) is the anchor in UI-view coordinates, which are window coordinates
 /// because the UI view sits at the window's origin in both tab layouts.
@@ -2197,19 +2485,13 @@ fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosi
     if win(win_id, |w| w.menu_closed_at.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(250))).unwrap_or(false) {
         return;
     }
-    let Some((window, menu, kind)) = win(win_id, |w| (w.window.clone(), w.menu.as_ref().map(|m| (m.0.clone(), m.1.clone())), w.kind)) else { return };
+    let Some((window, menu)) = win(win_id, |w| (w.window.clone(), w.menu.clone())) else { return };
     let Some(window) = window else { return };
-    let (view, ctrl) = match menu {
-        Some(m) => m,
-        None => {
-            let mut ctx = context_for(kind);
-            let mut c = client();
-            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/menu")), Some(&view_settings(true)), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Menu))) else { return };
-            let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
-            win(win_id, |w| w.menu = Some((view.clone(), ctrl.clone())));
-            (view, ctrl)
-        }
-    };
+    let new = menu.is_none();
+    let Some((view, ctrl)) = menu.or_else(|| new_overlay(win_id, "xenon://ui/menu", Role::Menu)) else { return };
+    if new {
+        win(win_id, |w| w.menu = Some((view.clone(), ctrl.clone())));
+    }
     let items = json!({"items": b.model.to_json(), "panel": b.panel});
     let wb = window.bounds();
     let x = if anchor == MenuAnchorPosition::TOPRIGHT { x - MENU_WIDTH } else { x };
@@ -2218,14 +2500,18 @@ fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosi
     win(win_id, |w| {
         w.menu_actions = b.actions;
         w.menu_json = Some(items);
+        w.menu_opened_at = Some(Instant::now());
         w.menu_rect = Rect { x, y, width: MENU_WIDTH, height: max_h };
     });
     hide_suggestions(win_id);
     // Real height comes from the page (menu_size); start at a guess so it never flashes huge.
     ctrl.set_bounds(Some(&Rect { x, y, width: MENU_WIDTH, height: 40.min(max_h) }));
     ctrl.set_visible(1);
-    View::from(&view).request_focus();
-    push_menu(win_id);
+    // A new menu gets its items and the keyboard when its page is ready.
+    if !new {
+        push_menu(win_id);
+    }
+    mark_dirty(win_id);
 }
 
 fn push_menu(win_id: u32) {
@@ -2238,13 +2524,22 @@ fn push_menu(win_id: u32) {
     p["accent"] = json!(s.accent);
     p["kind"] = json!(kind);
     let js = format!("window.xenon&&xenon.menu({p})");
-    if let Some(b) = view.browser() {
-        if let Some(f) = b.main_frame() {
-            f.execute_java_script(Some(&cs(&js)), None, 0);
-        }
-        if let Some(h) = b.host() {
-            h.set_focus(1); // keyboard navigation and Escape
-        }
+    if let Some(f) = view.browser().and_then(|b| b.main_frame()) {
+        f.execute_java_script(Some(&cs(&js)), None, 0);
+    }
+    focus_menu(win_id);
+}
+
+fn menu_just_opened(win_id: u32) -> bool {
+    win(win_id, |w| w.menu_json.is_some() && w.menu_opened_at.is_some_and(|t| t.elapsed().as_millis() < 300)).unwrap_or(false)
+}
+
+/// Keyboard navigation and Escape.
+fn focus_menu(win_id: u32) {
+    let Some(view) = win(win_id, |w| w.menu_json.as_ref().and(w.menu.as_ref()).map(|m| m.0.clone())).flatten() else { return };
+    View::from(&view).request_focus();
+    if let Some(h) = view.browser().and_then(|b| b.host()) {
+        h.set_focus(1);
     }
 }
 
@@ -2302,6 +2597,7 @@ pub fn hide_menu(win_id: u32) {
     .flatten();
     if let Some(c) = ctrl {
         c.set_visible(0);
+        mark_dirty(win_id);
     }
 }
 
@@ -2336,10 +2632,18 @@ pub fn on_browser_focus(browser: &Browser) {
     }
     if let Some((w, role)) = find_browser(browser.identifier()) {
         if role != Role::Menu {
-            hide_menu(w);
+            // The click that opens a menu can hand the toolbar its focus just afterwards: the menu takes it back.
+            if role == Role::Ui && menu_just_opened(w) {
+                on_ui_delayed(0, move || focus_menu(w));
+            } else {
+                hide_menu(w);
+            }
         }
         if role != Role::ExtPopup {
             close_ext_popup(w);
+        }
+        if role != Role::Command {
+            crate::cmdbar::close(w, false);
         }
     }
 }
@@ -2369,7 +2673,9 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     if tor::available() {
         act!("New Tor window", "tor_window");
     }
+    workspaces::main_menu_items(&mut b, &m, win_id);
     m.add_separator();
+    act!("Command bar", "command_bar");
     if let Some(bm) = b.sub(&m, "Bookmarks") {
         let k = keys_for("bookmark_page");
         b.item(&bm, "Bookmark this page", k.as_deref(), move || toggle_bookmark(win_id));
@@ -2409,18 +2715,25 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         run_action(win_id, "toggle_autohide_tabs");
     });
     m.add_separator();
-    act!("Zoom in", "zoom_in");
-    act!("Zoom out", "zoom_out");
-    act!("Actual size", "zoom_reset");
-    m.add_separator();
-    if win(win_id, |w| w.tabs.iter().any(|t| t.id == w.active && t.video)).unwrap_or(false) {
+    if win(win_id, |w| w.page().is_some_and(|t| t.video)).unwrap_or(false) {
         act!("Pop out video", "popout_video");
     }
+    match win(win_id, |w| w.page().map_or(0, |t| t.reader)).unwrap_or(0) {
+        0 => {}
+        1 => act!("Reader mode", "reader_mode"),
+        _ => act!("Leave reader mode", "reader_mode"),
+    }
     act!("Find in page…", "find");
-    act!("Print…", "print");
-    act!("Save page as…", "save_page");
+    if let Some(zoom) = b.sub(&m, "Zoom") {
+        for (label, action) in [("Zoom in", "zoom_in"), ("Zoom out", "zoom_out"), ("Actual size", "zoom_reset")] {
+            let k = keys_for(action);
+            b.item(&zoom, label, k.as_deref(), move || {
+                run_action(win_id, action);
+            });
+        }
+    }
     if let Some(more) = b.sub(&m, "More tools") {
-        for (label, action) in [("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
+        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
             let k = keys_for(action);
             b.item(&more, label, k.as_deref(), move || {
                 run_action(win_id, action);
@@ -2452,15 +2765,8 @@ pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
     }
     m.add_separator();
     b.item(&m, "New tab to the right", None, move || {
-        win(win_id, |w| w.active = tab_id);
-        let u = default_new_tab(kind);
-        let t = push_tab(win_id, &u, "");
-        win(win_id, |w| {
-            if let (Some(cur), Some(n)) = (w.tabs.iter().position(|x| x.id == tab_id), w.tabs.iter().position(|x| x.id == t)) {
-                let tab = w.tabs.remove(n);
-                w.tabs.insert(cur + 1, tab);
-            }
-        });
+        let t = push_tab(win_id, &default_new_tab(kind), "");
+        win(win_id, |w| place_after(w, t, tab_id));
         select_tab(win_id, t);
     });
     m.add_separator();
@@ -2470,12 +2776,14 @@ pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
     });
     b.item(&m, "Duplicate", None, move || {
         let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone())).flatten().unwrap_or_default();
-        new_tab(win_id, &url, true);
+        new_tab_from(win_id, &url, true, tab_id);
     });
     b.item(&m, if pinned { "Unpin" } else { "Pin" }, None, move || toggle_pin(win_id, tab_id));
     b.item(&m, if muted { "Unmute site" } else { "Mute site" }, None, move || toggle_mute(win_id, tab_id));
     b.item(&m, "Move to new window", None, move || move_to_new_window(win_id, tab_id));
-    if tab_id != active && win(win_id, |w| w.tabs.iter().any(|t| t.id == tab_id && t.view.is_some())).unwrap_or(false) {
+    groups::tab_menu_items(&mut b, &m, win_id, tab_id);
+    workspaces::tab_menu_items(&mut b, &m, win_id, tab_id);
+    if tab_id != active && win(win_id, |w| w.tabs.iter().any(|t| t.id == tab_id && t.view.is_some() && t.peek.is_none())).unwrap_or(false) {
         b.item(&m, "Unload to free memory", None, move || unload_tab(win_id, tab_id));
     }
     m.add_separator();
@@ -2549,18 +2857,31 @@ pub fn bookmark_folder_menu(win_id: u32, folder: u64, x: i32, y: i32) {
 pub fn ui_command(browser_id: i32, cmd: &J) -> J {
     let Some((win_id, role)) = find_browser(browser_id) else { return json!({"error": "no window"}) };
     let s = |k: &str| cmd[k].as_str().unwrap_or("").to_string();
-    let n = |k: &str| cmd[k].as_i64().unwrap_or(0) as i32;
+    // The toolbar sends its own coordinates; with the side bar on the right it does not start at the window's left edge.
+    let left = win(win_id, |w| w.window.as_ref().filter(|_| w.right).map_or(0, |x| x.bounds().width - w.extent.load(Ordering::Relaxed))).unwrap_or(0);
+    let n = |k: &str| cmd[k].as_i64().unwrap_or(0) as i32 + if k == "x" { left } else { 0 };
     match cmd["cmd"].as_str().unwrap_or("") {
         "ready" => {
             if role == Role::Popup {
                 push_popup(win_id);
             } else if role == Role::Menu {
                 push_menu(win_id);
+            } else if role == Role::Command {
+                crate::cmdbar::ready(win_id);
+            } else if role == Role::PeekBack {
+                crate::peek::sync(win_id);
             } else {
                 mark_dirty(win_id);
             }
         }
-        "tab_select" => select_tab(win_id, n("id") as u32),
+        "tab_select" => {
+            // Clicking the tab under a preview goes back to it.
+            if win(win_id, |w| w.active) == Some(n("id") as u32) {
+                crate::peek::close(win_id);
+            }
+            select_tab(win_id, n("id") as u32)
+        }
+        c @ ("peek_shown" | "peek_close" | "peek_tab" | "peek_split") if role == Role::PeekBack => crate::peek::command(win_id, c),
         "tab_close" => close_tab(win_id, n("id") as u32),
         "tab_move" => move_tab(win_id, n("id") as u32, n("to").max(0) as usize),
         "tab_menu" => tab_menu(win_id, n("id") as u32, n("x"), n("y")),
@@ -2569,6 +2890,8 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         "reveal" => set_revealed(win_id, cmd["on"].as_bool().unwrap_or(false)),
         "ext_action" => ext_action(win_id, &s("id"), n("x"), n("y")),
         "menu_pick" => menu_pick(win_id, n("id")),
+        // The toolbar sends this on every mouse press, and it can arrive after the request to open a menu from the same click.
+        "menu_close" if cmd["press"] == true && menu_just_opened(win_id) => {}
         "menu_close" => hide_menu(win_id),
         "menu_size" => menu_size(win_id, n("h")),
         "folder_menu" => bookmark_folder_menu(win_id, cmd["id"].as_u64().unwrap_or(0), n("x"), n("y")),
@@ -2592,24 +2915,23 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         "find" => find(win_id, &s("text"), cmd["forward"].as_bool().unwrap_or(true), cmd["next"].as_bool().unwrap_or(false)),
         "find_close" => find_toggle(win_id, false),
         "infobar" => infobar_action(win_id, n("id") as u32, &s("action")),
-        "focus_page" => {
-            if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
-                h.set_focus(1);
-            }
-        }
+        "focus_page" => focus_page(win_id),
+        "command_query" => return crate::cmdbar::query(win_id, &s("text")),
+        "command_pick" => crate::cmdbar::pick(win_id, &s("text"), n("index")),
+        "command_close" => crate::cmdbar::close(win_id, cmd["refocus"].as_bool().unwrap_or(false)),
         "action" => {
             run_action(win_id, &s("name"));
         }
-        _ => return json!({"error": "unknown command"}),
+        _ => return workspaces::command(win_id, cmd, n("x"), n("y")),
     }
     json!({"ok": true})
 }
 
 // ---------------------------------------------------------------- Extensions
 
-/// Every page browser with its window kind.
+/// Every page browser (tabs and previews) with its window kind.
 pub fn page_browsers() -> Vec<(Browser, Kind)> {
-    shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter().filter_map(move |t| t.view.as_ref().and_then(|v| v.browser()).map(|b| (b, w.kind)))).collect())
+    shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter().flat_map(|t| std::iter::once(t).chain(t.peek.as_ref().map(|p| &p.tab))).filter_map(move |t| t.view.as_ref().and_then(|v| v.browser()).map(|b| (b, w.kind)))).collect())
 }
 
 /// Page browsers plus extension popups.
@@ -2632,7 +2954,7 @@ pub fn tab_json(tab_id: u32) -> Option<J> {
             Some(json!({
                 "id": t.id, "index": i, "windowId": w.id, "url": t.url, "title": if t.title.is_empty() { tab_fallback_title(&t.url) } else { t.title.clone() },
                 "active": w.active == t.id, "highlighted": w.active == t.id, "pinned": t.pinned, "incognito": false, "audible": false,
-                "mutedInfo": {"muted": t.muted}, "status": if t.loading { "loading" } else { "complete" }, "favIconUrl": t.favicon, "discarded": t.view.is_none(),
+                "mutedInfo": {"muted": t.muted}, "status": if t.loading { "loading" } else { "complete" }, "favIconUrl": t.favicon, "discarded": t.view.is_none(), "groupId": if t.group == 0 { -1 } else { t.group as i64 },
             }))
         })
     })
@@ -2744,11 +3066,7 @@ pub fn ext_popup_close(browser_id: i32) {
 
 pub fn close_ext_popup(win_id: u32) {
     let Some((view, ctrl, _, _)) = win(win_id, |w| w.ext_popup.take()).flatten() else { return };
-    ctrl.set_visible(0);
-    if let Some(h) = view.browser().and_then(|b| b.host()) {
-        h.close_browser(1);
-    }
-    ctrl.destroy();
+    close_overlay(&view, &ctrl);
 }
 
 pub fn ext_popup_open(win_id: u32) -> bool {
@@ -2768,38 +3086,22 @@ fn session_file() -> std::path::PathBuf {
     crate::profile_root().join("session.json")
 }
 
-pub fn load_session() -> Vec<(Vec<(String, bool)>, usize)> {
-    let Ok(v) = std::fs::read(session_file()).map(|b| serde_json::from_slice::<J>(&b).unwrap_or(J::Null)) else { return vec![] };
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .map(|w| {
-            let tabs = w["tabs"].as_array().into_iter().flatten().map(|t| (t["url"].as_str().unwrap_or("").to_string(), t["pinned"].as_bool().unwrap_or(false))).filter(|t| !t.0.is_empty()).collect();
-            (tabs, w["active"].as_u64().unwrap_or(0) as usize)
-        })
-        .collect()
+pub fn load_session() -> Vec<Saved> {
+    let v = std::fs::read(session_file()).ok().and_then(|b| serde_json::from_slice::<J>(&b).ok()).unwrap_or(J::Null);
+    v.as_array().into_iter().flatten().filter_map(Saved::parse).collect()
 }
 
 fn session_json() -> J {
-    shell(|s| {
-        J::Array(
-            s.wins
-                .iter()
-                .filter(|w| w.kind == Kind::Normal)
-                .map(|w| {
-                    json!({
-                        "tabs": w.tabs.iter().map(|t| json!({"url": t.url, "pinned": t.pinned})).collect::<Vec<_>>(),
-                        "active": w.tabs.iter().position(|t| t.id == w.active).unwrap_or(0),
-                    })
-                })
-                .collect(),
-        )
-    })
+    let open: Vec<J> = shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).map(|w| workspaces::save(&w.tabs, w.active, &w.spaces, &w.groups)).collect());
+    J::Array(workspaces::parked().into_iter().chain(open).collect())
 }
 
 pub fn save_session_now() {
+    if shell(|s| s.exit_at).is_some_and(|t| t.elapsed().as_secs() < 120) {
+        return;
+    }
     let j = session_json();
-    let _ = std::fs::write(session_file(), j.to_string());
+    store::write_atomic("session.json", j.to_string().as_bytes());
 }
 
 static SESSION_GEN: AtomicU32 = AtomicU32::new(0);
@@ -2820,23 +3122,11 @@ pub fn schedule_session_save() {
 /// Recreate the previous session: every tab is restored unloaded except the active one.
 pub fn restore_session() -> bool {
     let sess = load_session();
-    if sess.iter().all(|(t, _)| t.is_empty()) {
-        return false;
+    let any = !sess.is_empty();
+    for w in sess {
+        w.open();
     }
-    for (tabs, active) in sess {
-        if tabs.is_empty() {
-            continue;
-        }
-        let urls: Vec<String> = tabs.iter().map(|t| t.0.clone()).collect();
-        let id = new_window(Kind::Normal, urls, active);
-        win(id, |w| {
-            for (t, (_, pinned)) in w.tabs.iter_mut().zip(tabs.iter()) {
-                t.pinned = *pinned;
-            }
-        });
-        mark_dirty(id);
-    }
-    true
+    any
 }
 
 #[cfg(test)]
@@ -2859,9 +3149,6 @@ mod tests {
         assert_eq!(resolve_input("!GH xenon", s), "https://github.com/search?q=xenon");
         assert_eq!(resolve_input("!nope x", s), "https://duckduckgo.com/?q=%21nope+x");
         assert_eq!(resolve_input("abcdef.onion", s), "http://abcdef.onion");
-        assert!(newer_version("v1.10.0", "1.9.2"));
-        assert!(!newer_version("v1.2.0", "1.2.0"));
-        assert!(!newer_version("nightly", "1.2.0"));
         assert_eq!(resolve_input("xenon://settings", s), "xenon://settings");
         assert_eq!(resolve_input("v1.2", s), "https://duckduckgo.com/?q=v1.2");
     }

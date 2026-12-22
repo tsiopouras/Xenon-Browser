@@ -5,9 +5,12 @@
 //! renderer, GPU, utility) enters here.
 
 pub mod app;
+pub mod cmdbar;
 pub mod ext;
 pub mod inject;
 pub mod pages;
+pub mod peek;
+pub mod reader;
 pub mod settings;
 pub mod shell;
 pub mod shields;
@@ -16,6 +19,7 @@ pub mod store;
 pub mod vault;
 pub mod tor;
 pub mod usage;
+pub mod update;
 pub mod vpn;
 pub mod winintegration;
 
@@ -168,6 +172,7 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
     settings::flush();
     tor::stop();
     shutdown();
+    update::launch_if_asked();
     0
 }
 

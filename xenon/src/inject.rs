@@ -115,6 +115,7 @@ pub fn ask_idle(b: &Browser) {
 pub fn from_renderer(b: &Browser, m: &ProcessMessage) -> bool {
     match us(&m.name()).as_str() {
         MSG_IDLE => crate::shell::unload_if_idle(b),
+        crate::reader::MSG => crate::reader::on_page(b, m),
         MSG_VIDEO => crate::shell::on_video(b, m.argument_list().is_some_and(|a| a.bool(0) == 1)),
         _ => return false,
     }
@@ -236,6 +237,7 @@ wrap_render_process_handler! {
                     if let (Some(watch), Some(tell)) = (watch, v8_value_create_function(Some(&cs("tell")), Some(&mut TellVideo::new(f.clone())))) {
                         watch.execute_function(None, Some(&[Some(tell)]));
                     }
+                    crate::reader::watch(ctx, f);
                 }
                 crate::ext::inject(ctx, f, &cfg["ext"], &url);
             }
@@ -254,6 +256,12 @@ wrap_render_process_handler! {
                 let text = m.argument_list().map(|a| us(&a.string(0))).unwrap_or_default();
                 if let Ok(cfg) = serde_json::from_str::<J>(&text) {
                     remember(b.identifier(), cfg);
+                }
+                return 1;
+            }
+            if name == crate::reader::MSG {
+                if let Some(f) = frame {
+                    crate::reader::on_browser(f, m);
                 }
                 return 1;
             }

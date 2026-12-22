@@ -41,6 +41,7 @@ at the cost of regular contact with Google's update servers.
 * The sites you visit.
 * Your search engine: when you search, and while typing if *search suggestions* is on (never in private or Tor windows).
 * `easylist.to`, `malware-filter.gitlab.io` and `raw.githubusercontent.com` (uBlock Origin lists, Brave's scriptlets) every 4 days, for filter-list updates.
+* `api.github.com` and `github.com` (with its `githubusercontent.com` download hosts): once a day if you turned on *Update automatically*, or when you press *Check now*. No cookies are sent.
 * Favicons of open tabs, from the site that declared them.
 * `clients2.google.com` (and Google's download servers it redirects to), only when you install an extension from the Chrome Web Store.
 

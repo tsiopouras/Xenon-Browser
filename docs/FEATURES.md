@@ -7,7 +7,11 @@
 | Theme, accent colour, compact mode, reduce motion | Settings › Appearance |
 | New / private / Tor window | Main menu, Ctrl+N / Ctrl+Shift+N / Alt+Shift+N |
 | Tab actions (pin, mute, duplicate, move, close others/right, reopen) | Right-click a tab |
+| Peek (preview a link over the page) | Shift+click a link, or right-click › Peek at link; Esc closes, Alt+Shift+T opens it as a tab |
+| Workspaces (named, coloured sets of tabs in one window) | Main menu › New workspace (Alt+Shift+W), or right-click a tab › Move to workspace; then the workspace button next to the tabs. Alt+Shift+Left / Right to switch |
+| Tab groups (name, colour, fold away) | Right-click a tab › Add to new group; click the group's label to fold it, right-click it for more; drag tabs in and out |
 | Search tabs | Type in the address capsule; open tabs appear as "Switch to tab" |
+| Command bar: go to any open tab, bookmark, history page or setting, or run any action by name | Ctrl+Shift+P, main menu |
 | Bookmarks | Star in the capsule (Ctrl+D), bar (Ctrl+Shift+B), main menu, xenon://bookmarks (Ctrl+Shift+O) |
 | History | xenon://history (Ctrl+H) |
 | Downloads | Toolbar button, xenon://downloads (Ctrl+J); Settings › Downloads for folder / ask-where-to-save |
@@ -15,6 +19,7 @@
 | Shields | Shield button in the capsule (count + per-site toggle), Settings › Shields |
 | Clear browsing data | Settings › Privacy (Ctrl+Shift+Delete) |
 | Site permissions | Prompt bar; Settings › Privacy › Site permissions |
+| Reader mode | Lines button in the capsule (only on articles), F9, main menu; its small strip on the right sets text size, width, font and colours |
 | Find / zoom / print / save / source / dev tools | Main menu and the usual shortcuts |
 | Startup, home page, new tab | Settings › General |
 | Search engine (Google, Bing, DuckDuckGo, Brave, Startpage, custom) | Settings › Search, first-run screen |
@@ -22,5 +27,6 @@
 | VPN | Settings › VPN (WireGuard for Windows required) |
 | Tor | Settings › Tor, Tor windows |
 | Profiles | Settings › Profiles |
+| Updates (opt-in; portable copies get a download link) | First-run screen, Settings › About |
 | Default browser | First-run screen, Settings › General |
 | Import | First-run screen, xenon://bookmarks (browsers / HTML / JSON), xenon://passwords (CSV) |

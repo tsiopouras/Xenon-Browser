@@ -4,7 +4,7 @@
 //! websites into xenon:// is refused in app.rs.
 
 use crate::app::{self, cs, on_ui_sync, us};
-use crate::{settings, shell, shields, shortcuts, store, tor, vault, vpn, winintegration};
+use crate::{settings, shell, shields, shortcuts, store, tor, update, vault, vpn, winintegration};
 use cef::*;
 use serde_json::{Value as J, json};
 use std::sync::{Arc, Mutex};
@@ -14,6 +14,8 @@ const LOGO: &str = include_str!("../pages/logo.svg");
 const UI: &str = include_str!("../pages/ui.html");
 const POPUP: &str = include_str!("../pages/popup.html");
 const MENU: &str = include_str!("../pages/menu.html");
+const PEEK: &str = include_str!("../pages/peek.html");
+const COMMAND: &str = include_str!("../pages/command.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
@@ -47,6 +49,14 @@ pub fn route(url: &str) -> (String, String) {
     (host.to_ascii_lowercase(), path.to_string())
 }
 
+/// (id, label) of every section in Settings, read from the page itself (its lines `  ['id', 'Label', …`).
+pub fn settings_sections() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SETTINGS.lines().filter_map(|l| {
+        let (id, rest) = l.strip_prefix("  ['")?.split_once("', '")?;
+        (!id.is_empty()).then_some((id, rest.split_once("', ")?.0))
+    })
+}
+
 struct Reply {
     status: i32,
     mime: &'static str,
@@ -77,6 +87,8 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("ui", "") => Reply { favicons: true, ..page(UI) },
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
         ("ui", "menu") => page(MENU),
+        ("ui", "peek") => page(PEEK),
+        ("ui", "command") => Reply { favicons: true, ..page(COMMAND) },
         ("start" | "newtab", "") => Reply { favicons: true, ..page(START) },
         ("settings", "") => page(SETTINGS),
         ("welcome", "") => page(WELCOME),
@@ -270,6 +282,7 @@ fn state(browser_id: i32) -> J {
         "profiles": profiles(),
         "profile": crate::profile_name(),
         "vault": { "exists": vault::exists(), "unlocked": vault::is_unlocked() },
+        "update": update::status_json(),
         "about": {
             "version": env!("CARGO_PKG_VERSION"),
             "chromium": format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR, sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH),
@@ -289,6 +302,9 @@ fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
         }
         shell::refresh_all();
     });
+    if new.check_updates && !old.check_updates {
+        app::on_ui(update::auto);
+    }
 }
 
 /// Clear browsing data. `since` = unix seconds (0 = all time).
@@ -392,6 +408,20 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         }
         "vpn_disconnect" => vpn::disconnect(&s("name"))?,
         "default_browser" => winintegration::open_default_apps()?,
+        "update_check" => {
+            let tor = on_ui_sync(move || shell::find_browser(browser_id).and_then(|(w, _)| shell::window_kind(w))).flatten() == Some(shell::Kind::Tor);
+            if tor {
+                return Err("Tor windows only connect over Tor. Check from a normal window.".into());
+            }
+            update::check();
+            return Ok(update::status_json());
+        }
+        "update_status" => return Ok(update::status_json()),
+        "update_act" => app::on_ui(move || {
+            if let Some((w, _)) = shell::find_browser(browser_id) {
+                update::act(w, false);
+            }
+        }),
         "update_lists" => {
             let _ = on_ui_sync(|| update_filter_lists(true));
         }
@@ -640,7 +670,7 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
             // Only the window UI pages may drive windows.
             let role = on_ui_sync(move || shell::find_browser(browser_id).map(|x| x.1)).flatten();
             match role {
-                Some(shell::Role::Ui | shell::Role::Popup | shell::Role::Menu) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
+                Some(shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
                 _ => error(403, "forbidden"),
             }
         }
@@ -740,7 +770,7 @@ wrap_run_file_dialog_callback! {
 
     impl RunFileDialogCallback {
         fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
-            let paths: Vec<String> = file_paths.map(|l| l.clone().into_iter().collect()).unwrap_or_default();
+            let paths: Vec<String> = file_paths.map(|l| std::mem::take(l).into_iter().collect()).unwrap_or_default();
             if let Some(tx) = self.tx.lock().unwrap().take() {
                 let _ = tx.send(paths);
             }

@@ -19,6 +19,9 @@
   none of the stored usernames' sites, passwords or notes in plaintext.
 * **Autofill** fills the first saved login for the page's origin into the main frame, the way other
   browsers do; page scripts can read filled fields. Saving is offered only in normal windows.
+* **Updates** are opt-in. The installer comes only from this repo's GitHub releases over HTTPS and must match
+  `SHA256SUMS.txt`, checked after the download and again right before it runs; versions never go down.
+  That checksum comes from the same release, so it catches damaged files, not a hijacked GitHub account.
 * **Downloads** go to the chosen folder with sanitized names and are never overwritten. "Delete file"
   only deletes files recorded as completed downloads, after confirmation.
 * **Tor windows** use a fixed SOCKS5 proxy to Arti (remote DNS), with WebRTC limited to proxied traffic and

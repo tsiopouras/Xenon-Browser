@@ -75,7 +75,7 @@ await part('Listen', async () => {
   const first = await until(mark, 25000); ck('reads and marks the sentence', !!first); await sleep(2500); shot('06b-listen');
   ck('the bar is on the screen', await ev('/ads.html', "(()=>{const h=document.querySelector('html>xenon-listen');return !!h&&h.isConnected})()")); say('   ' + await ev('/ads.html', "JSON.stringify([innerWidth,innerHeight,document.adoptedStyleSheets.map(s=>s.cssRules.length),[...document.adoptedStyleSheets].some(s=>[...s.cssRules].some(r=>r.cssText.includes('xenon-listen')))])")); say('   ' + first);
   ck('goes on to the next one', !!(await until(async () => { const m = await mark(); return m && m !== first; }, 30000)));
-  for (const n of [menu, item]) { sh('input', 'tap', String((n.l + n.r) >> 1), String((n.t + n.b) >> 1)); await sleep(2500); } // the page moves all the time now, so no new map await sleep(600); ck('same button ends it', await mark(), '');
+  for (const n of [menu, item]) { sh('input', 'tap', String((n.l + n.r) >> 1), String((n.t + n.b) >> 1)); await sleep(2500); } /* the page moves all the time now, so no new map */ await sleep(600); ck('same button ends it', await mark(), '');
 });
 await part('Tabs and private tabs', async () => {
   await go(SITE + '/set.html', '/set.html'); await go(SITE + '/two.html', '/two.html'); ck('cookies work', await ev('/two.html', 'c.textContent'), 'who=me');

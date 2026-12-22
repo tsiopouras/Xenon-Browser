@@ -14,6 +14,7 @@ const LOGO: &str = include_str!("../pages/logo.svg");
 const UI: &str = include_str!("../pages/ui.html");
 const POPUP: &str = include_str!("../pages/popup.html");
 const MENU: &str = include_str!("../pages/menu.html");
+const COMMAND: &str = include_str!("../pages/command.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
@@ -47,6 +48,14 @@ pub fn route(url: &str) -> (String, String) {
     (host.to_ascii_lowercase(), path.to_string())
 }
 
+/// (id, label) of every section in Settings, read from the page itself (its lines `  ['id', 'Label', …`).
+pub fn settings_sections() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SETTINGS.lines().filter_map(|l| {
+        let (id, rest) = l.strip_prefix("  ['")?.split_once("', '")?;
+        (!id.is_empty()).then_some((id, rest.split_once("', ")?.0))
+    })
+}
+
 struct Reply {
     status: i32,
     mime: &'static str,
@@ -77,6 +86,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("ui", "") => Reply { favicons: true, ..page(UI) },
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
         ("ui", "menu") => page(MENU),
+        ("ui", "command") => Reply { favicons: true, ..page(COMMAND) },
         ("start" | "newtab", "") => Reply { favicons: true, ..page(START) },
         ("settings", "") => page(SETTINGS),
         ("welcome", "") => page(WELCOME),
@@ -639,7 +649,7 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
             // Only the window UI pages may drive windows.
             let role = on_ui_sync(move || shell::find_browser(browser_id).map(|x| x.1)).flatten();
             match role {
-                Some(shell::Role::Ui | shell::Role::Popup | shell::Role::Menu) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
+                Some(shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
                 _ => error(403, "forbidden"),
             }
         }

@@ -28,6 +28,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("mute_tab", "Mute / unmute tab"),
     ("popout_video", "Pop out video"),
     ("focus_address_bar", "Focus address bar"),
+    ("command_bar", "Command bar"),
     ("bookmark_page", "Bookmark page"),
     ("toggle_bookmarks_bar", "Show / hide bookmarks bar"),
     ("bookmarks", "Bookmark manager"),
@@ -82,6 +83,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("Ctrl+L", "focus_address_bar"),
     ("Alt+D", "focus_address_bar"),
     ("F6", "focus_address_bar"),
+    // Not Ctrl+K: GitHub, Slack, Notion, Discord, Google Docs and Gmail use it themselves.
+    ("Ctrl+Shift+P", "command_bar"),
     ("Ctrl+D", "bookmark_page"),
     ("Ctrl+Shift+B", "toggle_bookmarks_bar"),
     ("Ctrl+Shift+O", "bookmarks"),

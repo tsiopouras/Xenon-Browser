@@ -116,6 +116,7 @@ pub struct Win {
     split_shown: bool,
     /// An open extension popup: (view, overlay, anchor right edge, anchor top).
     ext_popup: Option<(BrowserView, OverlayController, i32, i32)>,
+    pub cmdbar: crate::cmdbar::Bar,
 }
 
 #[derive(Default)]
@@ -139,11 +140,15 @@ thread_local! {
     static DOWNLOAD_CALLBACKS: RefCell<std::collections::HashMap<u32, DownloadItemCallback>> = RefCell::new(Default::default());
 }
 
+pub(crate) fn with_windows<R>(f: impl FnOnce(&[Win]) -> R) -> R {
+    shell(|s| f(&s.wins))
+}
+
 fn shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
     SHELL.with(|s| f(&mut s.borrow_mut()))
 }
 
-fn win<R>(id: u32, f: impl FnOnce(&mut Win) -> R) -> Option<R> {
+pub(crate) fn win<R>(id: u32, f: impl FnOnce(&mut Win) -> R) -> Option<R> {
     shell(|s| s.wins.iter_mut().find(|w| w.id == id).map(f))
 }
 
@@ -168,6 +173,8 @@ pub enum Role {
     Ui,
     Popup,
     Menu,
+    /// The command bar.
+    Command,
     /// An extension's toolbar popup.
     ExtPopup,
     Tab(u32),
@@ -191,6 +198,9 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
             }
             if w.menu.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
                 return Some((w.id, Role::Menu));
+            }
+            if w.cmdbar.browser_view().and_then(bid) == Some(browser_id) {
+                return Some((w.id, Role::Command));
             }
             if w.ext_popup.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
                 return Some((w.id, Role::ExtPopup));
@@ -362,7 +372,9 @@ wrap_window_delegate! {
                 save_session_now();
             }
             let kind = win(self.win_id, |w| w.kind);
-            shell(|s| s.wins.retain(|w| w.id != self.win_id));
+            // Dropped outside the borrow: its overlays (menus, command bar) close their browsers, which call back.
+            let gone = shell(|s| s.wins.iter().position(|w| w.id == self.win_id).map(|i| s.wins.remove(i)));
+            drop(gone);
             // Private data of incognito/Tor windows is discarded with their last window.
             if let Some(k) = kind.filter(|k| *k != Kind::Normal) {
                 if last_window(Some(k)).is_none() {
@@ -419,12 +431,14 @@ wrap_window_delegate! {
             mark_dirty(self.win_id);
             hide_suggestions(self.win_id);
             hide_menu(self.win_id);
+            crate::cmdbar::place(self.win_id);
         }
 
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: ::std::os::raw::c_int) {
             if active == 0 {
                 hide_menu(self.win_id);
                 close_ext_popup(self.win_id);
+                crate::cmdbar::close(self.win_id, true);
             }
             mark_dirty(self.win_id);
         }
@@ -526,6 +540,7 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             split: None,
             split_shown: false,
             ext_popup: None,
+            cmdbar: Default::default(),
         });
         id
     });
@@ -1056,6 +1071,13 @@ pub fn open_in_new_tab_of(browser: &Browser, url: &str, activate: bool) {
     }
 }
 
+/// Give the keyboard to the current page.
+pub fn focus_page(win_id: u32) {
+    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+        h.set_focus(1);
+    }
+}
+
 pub fn focus_address(win_id: u32) {
     let ui = win(win_id, |w| {
         w.focus_address = true;
@@ -1222,6 +1244,7 @@ pub fn suggest(win_id: u32, text: &str, x: i32, y: i32, width: i32) {
     let tabs: Vec<Suggestion> = shell(|sh| {
         sh.wins
             .iter()
+            .filter(|w| w.kind == kind) // private tabs stay out of normal windows
             .flat_map(|w| w.tabs.iter().map(move |tb| (w.id, tb)))
             .filter(|(_, tb)| tb.title.to_lowercase().contains(&q) || tb.url.to_lowercase().contains(&q))
             .filter(|(_, tb)| !tb.url.starts_with("xenon://start"))
@@ -1319,18 +1342,19 @@ pub fn suggest_pick(win_id: u32, index: i32, text: &str) {
     let pick = win(win_id, |w| w.suggestions.get(index.max(0) as usize).filter(|_| index >= 0).cloned()).flatten();
     hide_suggestions(win_id);
     match pick {
-        Some(s) if s.kind == "tab" && s.tab != 0 => {
-            let owner = shell(|sh| sh.wins.iter().find(|w| w.tabs.iter().any(|t| t.id == s.tab)).map(|w| w.id));
-            if let Some(o) = owner {
-                select_tab(o, s.tab);
-                if let Some(w) = win(o, |w| w.window.clone()).flatten() {
-                    w.activate();
-                }
-            }
-        }
+        Some(s) if s.kind == "tab" && s.tab != 0 => jump_to_tab(s.tab),
         Some(s) => navigate(win_id, &s.url),
         None if !text.trim().is_empty() => navigate(win_id, &resolve_input(text, settings::search_url(win(win_id, |w| w.kind) == Some(Kind::Tor)))),
         None => {}
+    }
+}
+
+/// Show a tab, in whichever window it is.
+pub fn jump_to_tab(tab_id: u32) {
+    let Some(o) = tab_window(tab_id) else { return };
+    select_tab(o, tab_id);
+    if let Some(w) = win(o, |w| w.window.clone()).flatten() {
+        w.activate();
     }
 }
 
@@ -1891,6 +1915,7 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 select_tab(win_id, t);
             }
         }
+        "command_bar" => crate::cmdbar::toggle(win_id),
         "focus_address_bar" => focus_address(win_id),
         "bookmark_page" => toggle_bookmark(win_id),
         "toggle_bookmarks_bar" => {
@@ -2190,6 +2215,15 @@ fn keys_for(action: &str) -> Option<String> {
 
 const MENU_WIDTH: i32 = 272;
 
+/// A Xenon page drawn above the web page, hidden until placed.
+pub(crate) fn new_overlay(win_id: u32, url: &str, role: Role) -> Option<(BrowserView, OverlayController)> {
+    let (window, kind) = win(win_id, |w| (w.window.clone(), w.kind))?;
+    let mut delegate = UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, role);
+    let view = browser_view_create(Some(&mut client()), Some(&cs(url)), Some(&view_settings(true)), None, context_for(kind).as_mut(), Some(&mut delegate))?;
+    let ctrl = window?.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)?;
+    Some((view, ctrl))
+}
+
 /// Open a Xenon menu. (x, y) is the anchor in UI-view coordinates, which are window coordinates
 /// because the UI view sits at the window's origin in both tab layouts.
 fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosition) {
@@ -2197,19 +2231,13 @@ fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosi
     if win(win_id, |w| w.menu_closed_at.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(250))).unwrap_or(false) {
         return;
     }
-    let Some((window, menu, kind)) = win(win_id, |w| (w.window.clone(), w.menu.as_ref().map(|m| (m.0.clone(), m.1.clone())), w.kind)) else { return };
+    let Some((window, menu)) = win(win_id, |w| (w.window.clone(), w.menu.clone())) else { return };
     let Some(window) = window else { return };
-    let (view, ctrl) = match menu {
-        Some(m) => m,
-        None => {
-            let mut ctx = context_for(kind);
-            let mut c = client();
-            let Some(view) = browser_view_create(Some(&mut c), Some(&cs("xenon://ui/menu")), Some(&view_settings(true)), None, ctx.as_mut(), Some(&mut UiViewDelegate::new(Arc::new(AtomicI32::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)), win_id, Role::Menu))) else { return };
-            let Some(ctrl) = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0) else { return };
-            win(win_id, |w| w.menu = Some((view.clone(), ctrl.clone())));
-            (view, ctrl)
-        }
-    };
+    let new = menu.is_none();
+    let Some((view, ctrl)) = menu.or_else(|| new_overlay(win_id, "xenon://ui/menu", Role::Menu)) else { return };
+    if new {
+        win(win_id, |w| w.menu = Some((view.clone(), ctrl.clone())));
+    }
     let items = json!({"items": b.model.to_json(), "panel": b.panel});
     let wb = window.bounds();
     let x = if anchor == MenuAnchorPosition::TOPRIGHT { x - MENU_WIDTH } else { x };
@@ -2224,8 +2252,10 @@ fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosi
     // Real height comes from the page (menu_size); start at a guess so it never flashes huge.
     ctrl.set_bounds(Some(&Rect { x, y, width: MENU_WIDTH, height: 40.min(max_h) }));
     ctrl.set_visible(1);
-    View::from(&view).request_focus();
-    push_menu(win_id);
+    // A new menu gets its items and the keyboard when its page is ready.
+    if !new {
+        push_menu(win_id);
+    }
 }
 
 fn push_menu(win_id: u32) {
@@ -2238,6 +2268,7 @@ fn push_menu(win_id: u32) {
     p["accent"] = json!(s.accent);
     p["kind"] = json!(kind);
     let js = format!("window.xenon&&xenon.menu({p})");
+    View::from(&view).request_focus();
     if let Some(b) = view.browser() {
         if let Some(f) = b.main_frame() {
             f.execute_java_script(Some(&cs(&js)), None, 0);
@@ -2341,6 +2372,9 @@ pub fn on_browser_focus(browser: &Browser) {
         if role != Role::ExtPopup {
             close_ext_popup(w);
         }
+        if role != Role::Command {
+            crate::cmdbar::close(w, false);
+        }
     }
 }
 
@@ -2370,6 +2404,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         act!("New Tor window", "tor_window");
     }
     m.add_separator();
+    act!("Command bar", "command_bar");
     if let Some(bm) = b.sub(&m, "Bookmarks") {
         let k = keys_for("bookmark_page");
         b.item(&bm, "Bookmark this page", k.as_deref(), move || toggle_bookmark(win_id));
@@ -2409,18 +2444,20 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         run_action(win_id, "toggle_autohide_tabs");
     });
     m.add_separator();
-    act!("Zoom in", "zoom_in");
-    act!("Zoom out", "zoom_out");
-    act!("Actual size", "zoom_reset");
-    m.add_separator();
     if win(win_id, |w| w.tabs.iter().any(|t| t.id == w.active && t.video)).unwrap_or(false) {
         act!("Pop out video", "popout_video");
     }
     act!("Find in page…", "find");
-    act!("Print…", "print");
-    act!("Save page as…", "save_page");
+    if let Some(zoom) = b.sub(&m, "Zoom") {
+        for (label, action) in [("Zoom in", "zoom_in"), ("Zoom out", "zoom_out"), ("Actual size", "zoom_reset")] {
+            let k = keys_for(action);
+            b.item(&zoom, label, k.as_deref(), move || {
+                run_action(win_id, action);
+            });
+        }
+    }
     if let Some(more) = b.sub(&m, "More tools") {
-        for (label, action) in [("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
+        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
             let k = keys_for(action);
             b.item(&more, label, k.as_deref(), move || {
                 run_action(win_id, action);
@@ -2556,6 +2593,8 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
                 push_popup(win_id);
             } else if role == Role::Menu {
                 push_menu(win_id);
+            } else if role == Role::Command {
+                crate::cmdbar::ready(win_id);
             } else {
                 mark_dirty(win_id);
             }
@@ -2592,11 +2631,10 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
         "find" => find(win_id, &s("text"), cmd["forward"].as_bool().unwrap_or(true), cmd["next"].as_bool().unwrap_or(false)),
         "find_close" => find_toggle(win_id, false),
         "infobar" => infobar_action(win_id, n("id") as u32, &s("action")),
-        "focus_page" => {
-            if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
-                h.set_focus(1);
-            }
-        }
+        "focus_page" => focus_page(win_id),
+        "command_query" => return crate::cmdbar::query(win_id, &s("text")),
+        "command_pick" => crate::cmdbar::pick(win_id, &s("text"), n("index")),
+        "command_close" => crate::cmdbar::close(win_id, cmd["refocus"].as_bool().unwrap_or(false)),
         "action" => {
             run_action(win_id, &s("name"));
         }

@@ -2,8 +2,17 @@
 
 ## 1.5.0
 
+New:
 * Pop out video: a button appears in the address bar while a video plays; the video then floats above
   your other windows. Also in the menu, on right-click and as Alt+Shift+O. Not for players embedded from another site.
+* Command bar (Ctrl+Shift+P or the main menu): type to jump to an open tab, bookmark, history page or
+  setting, or to run any browser action by name. Anything else is opened as an address or searched.
+
+Fixes:
+* The first letters typed in the address bar after starting Xenon could get lost.
+* Xenon's menus work with the keyboard (arrows, Enter, shortcuts) from the first time they open.
+* Closing one of several windows after using a menu in it could crash Xenon.
+* The address bar no longer suggests tabs of private windows in normal windows, or the other way round.
 
 ## 1.4.0 (2026-12-20)
 

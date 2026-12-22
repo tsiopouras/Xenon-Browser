@@ -5,6 +5,7 @@
 //! renderer, GPU, utility) enters here.
 
 pub mod app;
+pub mod cmdbar;
 pub mod ext;
 pub mod inject;
 pub mod pages;

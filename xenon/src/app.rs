@@ -244,6 +244,7 @@ wrap_browser_process_handler! {
             }
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
+            on_ui_delayed(60_000, shell::usage::watch_limit);
             on_ui_delayed(30_000, crate::update::auto);
             if std::env::args().any(|a| a == "--update-failed") {
                 update_failed();

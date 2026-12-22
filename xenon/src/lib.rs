@@ -18,7 +18,6 @@ pub mod shortcuts;
 pub mod store;
 pub mod vault;
 pub mod tor;
-pub mod usage;
 pub mod update;
 pub mod vpn;
 pub mod winintegration;

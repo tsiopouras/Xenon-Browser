@@ -13,7 +13,7 @@ export default function Hero() {
           <span style={{ fontWeight: 700 }}>without the weight.</span>
         </h1>
         <p className="rise" style={{ animationDelay: '0.25s', margin: '24px auto 0', maxWidth: '440px', fontFamily: body, fontSize: '16px', lineHeight: 1.65, color: C.muted }}>
-          A Chromium browser with a Rust core. Half the memory of Chrome, nothing sent home.
+          A Chromium browser with a Rust core. Lighter than Chrome, nothing sent home.
         </p>
         <div className="rise" style={{ animationDelay: '0.35s', marginTop: '36px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px' }}>
           <a href={DOWNLOAD_URL} className="btn" style={{ padding: '14px 26px', borderRadius: '999px', background: '#fff', color: C.bg, textDecoration: 'none', fontFamily: body, fontWeight: 600, fontSize: '14px' }}>

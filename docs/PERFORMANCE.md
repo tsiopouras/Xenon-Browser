@@ -3,14 +3,21 @@
 ## Measured
 
 Linux harness: Xvfb, software rendering, 4 vCPU, the same code as Windows. Fresh profiles.
-Memory is the summed PSS of all processes (`/proc/<pid>/smaps_rollup`): one tab read 18 s after start,
-five tabs read 15 s after opening four local pages next to the start page. Each figure was repeated
-and matched within 4 MB.
+Memory is the summed PSS of every process that runs the program's file (`tests/harness/pss.py`, which goes by
+`/proc/<pid>/exe`): one tab read 19 s after start, five tabs read 15 s after opening four local pages next to the
+start page. Two runs each.
 
-| | Xenon 1.2 | Chrome for Testing 158.0.8127.88 |
+| | Xenon 1.5.0 | Chrome for Testing 158.0.8127.88 |
 |---|---|---|
-| 1 tab, idle | 248 MB, 6 processes | ~507 MB, 15 processes |
-| 5 tabs (start page + four pages of one local site) | 264 MB, 7 processes | ~503 MB, 17 processes |
+| 1 tab, idle | 391 and 396 MB, 9 processes | 473 and 477 MB, 15 processes |
+| 5 tabs (start page + four pages of one local site) | 412 and 417 MB, 9 processes | 487 and 490 MB, 17 processes |
+
+That is about 17 % less with one tab and 15 % less with five. Xenon 1.4.0 measured the same way: 427 and 403 MB (one run).
+
+**Correction (2026-12-22):** earlier versions of this page gave 248 and 264 MB, "half of Chrome". The script looked
+for processes by the name they were started with and missed Xenon's main process (about 130 MB) and one more. Chrome
+was counted in full. The figures under "What the lightweight switches bought" come from that script: they leave the
+main process out, so only the differences between them mean something.
 
 These totals include Shields (EasyList, EasyPrivacy, uBlock Origin's lists and scriptlets, malware
 lists), which live in the browser process.

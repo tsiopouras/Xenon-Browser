@@ -18,7 +18,7 @@ export const C = {
   violet: '#B99AEF',
   white: '#FFFFFF',
   muted: 'rgba(222, 214, 240, 0.62)',
-  faint: 'rgba(222, 214, 240, 0.42)',
+  faint: 'rgba(222, 214, 240, 0.56)',
   line: 'rgba(185, 154, 239, 0.14)',
 }
 

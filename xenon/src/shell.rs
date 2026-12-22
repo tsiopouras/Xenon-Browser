@@ -759,9 +759,12 @@ pub fn select_tab(win_id: u32, tab_id: u32) {
     }
     win(win_id, |w| {
         if w.tabs.iter().any(|t| t.id == tab_id) {
-            w.active = tab_id;
-            if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
-                t.last_active = Instant::now();
+            // The tab being left was in use until now: its idle time starts here.
+            let left = std::mem::replace(&mut w.active, tab_id);
+            for id in [left, tab_id] {
+                if let Some(t) = w.tabs.iter_mut().find(|t| t.id == id) {
+                    t.last_active = Instant::now();
+                }
             }
             w.find_open = false;
         }
@@ -894,6 +897,13 @@ pub fn unload_tab(win_id: u32, tab_id: u32) {
     }
 }
 
+/// The page said it is neither playing nor being typed in.
+pub fn unload_if_idle(b: &Browser) {
+    if let Some((w, t)) = tab_of(b) {
+        unload_tab(w, t); // does nothing if it became the active tab meanwhile
+    }
+}
+
 /// Memory saver: unload tabs that have been in the background for a while.
 pub fn unload_idle_tabs() {
     let s = settings::get();
@@ -905,14 +915,18 @@ pub fn unload_idle_tabs() {
                 .flat_map(|w| {
                     w.tabs
                         .iter()
-                        .filter(|t| t.id != w.active && t.view.is_some() && !t.loading && t.last_active.elapsed().as_secs() > limit)
+                        .filter(|t| t.id != w.active && !(w.split_shown && w.split.is_some_and(|(a, b)| t.id == a || t.id == b)))
+                        .filter(|t| t.view.is_some() && !t.loading && t.last_active.elapsed().as_secs() > limit)
                         .map(|t| (w.id, t.id))
                         .collect::<Vec<_>>()
                 })
                 .collect()
         });
-        for (w, t) in candidates {
-            unload_tab(w, t);
+        for (_, t) in candidates {
+            // The page answers (unload_if_idle) unless it plays media or holds unsaved typing.
+            if let Some((_, b)) = tab_browser(t) {
+                crate::inject::ask_idle(&b);
+            }
         }
     }
     on_ui_delayed(60_000, unload_idle_tabs);

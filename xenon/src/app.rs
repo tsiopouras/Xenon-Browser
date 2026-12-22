@@ -340,7 +340,7 @@ wrap_client! {
 
         fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _source_process: ProcessId, message: Option<&mut ProcessMessage>) -> ::std::os::raw::c_int {
             let (Some(b), Some(m)) = (browser, message) else { return 0 };
-            crate::ext::from_renderer(b, frame, m) as i32
+            (crate::inject::from_renderer(b, m) || crate::ext::from_renderer(b, frame, m)) as i32
         }
     }
 }

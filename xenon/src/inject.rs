@@ -22,6 +22,15 @@ static VERSION: AtomicU64 = AtomicU64::new(1);
 const FP_JS: &str = include_str!("../pages/inject-fp.js");
 pub const CONFIG_KEY: &str = "xenon";
 pub const MSG_CONFIG: &str = "xenon_cfg";
+const MSG_IDLE: &str = "xenon_idle";
+
+/// True when unloading the page would interrupt or lose something.
+/// shortcut: main frame only, and frameworks that mirror typing into the value attribute look unchanged;
+/// track input events per frame if that loses someone's text.
+const BUSY_JS: &str = "navigator.mediaSession?.playbackState==='playing'\
+||[...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.muted)\
+||[...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue)\
+||[...document.querySelectorAll('[contenteditable]')].some(e=>e.isContentEditable&&e.innerText.trim())";
 
 // ---------------------------------------------------------------- Browser process
 
@@ -83,6 +92,22 @@ pub fn refresh_if_stale(b: &Browser) {
     if sent.is_some_and(|s| s < v) {
         refresh(b);
     }
+}
+
+/// Ask a background page whether it can be unloaded; the answer comes back in `from_renderer`.
+pub fn ask_idle(b: &Browser) {
+    if let (Some(f), Some(mut msg)) = (b.main_frame(), process_message_create(Some(&cs(MSG_IDLE)))) {
+        f.send_process_message(ProcessId::RENDERER, Some(&mut msg));
+    }
+}
+
+/// Browser process: a page answered `ask_idle` (busy pages do not answer).
+pub fn from_renderer(b: &Browser, m: &ProcessMessage) -> bool {
+    let idle = us(&m.name()) == MSG_IDLE;
+    if idle {
+        crate::shell::unload_if_idle(b);
+    }
+    idle
 }
 
 thread_local! {
@@ -191,6 +216,18 @@ wrap_render_process_handler! {
                 let text = m.argument_list().map(|a| us(&a.string(0))).unwrap_or_default();
                 if let Ok(cfg) = serde_json::from_str::<J>(&text) {
                     remember(b.identifier(), cfg);
+                }
+                return 1;
+            }
+            if name == MSG_IDLE {
+                let Some(f) = frame else { return 1 };
+                let Some(ctx) = f.v8_context() else { return 1 };
+                let (mut ret, mut exc) = (None, None);
+                let ran = ctx.eval(Some(&cs(BUSY_JS)), Some(&cs("xenon://idle")), 1, Some(&mut ret), Some(&mut exc)) == 1;
+                if ran && ret.is_some_and(|v: V8Value| v.is_bool() == 1 && v.bool_value() == 0) {
+                    if let Some(mut msg) = process_message_create(Some(&cs(MSG_IDLE))) {
+                        f.send_process_message(ProcessId::BROWSER, Some(&mut msg));
+                    }
                 }
                 return 1;
             }

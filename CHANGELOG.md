@@ -23,6 +23,10 @@ Helium-style extras:
 * Optional: Ctrl+Tab goes to the last used tab.
 * Tab menu: Close tabs to the left, Unload to free memory.
 
+Fixes:
+* Unload inactive tabs: idle time now counts from when you leave a tab, not from when you opened it, and
+  both halves of a split view stay loaded. Tabs that play sound or hold unsaved typing are kept.
+
 ## 1.3.0 (2026-12-20)
 
 New:

@@ -177,6 +177,7 @@ class Browser : Activity() {
         val secure = t.url.startsWith("https://")
         address.text = if (t.isStart) "Search or enter address" else host(t.url)
         address.setTextColor(if (t.isStart) ui.muted else ui.fg)
+        address.ellipsize = if (t.isStart) TextUtils.TruncateAt.END else TextUtils.TruncateAt.START
         lock.setImageDrawable(ui.icon(if (t.isStart) Icon.FIND else if (secure) Icon.SHIELD else Icon.GLOBE, if (t.isStart || secure) ui.muted else ui.bad, 16))
         (address.parent as View).contentDescription = if (t.isStart) "Search or enter address" else "Address: ${host(t.url)}${if (secure) "" else ", not secure"}"
         progress.visibility = if (t.progress < 100 && !t.isStart) View.VISIBLE else View.INVISIBLE
@@ -185,14 +186,14 @@ class Browser : Activity() {
 
     /** A new tab: the time, and the bookmarks. */
     private fun start() = ScrollView(this).apply {
-        isFillViewport = true
+        isFillViewport = true; defaultFocusHighlightEnabled = false
         addView(LinearLayout(this@Browser).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM; setPadding(ui.dp(8), ui.dp(48), ui.dp(8), ui.dp(16))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(ui.dp(8), ui.dp(48), ui.dp(8), ui.dp(16))
             if (ui.private) {
                 addView(ui.heading("Private tabs"))
                 addView(ui.text("Xenon keeps no history, cookies or searches from these tabs once you close them. Sites and your network can still see you.", 15, ui.muted).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24)) })
             } else {
-                addView(TextClock(this@Browser).apply { textSize = 56f; typeface = Typeface.create("sans-serif-black", Typeface.NORMAL); setTextColor(ui.fg); letterSpacing = -.04f })
+                addView(TextClock(this@Browser).apply { textSize = 56f; typeface = Typeface.create("sans-serif-black", Typeface.NORMAL); setTextColor(ui.fg); letterSpacing = -.04f; gravity = Gravity.CENTER })
                 addView(Space(this@Browser), LinearLayout.LayoutParams(0, ui.dp(40)))
                 Store.bookmarks().take(6).forEach { p -> addView(ui.row(p.title.ifEmpty { host(p.url) }, host(p.url)) { go(p.url) }) }
             }
@@ -213,7 +214,7 @@ class Browser : Activity() {
     private fun showAddress(): Unit = sheet("Search or enter address") {
         val field = EditText(this@Browser).apply {
             setText(tab.url); setTextColor(ui.fg); setHintTextColor(ui.muted); hint = "Search or enter address"; textSize = 17f; background = ui.round(ui.card, 24); setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(12))
-            minHeight = ui.dp(52); isSingleLine = true; setSelectAllOnFocus(true)
+            isSingleLine = true; minHeight = ui.dp(52); setSelectAllOnFocus(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             // Keyboards learn from what is typed, except here.
             imeOptions = EditorInfo.IME_ACTION_GO or if (ui.private) EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING else 0
@@ -298,7 +299,7 @@ class Browser : Activity() {
             gravity = Gravity.CENTER_VERTICAL; setPadding(ui.dp(16), 0, ui.dp(4), 0)
             addView(LinearLayout(this@Browser).apply { orientation = LinearLayout.VERTICAL; addView(ui.text("Text size on pages")); addView(ui.text("${Store.textZoom}%, on top of your phone's own setting", 14, ui.muted)) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             fun size(by: Int) { Store.textZoom = (Store.textZoom + by).coerceIn(80, 250); Tabs.all.forEach { it.web?.settings?.textZoom = (Store.textZoom * resources.configuration.fontScale).toInt() }; showSettings() }
-            addView(ui.button(Icon.TEXT, "Smaller text", 52) { size(-10) }.apply { scaleX = .8f; scaleY = .8f })
+            addView(ui.button(Icon.TEXT, "Smaller text", 52) { size(-10) }.apply { setImageDrawable(ui.icon(Icon.TEXT, size = 17)) })
             addView(ui.button(Icon.TEXT, "Larger text", 52) { size(10) })
         })
         item("Delete history and cookies", "Signs you out of websites") {

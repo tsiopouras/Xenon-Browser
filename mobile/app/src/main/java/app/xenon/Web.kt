@@ -58,11 +58,14 @@ private val PAGE_JS = """(() => {
 
 val canPrivate get() = isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 
-/** What private tabs left behind: at the last one's end, and at start in case the app was killed. */
+/**
+ * What private tabs left behind: at the last one's end, and at start in case the app was killed.
+ * Asking for profiles loads the whole web engine, so only when there were private tabs.
+ */
 fun forgetPrivate() {
-    if (!canPrivate) return
+    if (!Store.on("private_used", false)) return
     val store = ProfileStore.getInstance()
-    if (runCatching { store.deleteProfile(PRIVATE) }.isSuccess) return
+    if (runCatching { store.deleteProfile(PRIVATE) }.isSuccess) return Store.set("private_used", false)
     // In use since the app started, so it can only be emptied now and deleted next time.
     store.getProfile(PRIVATE)?.run { cookieManager.removeAllCookies(null); webStorage.deleteAllData(); geolocationPermissions.clearAll() }
 }
@@ -71,7 +74,7 @@ fun forgetPrivate() {
 fun Browser.newWeb(tab: Tab): WebView {
     val dark = Store.on("dark_pages", false) || ui.dark
     val web = WebView(ContextThemeWrapper(this, if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar))
-    if (tab.private) WebViewCompat.setProfile(web, PRIVATE)
+    if (tab.private) { Store.set("private_used", true); WebViewCompat.setProfile(web, PRIVATE) }
     web.settings.apply {
         javaScriptEnabled = true; domStorageEnabled = true
         useWideViewPort = true; loadWithOverviewMode = true

@@ -19,7 +19,7 @@ class Tab(var url: String, var title: String, val private: Boolean) {
     var startScript: androidx.webkit.ScriptHandler? = null
 
     val isStart get() = url.isEmpty()
-    val name get() = title.ifEmpty { if (isStart) "New tab" else host(url) }
+    val name get() = title.ifEmpty { if (isStart) "Start page" else host(url) }
 
     companion object { private var last = 0 }
 }

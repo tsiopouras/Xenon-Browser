@@ -120,7 +120,9 @@ class Sheet(private val host: FrameLayout, private val ui: Ui, name: String, pri
     val foot = LinearLayout(ui.c).apply { orientation = LinearLayout.VERTICAL }
     private val scrim = View(ui.c).apply { setBackgroundColor(0x80000000.toInt()); contentDescription = "Close"; setOnClickListener { close() } }
     private val panel = LinearLayout(ui.c).apply {
-        orientation = LinearLayout.VERTICAL; isClickable = true
+        orientation = LinearLayout.VERTICAL
+        // Taps between the rows stay here. Not "clickable": screen readers would stop on it.
+        @Suppress("ClickableViewAccessibility") setOnTouchListener { _, _ -> true }
         background = GradientDrawable().apply { setColor(ui.bg); val r = ui.dp(22).toFloat(); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         addView(ScrollView(ui.c).apply { addView(list); isFillViewport = false }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
         addView(foot)

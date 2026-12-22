@@ -32,7 +32,7 @@ dependencies {
 // The desktop's filter lists and reader mode, not copies of them in the repository.
 val shared by tasks.registering(Copy::class) {
     from("../../lists") { into("lists") }
-    from("../../xenon/pages") { include("Readability.js", "reader.js") }
+    from("../../xenon/pages") { include("Readability.js", "reader.js", "listen.js") }
     into("src/main/assets/shared")
 }
 tasks.named("preBuild") { dependsOn(shared) }

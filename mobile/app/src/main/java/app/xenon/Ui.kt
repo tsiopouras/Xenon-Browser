@@ -32,6 +32,7 @@ object Icon {
     const val PLUS = "M8 3.5v9M3.5 8h9"
     const val PRIVATE = "M2.5 8.5h11M4.5 8.5l1-4.5h5l1 4.5M6.5 11a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 1 1 3.2 0M12.7 11a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 1 1 3.2 0"
     const val FIND = "M11 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M10 10l3.5 3.5"
+    const val LISTEN = "M3 6.5h2.5L9 3.5v9L5.5 9.500H3zM11.300 6a3 3 0 0 1 0 4M12.800 4.200a5.500 5.500 0 0 1 0 7.600"
     const val READER = "M3 3.5h10M3 6.5h10M3 9.5h10M3 12.5h6"
     const val DARK = "M13 9.5A5.5 5.5 0 1 1 6.5 3a4.3 4.3 0 0 0 6.5 6.5z"
     const val SHIELD = "M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z"

@@ -25,6 +25,7 @@ import kotlin.math.abs
 /** The whole app: pages, one bar at the bottom, and sheets that come up from it. */
 class Browser : Activity() {
     lateinit var ui: Ui
+    val listen = Listen(this)
     private lateinit var root: FrameLayout
     private lateinit var pages: FrameLayout
     private lateinit var bar: LinearLayout
@@ -274,6 +275,7 @@ class Browser : Activity() {
             val h = host(t.url); val on = Store.shieldsOn(h); val n = Core.blocked(t.id)
             item("Block ads and trackers here", if (on) "$n blocked on this page" else "Off for $h", Icon.SHIELD, on) { Store.setShields(h, !on); web?.reload() }
             item(if (t.reader == 2) "Leave reader mode" else "Reader mode", null, Icon.READER) { toggleReader(t) }
+            item("Listen", null, Icon.LISTEN) { listen.toggle(t) }
             item("Find in page", null, Icon.FIND) { find() }
         }
         val dark = Store.on("dark_pages", false)
@@ -437,7 +439,7 @@ class Browser : Activity() {
     override fun onPause() { super.onPause(); tab.web?.onPause(); CookieManager.getInstance().flush(); Tabs.save() }
     override fun onResume() { super.onResume(); tab.web?.onResume() }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) Tabs.all.filter { it !== tab }.forEach(::unload) }
-    override fun onDestroy() { super.onDestroy(); Tabs.all.forEach(::unload) }
+    override fun onDestroy() { super.onDestroy(); listen.end(); Tabs.all.forEach(::unload) }
 
     private companion object { const val SearchManager_QUERY = "query" }
 }

@@ -18,7 +18,7 @@ import java.io.ByteArrayInputStream
 import java.util.UUID
 
 /** Under this name pages reach `Reader`; new for every start of the app. */
-private val KEY = "x" + UUID.randomUUID().toString().replace("-", "")
+val KEY = "x" + UUID.randomUUID().toString().replace("-", "")
 private const val PRIVATE = "private"
 
 /**
@@ -29,7 +29,7 @@ private val PAGE_JS = """(() => {
   const x = window.__xenon; delete window.__xenon;
   if (!x) return;
   const tell = o => x.postMessage(JSON.stringify(o));
-  if (window === top) Object.defineProperty(window, '$KEY', {value: t => tell({reader: String(t)})});
+  if (window === top) Object.defineProperty(window, '$KEY', {value: (t, about = 'reader') => tell({[about]: String(t)})});
   const add = css => { if (!css) return; const s = new CSSStyleSheet(); s.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; };
   const seen = new Set(); let added = [document], timer = 0, except = null;
   const scan = () => {
@@ -96,6 +96,7 @@ fun Browser.newWeb(tab: Tab): WebView {
             val o = runCatching { JSONObject(m.data ?: "") }.getOrNull() ?: return@addWebMessageListener
             when {
                 o.has("reader") -> if (mainFrame) onReader(tab, o.getString("reader"))
+                o.has("listen") -> if (mainFrame) listen.on(o.getString("listen"))
                 o.has("hello") -> Core.cosmetic("$origin/")?.let { reply.postMessage(JSONObject(it).apply { remove("script") }.toString()) }
                 else -> Core.generic(o.toString()).takeIf { it.isNotEmpty() }?.let { reply.postMessage(JSONObject().put("css", it).toString()) }
             }
@@ -219,8 +220,10 @@ fun Browser.openOutside(url: String) {
 fun Browser.toggleReader(tab: Tab) {
     val web = tab.web ?: return
     if (tab.reader == 2) return web.evaluateJavascript("document.querySelector('html>xenon-reader')?.dispatchEvent(new CustomEvent('xenon',{detail:''}))", null)
-    val read = { name: String -> assets.open("shared/$name").bufferedReader().use { it.readText() } }
     val prefs = JSONObject().put("theme", "auto").put("size", (19 * resources.configuration.fontScale).toInt().coerceIn(14, 32)).put("width", 1).put("sans", false)
         .put("dark", ui.dark).put("accent", if (ui.dark) "#98A2FF" else "#4A5AEF").put("still", ui.still)
-    web.evaluateJavascript("(()=>{let module;${read("Readability.js")}\nreturn (${read("reader.js")})})()(t=>window['$KEY'](t),${JSONObject.quote(prefs.toString())})", null)
+    web.evaluateJavascript("(()=>{let module;${shared("Readability.js")}\nreturn (${shared("reader.js")})})()(t=>window['$KEY'](t),${JSONObject.quote(prefs.toString())})", null)
 }
+
+/** A script the phone shares with the desktop. */
+fun Browser.shared(name: String) = assets.open("shared/$name").bufferedReader().use { it.readText() }

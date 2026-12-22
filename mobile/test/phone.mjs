@@ -69,6 +69,12 @@ await part('Reader mode, find, dark pages', async () => {
   await tap('Menu'); await tap('Find in page'); type('warehouses'); await sleep(1200); shot('05-find'); ck('counts', nodes().some(n => /^1 of \d+/.test(n.name || ''))); await tap('Close find');
   await tap('Menu'); await tap('Dark pages'); await sleep(2500); shot('06-dark-page'); ck('still on the page', await ev('/ads.html', 'document.title'), 'Harbour story'); await tap('Menu'); await tap('Dark pages'); await sleep(1500);
 });
+await part('Listen', async () => {
+  await tap('Menu'); await tap('Listen'); const mark = () => ev('/ads.html', "[...(CSS.highlights.get('xenon-listen')||[])].map(String).join('|')");
+  const first = await until(mark, 25000); ck('reads and marks the sentence', !!first); shot('06b-listen'); say('   ' + first);
+  ck('goes on to the next one', !!(await until(async () => { const m = await mark(); return m && m !== first; }, 30000)));
+  await tap('Menu'); await tap('Listen'); await sleep(900); ck('same button ends it', await mark(), '');
+});
 await part('Tabs and private tabs', async () => {
   await go(SITE + '/set.html', '/set.html'); await go(SITE + '/two.html', '/two.html'); ck('cookies work', await ev('/two.html', 'c.textContent'), 'who=me');
   await tap('Tabs,'); await tap('New tab'); await tap('Tabs,'); shot('07-tabs'); ck('two tabs', nodes().filter(n => n.name?.startsWith('Close ')).length, 2);

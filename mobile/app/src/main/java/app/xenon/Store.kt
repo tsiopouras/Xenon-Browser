@@ -55,6 +55,8 @@ object Store {
     var textZoom: Int
         get() = prefs.getInt("text_zoom", 100)
         set(v) = prefs.edit().putInt("text_zoom", v).apply()
+    var listenRate get() = prefs.getFloat("listen_rate", 1f); set(v) = prefs.edit().putFloat("listen_rate", v).apply()
+    var listenVoice get() = prefs.getString("listen_voice", "")!!; set(v) = prefs.edit().putString("listen_voice", v).apply()
     var tabs: String
         get() = prefs.getString("tabs", "[]")!!
         set(v) = prefs.edit().putString("tabs", v).apply()

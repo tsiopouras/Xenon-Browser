@@ -67,7 +67,7 @@ pub fn open(win_id: u32, url: &str) {
         return shell::navigate(win_id, url);
     }
     let Some(kind) = shell::window_kind(win_id) else { return };
-    if let Some(view) = shell::new_page_view(win_id, kind, url) {
+    if let Some(view) = shell::new_page_view(win_id, kind, shell::page_account(win_id), url) {
         open_view(win_id, view, url);
     }
 }
@@ -89,6 +89,7 @@ pub fn open_view(win_id: u32, view: BrowserView, url: &str) {
     let Some(page) = page else { return shell::close_overlay(&back.0, &back.1) };
     let mut tab = crate::shell::Tab::new(id, url, "");
     tab.view = Some(view);
+    tab.acct = shell::page_account(win_id);
     shell::win(win_id, |w| {
         let active = w.active;
         w.find_open = false;
@@ -107,7 +108,7 @@ pub fn sync(win_id: u32) {
     let Some((area, list)) = shell::win(win_id, |w| {
         let active = w.active;
         let list: Vec<Item> = w.tabs.iter().filter_map(|t| t.peek.as_ref().map(|p| (t.id == active, p.shown, p.full, p.page.clone(), p.back.clone()))).collect();
-        (w.content.as_ref().filter(|_| !list.is_empty()).map(|c| c.bounds()), list)
+        (if list.is_empty() { None } else { w.page_area() }, list)
     }) else {
         return;
     };

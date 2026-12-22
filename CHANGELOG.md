@@ -25,6 +25,23 @@ New:
 * Reader mode: a button in the address bar, F9 or the main menu shows just the article (title, author, text, images,
   code, tables) over the page. Text size, width, font and colours (like Xenon, light, sepia, dark) are remembered. Esc goes back to
   the page as you left it. Videos and embedded players are left out.
+* Private translation: whole pages, translated on your PC with Mozilla's engine from Firefox. The page is never sent
+  anywhere. Each language is downloaded once (14 to 38 MB, 58 languages to and from English, others go through English), after asking. Use
+  the button in the address bar, which appears on pages in another language, or Alt+Shift+L.
+* Accounts: right-click a tab and choose Open in account to be signed in to the same site twice, side by side. Each
+  account has its own cookies and saved data; links and previews opened from its tabs stay in it. Rename or remove
+  them in Settings › Privacy.
+* Tab usage (Shift+Esc, or main menu › More tools): the memory and processor use of every open tab and of Xenon as a
+  whole, with Unload and Close buttons. Tabs that share a process share one figure.
+* Memory limit (Settings › Performance, off by default): above 1, 2, 4 or 8 GB, Xenon unloads unused tabs one by one, the
+  longest unused first, to stay near it. Tabs on screen, used in the last minute, playing, or holding typed text stay.
+* Side panel (Alt+Shift+B; right-click a tab or link, or main menu › More tools): keep a chat, music or notes site open
+  in a narrow column beside your tabs. Drag its edge to resize it. A closed panel's page unloads after 3 minutes unless
+  it plays sound, holds typed text, or you chose Keep running.
+* Tidy old tabs (off by default, Settings › Tabs): tabs not opened for a day, 3 days, a week or a month are closed
+  and kept under History › Tidied tabs. Pinned and grouped tabs and pages with unsaved typing stay.
+* Mouse gestures (off by default, Settings › Mouse gestures): hold the right button, drag and release to go back or
+  forward, open, close, reload or reopen a tab. Each can be changed; hold Shift, or list a site, to leave the right button to the page.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.

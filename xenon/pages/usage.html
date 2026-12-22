@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Tab usage</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css">
+<style>
+.num{width:76px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.cpu{width:58px;color:var(--muted)}
+.li .acts{opacity:1;width:132px;justify-content:flex-end;flex:none}
+.ttl{background:none;border:0;padding:0;text-align:left;border-radius:4px}
+.ttl:hover{text-decoration:underline}
+.shared{padding-left:38px}
+.shared-head{color:var(--muted)}
+.rest{border-top:1px solid var(--line);border-radius:0;margin-top:8px;padding-top:14px}
+.rest:hover{background:none}
+#note{font-size:12.5px;margin-top:18px}
+</style></head>
+<body>
+<div class="page">
+  <div class="head"><h1>Tab usage</h1><span id="total" class="num" style="width:auto;font-size:15px"></span></div>
+  <div class="tools"><span class="muted" id="sub"></span><button id="limit" class="link" style="margin-left:auto"></button></div>
+  <div id="list"><div class="empty">Measuring…</div></div>
+  <p class="muted" id="note">Memory that belongs to each page alone; your system's task manager counts a little differently. Tabs of one site can share a process and so one figure. 100% is one processor core.</p>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const $ = id => document.getElementById(id);
+const api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+api('state').then(s => { document.documentElement.dataset.theme = s.settings.force_dark_pages ? "dark" : s.settings.theme; if (s.settings.accent) document.documentElement.style.setProperty('--accent', s.settings.accent); });
+const mem = b => !b ? '…' : b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + ' GB' : Math.round(b / 2 ** 20) + ' MB';
+const nums = g => `<span class="num">${mem(g.memory)}</span><span class="num cpu">${Math.round(g.cpu)}%</span>`;
+const host = u => { try { const x = new URL(u); return x.protocol === 'xenon:' ? 'Xenon' : x.host.replace(/^www\./, ''); } catch (e) { return u; } };
+const acts = t => `<div class="acts">${t.idle ? `<button class="btn-ghost" data-do="unload" data-id="${t.id}" aria-label="Unload ${esc(t.title)}" title="Free its memory; it reloads when you return to it">Unload</button>` : '<span class="muted" style="padding:4px 8px">In use</span>'}<button class="btn-ghost" data-do="close" data-id="${t.id}" aria-label="Close ${esc(t.title)}">Close</button></div>`;
+const row = (t, figures, cls = '') => `<div class="li ${cls}">${/^data:image\//.test(t.icon) ? `<img class="ic" src="${esc(t.icon)}" alt="">` : `<span class="mono">${esc(host(t.url)[0] || '?')}</span>`}<div class="main"><button class="ttl" data-do="show" data-id="${t.id}" title="${esc(t.url)}">${esc(t.title)}</button><span class="sub">${esc([host(t.url), t.ws].filter(Boolean).join(' · '))}</span></div>${figures}${acts(t)}</div>`;
+let order = [], timer, running = false;
+const key = g => g.tabs[0].id;
+function draw(r) {
+  if (!r.ready) return;
+  // Rows keep their places while the pointer or keyboard is among them, so a click never lands on another tab.
+  const list = $('list'), held = list.matches(':hover') || list.contains(document.activeElement);
+  const at = g => { const i = order.indexOf(key(g)); return i < 0 ? 1e9 : i; };
+  r.groups.sort((a, b) => held ? at(a) - at(b) : b.memory - a.memory);
+  order = r.groups.map(key);
+  const f = document.activeElement?.dataset;
+  list.innerHTML = r.groups.map(g => g.tabs.length < 2 ? row(g.tabs[0], nums(g))
+    : `<div class="li shared-head"><div class="main">${g.tabs.length} tabs sharing one process</div>${nums(g)}<div class="acts"></div></div>` + g.tabs.map(t => row(t, '', 'shared')).join('')).join('')
+    + `<div class="li rest"><div class="main"><span>Everything else</span><span class="sub">Xenon itself, graphics, network, extensions, embedded frames, tabs not listed here</span></div>${nums(r.other)}<div class="acts"></div></div>`;
+  if (f?.id) list.querySelector(`[data-do="${f.do}"][data-id="${f.id}"]`)?.focus();
+  $('total').textContent = `${mem(r.memory)} · ${Math.round(r.cpu)}% CPU`;
+  $('sub').textContent = r.unloaded ? `${r.unloaded} unloaded ${r.unloaded === 1 ? 'tab uses' : 'tabs use'} no memory` : '';
+  $('limit').textContent = r.limit_gb ? `Memory limit: ${r.limit_gb} GB` : 'Set a memory limit';
+}
+// Asks only while the page is on screen; Xenon stops measuring when nobody asks.
+async function tick() {
+  clearTimeout(timer);
+  if (running || document.hidden) return;
+  running = true;
+  let ready = false;
+  try { const r = await api('action/usage', {}); ready = r.ready; draw(r); } finally { running = false; }
+  clearTimeout(timer);
+  timer = setTimeout(tick, ready ? 2000 : 500);
+}
+document.addEventListener('visibilitychange', tick);
+$('list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-do]');
+  if (!b) return;
+  const tab = +b.dataset.id, name = b.closest('.li').querySelector('.ttl').textContent;
+  let what = b.dataset.do;
+  if (what === 'unload') {
+    const r = await api('action/usage_act', {tab, what: 'ask'});
+    if (!r.busy || !confirm(`“${name}” is playing something or holds text you typed. Unload it anyway?`)) return tick();
+  }
+  const r = await api('action/usage_act', {tab, what});
+  if (r.error) { $('toast').textContent = r.error; $('toast').classList.add('show'); setTimeout(() => $('toast').classList.remove('show'), 2200); }
+  setTimeout(tick, 300);
+});
+$('limit').onclick = () => location.href = 'xenon://settings/#performance';
+tick();
+</script>
+</body>
+</html>

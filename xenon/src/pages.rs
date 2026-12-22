@@ -14,6 +14,7 @@ const LOGO: &str = include_str!("../pages/logo.svg");
 const UI: &str = include_str!("../pages/ui.html");
 const POPUP: &str = include_str!("../pages/popup.html");
 const MENU: &str = include_str!("../pages/menu.html");
+const PANEL: &str = include_str!("../pages/panel.html");
 const PEEK: &str = include_str!("../pages/peek.html");
 const COMMAND: &str = include_str!("../pages/command.html");
 const CRASHED: &str = include_str!("../pages/crashed.html");
@@ -23,6 +24,7 @@ const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
 const WELCOME: &str = include_str!("../pages/welcome.html");
 const TOR: &str = include_str!("../pages/tor.html");
+const USAGE: &str = include_str!("../pages/usage.html");
 const HISTORY: &str = include_str!("../pages/history.html");
 const BOOKMARKS: &str = include_str!("../pages/bookmarks.html");
 const DOWNLOADS: &str = include_str!("../pages/downloads.html");
@@ -89,6 +91,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
         ("ui", "menu") => page(MENU),
         ("ui", "peek") => page(PEEK),
+        ("ui", "panel") => page(PANEL),
         ("ui", "command") => Reply { favicons: true, ..page(COMMAND) },
         ("start" | "newtab", "") => Reply { favicons: true, ..page(START) },
         ("settings", "") => page(SETTINGS),
@@ -99,6 +102,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("crashed", "") => page(CRASHED),
         ("insecure", "") => page(INSECURE),
         ("extensions", "") => Reply { favicons: true, ..page(EXTENSIONS) },
+        ("usage", "") => page(USAGE),
         ("history", "") => page(HISTORY),
         ("bookmarks", "") => page(BOOKMARKS),
         ("downloads", "") => page(DOWNLOADS),
@@ -257,6 +261,7 @@ fn state(browser_id: i32) -> J {
         // Private windows never show what was browsed in normal windows.
         s.top_sites.clear();
         s.forget_sites.clear();
+        s.accounts.clear();
     }
     let (ads, trackers, malware) = shields::totals();
     let tor_status = match tor::status() {
@@ -283,6 +288,7 @@ fn state(browser_id: i32) -> J {
         "default_browser": { "supported": cfg!(windows), "is_default": winintegration::is_default(), "registered": winintegration::is_registered() },
         "shortcuts": shortcut_rows,
         "actions": actions,
+        "gestures": crate::gestures::rows(&s),
         "bookmarks": bar,
         "browsers": browser_sources().into_iter().map(|b| b.0).collect::<Vec<_>>(),
         "profiles": profiles(),
@@ -302,14 +308,16 @@ fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
     if (old.list_ads, old.list_trackers, old.list_malware, old.list_cookies, &old.custom_rules) != (new.list_ads, new.list_trackers, new.list_malware, new.list_cookies, &new.custom_rules) {
         shields::reload();
     }
+    crate::gestures::changed(old, new);
     let _ = on_ui_sync(move || {
-        if let Some(ctx) = request_context_get_global_context() {
-            app::apply_prefs(&ctx);
-        }
         for (ctx, kind) in shell::contexts() {
+            if kind == shell::Kind::Normal {
+                app::apply_prefs(&ctx);
+            }
             crate::https_only::apply(&ctx, kind);
         }
         shell::refresh_all();
+        shell::usage::watch_limit();
     });
     if new.check_updates && !old.check_updates {
         app::on_ui(update::auto);
@@ -346,30 +354,13 @@ fn clear_data(kinds: &[String], since: u64) -> J {
     let cookies = has("cookies");
     let cache = has("cache");
     let _ = on_ui_sync(move || {
-        if cookies {
-            if let Some(cm) = cookie_manager_get_global_manager(None) {
-                if since == 0 {
-                    cm.delete_cookies(None, None, None);
-                } else {
-                    for o in &origins {
-                        cm.delete_cookies(Some(&cs(o)), None, None);
-                    }
-                }
-            }
-        }
-        // Cache and site storage are cleared through Chromium's DevTools protocol on a normal tab.
-        if let Some(h) = shell::any_normal_browser().and_then(|b| b.host()) {
-            if cache {
-                h.execute_dev_tools_method(0, Some(&cs("Network.clearBrowserCache")), None);
-            }
+        for a in std::iter::once(0).chain(crate::accounts::ids()) {
             if cookies {
-                for o in &origins {
-                    if let Some(d) = dictionary_value_create() {
-                        d.set_string(Some(&cs("origin")), Some(&cs(o)));
-                        d.set_string(Some(&cs("storageTypes")), Some(&cs("all")));
-                        h.execute_dev_tools_method(0, Some(&cs("Storage.clearDataForOrigin")), Some(&mut d.clone()));
-                    }
-                }
+                let sites = (since > 0).then(|| origins.iter().filter_map(|o| crate::forget::site_of(o)).collect());
+                crate::forget::wipe(a, sites, origins.clone(), |_| ());
+            }
+            if cache {
+                crate::accounts::with(a, |ctx| ctx.clear_http_cache(Some(&mut crate::accounts::Ignore::new())));
             }
         }
     });
@@ -453,6 +444,17 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             });
         }
         "translate_remove" => crate::translate::remove(&s("pair")),
+        "account_new" => {
+            crate::accounts::create();
+        }
+        "account_rename" => {
+            let (a, name) = (id("id") as u32, s("name"));
+            let _ = on_ui_sync(move || crate::accounts::rename(a, &name));
+        }
+        "account_remove" => {
+            let a = id("id") as u32;
+            let _ = on_ui_sync(move || crate::accounts::remove(a));
+        }
         "forget_remove" => crate::forget::remove(&s("site")),
         "remove_permission" => {
             let origin = s("origin");
@@ -490,11 +492,27 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             };
             winintegration::open_path(&p)?;
         }
+        // ---- tab usage
+        "usage" => return Ok(on_ui_sync(move || shell::usage::report(browser_id)).unwrap_or_default()),
+        "usage_act" => {
+            let (tab, what) = (id("tab") as u32, s("what"));
+            let ask = what == "ask";
+            if !on_ui_sync(move || shell::usage::act(browser_id, tab, &what)).unwrap_or(false) {
+                return Err("That tab is gone".into());
+            }
+            if ask {
+                // A page that is playing or holds typing does not answer.
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                return Ok(json!({ "busy": on_ui_sync(move || shell::usage::is_loaded(tab)) }));
+            }
+        }
         // ---- history
         "history" => {
             let list = store::history_search(&s("q"), arg["limit"].as_u64().unwrap_or(300) as usize);
             return Ok(json!(list));
         }
+        "tidied" => return Ok(json!(store::tidied())),
+        "tidied_remove" => store::tidied_remove(arg["url"].as_str().map(|u| (u, arg["ts"].as_u64().unwrap_or(0)))),
         "history_delete" => {
             let items: Vec<(String, u64)> = arg["items"].as_array().into_iter().flatten().map(|i| (i["url"].as_str().unwrap_or("").to_string(), i["ts"].as_u64().unwrap_or(0))).collect();
             store::history_delete(&items);
@@ -694,7 +712,7 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
             // Only the window UI pages may drive windows.
             let role = on_ui_sync(move || shell::find_browser(browser_id).map(|x| x.1)).flatten();
             match role {
-                Some(shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
+                Some(shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack | shell::Role::SideBar) => json_reply(on_ui_sync(move || shell::ui_command(browser_id, &arg)).unwrap_or(J::Null)),
                 _ => error(403, "forbidden"),
             }
         }

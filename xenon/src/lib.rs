@@ -9,6 +9,7 @@ pub mod cmdbar;
 pub mod ext;
 pub mod forget;
 pub mod https_only;
+pub mod gestures;
 pub mod inject;
 pub mod pages;
 pub mod peek;
@@ -18,7 +19,9 @@ pub mod settings;
 pub mod shell;
 pub mod shields;
 pub mod shortcuts;
+pub mod accounts;
 pub mod store;
+pub mod tidy;
 pub mod vault;
 pub mod tor;
 pub mod update;
@@ -152,8 +155,9 @@ pub fn run(sandbox_info: *mut u8) -> i32 {
     ext::init(&root);
 
     let chromium_root = root.join("Chromium");
+    accounts::init(chromium_root.clone());
     if settings::get().clear_on_exit {
-        clear_site_data(&chromium_root.join("Default"));
+        accounts::dirs().into_iter().chain([chromium_root.join("Default")]).for_each(|d| clear_site_data(&d));
     }
     let settings = Settings {
         no_sandbox: 0,

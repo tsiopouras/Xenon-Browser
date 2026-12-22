@@ -412,18 +412,27 @@ pub fn save(tabs: &[Tab], active: u32, s: &Spaces, groups: &[Group]) -> J {
     let tabs: Vec<&Tab> = tabs.iter().filter(|t| !t.url.is_empty()).collect();
     let index = |id: u32| tabs.iter().position(|t| t.id == id);
     json!({
-        "tabs": tabs.iter().map(|t| json!({"url": t.url, "pinned": t.pinned, "ws": t.ws, "group": t.group})).collect::<Vec<_>>(),
+        "tabs": tabs.iter().map(|t| json!({"url": t.url, "title": t.title, "pinned": t.pinned, "ws": t.ws, "group": t.group, "used": t.used, "acct": t.acct})).collect::<Vec<_>>(),
         "active": index(active).unwrap_or(0),
+        "saved": store::now(),
         "workspaces": s.list.iter().map(|x| json!({"id": x.id, "name": x.name, "color": x.color, "active": index(x.active)})).collect::<Vec<_>>(),
         "groups": groups.iter().filter(|g| tabs.iter().any(|t| t.group == g.id)).map(Group::save).collect::<Vec<_>>(),
     })
 }
 
 /// A window read from session.json (files from before workspaces have only url and pinned).
-type SavedTab = (String, bool, u32, u32);
+#[derive(Default)]
+struct SavedTab {
+    url: String,
+    title: String,
+    pinned: bool,
+    ws: u32,
+    group: u32,
+    used: u64,
+    acct: u32,
+}
 
 pub struct Saved {
-    /// Address, pinned, workspace, group.
     tabs: Vec<SavedTab>,
     active: usize,
     groups: Vec<Group>,
@@ -454,14 +463,18 @@ impl Saved {
             }
         }
         let group = |j: &J| Some(id(&j["group"])).filter(|i| groups.iter().any(|g| g.id == *i)).unwrap_or(0);
+        let now = store::now();
+        let used = |t: &J| t["used"].as_u64().map_or(now, |u| crate::tidy::used_after_break(u, w["saved"].as_u64().unwrap_or(now), now));
+        let accounts = crate::accounts::ids();
+        let text = |j: &J| j.as_str().unwrap_or("").to_string();
         let tabs: Vec<_> = w["tabs"]
             .as_array()?
             .iter()
-            .map(|t| (t["url"].as_str().unwrap_or("").to_string(), t["pinned"].as_bool().unwrap_or(false), Some(id(&t["ws"])).filter(|x| spaces.has(*x)).unwrap_or(first), group(t)))
-            .filter(|t| !t.0.is_empty())
+            .map(|t| SavedTab { url: text(&t["url"]), title: text(&t["title"]), pinned: t["pinned"].as_bool().unwrap_or(false), ws: Some(id(&t["ws"])).filter(|x| spaces.has(*x)).unwrap_or(first), group: group(t), used: used(t), acct: Some(id(&t["acct"])).filter(|a| accounts.contains(a)).unwrap_or(0) })
+            .filter(|t| !t.url.is_empty())
             .collect();
         let active = (w["active"].as_u64().unwrap_or(0) as usize).min(tabs.len().checked_sub(1)?);
-        spaces.cur = tabs[active].2;
+        spaces.cur = tabs[active].ws;
         Some(Saved { tabs, active, groups, spaces })
     }
 
@@ -471,7 +484,11 @@ impl Saved {
             x.active = tabs.get((x.active as usize).wrapping_sub(1)).map_or(0, |t| t.id);
         }
         for (t, s) in tabs.iter_mut().zip(&self.tabs) {
-            (t.pinned, t.ws, t.group) = (s.1, s.2, s.3);
+            (t.pinned, t.ws, t.group, t.used) = (s.pinned, s.ws, s.group, s.used);
+            // Until the page loads and tells its own.
+            if t.title.is_empty() {
+                t.title.clone_from(&s.title);
+            }
         }
         arrange(tabs, &self.spaces);
         (self.spaces, self.groups)
@@ -479,7 +496,7 @@ impl Saved {
 
     /// Open the window: every tab is restored unloaded except the active one.
     pub fn open(self) -> u32 {
-        let id = new_window(Kind::Normal, self.tabs.iter().map(|t| t.0.clone()).collect(), self.active);
+        let id = new_window_with(Kind::Normal, self.tabs.iter().map(|t| (t.url.clone(), t.acct)).collect(), self.active);
         win(id, |w| (w.spaces, w.groups) = self.apply(&mut w.tabs));
         mark_dirty(id);
         id
@@ -488,9 +505,9 @@ impl Saved {
     /// Put `urls` in the current workspace and show the first; ones that are already there are reused.
     fn show(&mut self, urls: &[String]) {
         for u in urls.iter().rev() {
-            let same = |t: &SavedTab| t.2 == self.spaces.cur && t.0.trim_end_matches('/') == u.trim_end_matches('/');
+            let same = |t: &SavedTab| t.ws == self.spaces.cur && t.url.trim_end_matches('/') == u.trim_end_matches('/');
             self.active = self.tabs.iter().position(same).unwrap_or_else(|| {
-                self.tabs.push((u.clone(), false, self.spaces.cur, 0));
+                self.tabs.push(SavedTab { url: u.clone(), ws: self.spaces.cur, used: store::now(), ..Default::default() });
                 self.tabs.len() - 1
             });
         }
@@ -620,7 +637,7 @@ mod tests {
         assert_eq!(j["groups"].as_array().map(Vec::len), Some(1)); // group 4 has no tabs
         let saved = Saved::parse(&j).unwrap();
         assert_eq!((saved.active, saved.spaces.cur), (3, 2));
-        let mut fresh: Vec<Tab> = saved.tabs.iter().enumerate().map(|(i, t)| Tab::new(i as u32 + 1, &t.0, "")).collect();
+        let mut fresh: Vec<Tab> = saved.tabs.iter().enumerate().map(|(i, t)| Tab::new(i as u32 + 1, &t.url, "")).collect();
         let (back, folded) = saved.apply(&mut fresh);
         assert!(folded[0] == groups[1] && hidden(&fresh[2], &folded, 4) && !hidden(&fresh[2], &folded, 3));
         assert_eq!(back.list[0].active, 2);
@@ -632,9 +649,9 @@ mod tests {
     fn old_and_broken_session_files() {
         let old = Saved::parse(&json!({"tabs": [{"url": "https://a.test/", "pinned": true}, {"url": ""}, {"url": "https://b.test/"}], "active": 1})).unwrap();
         assert_eq!((old.tabs.len(), old.active, old.spaces.clone()), (2, 1, Spaces::default()));
-        assert!(old.tabs.iter().all(|t| t.2 == 1) && old.tabs[0].1);
+        assert!(old.tabs.iter().all(|t| t.ws == 1) && old.tabs[0].pinned);
         let bad = Saved::parse(&json!({"tabs": [{"url": "https://a.test/", "ws": 7}], "active": 50, "workspaces": [{"id": 3}, {"id": 3}, 5]})).unwrap();
-        assert_eq!((bad.tabs[0].2, bad.active, bad.spaces.list.len()), (3, 0, 1));
+        assert_eq!((bad.tabs[0].ws, bad.active, bad.spaces.list.len()), (3, 0, 1));
         assert!(Saved::parse(&json!({"tabs": []})).is_none() && Saved::parse(&J::Null).is_none());
     }
 
@@ -643,8 +660,8 @@ mod tests {
         let mut s = Saved::parse(&save(&tabs(&[(1, 1, false), (2, 2, false)]), 2, &three(), &[])).unwrap();
         let start = ["xenon://start".to_string()];
         s.show(&start);
-        assert_eq!((s.tabs.len(), s.active, s.tabs[2].2), (3, 2, 2));
-        s.tabs[2].0.push('/');
+        assert_eq!((s.tabs.len(), s.active, s.tabs[2].ws), (3, 2, 2));
+        s.tabs[2].url.push('/');
         s.active = 1;
         s.show(&start);
         assert_eq!((s.tabs.len(), s.active), (3, 2));

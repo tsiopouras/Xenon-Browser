@@ -2,6 +2,15 @@
 
 Exact versions are pinned in Cargo.lock. Chromium/CEF notices: THIRD-PARTY-NOTICES-CHROMIUM.html and LICENSE-CEF.txt. Filter lists: EasyList/EasyPrivacy/EasyList Cookie (GPLv3 / CC BY-SA 3.0, https://easylist.to), malware-filter URLhaus and phishing lists (CC0, https://gitlab.com/malware-filter), uBlock Origin filter lists and scriptlet/redirect resources (GPLv3, https://github.com/uBlockOrigin/uAssets and https://github.com/gorhill/uBlock; lists/ubo-resources.json is built from uBlock Origin's source by scripts/build-ubo-resources.py), Brave adblock-resources (MPL-2.0, https://github.com/brave/adblock-resources). These lists and resources are separate data files distributed alongside Xenon under their own licences. Reader mode: Readability.js 0.6.0 by Mozilla and Arc90 (Apache-2.0, https://github.com/mozilla/readability), built into Xenon.dll with two small changes marked in xenon/pages/Readability.js; licence text: LICENSE-APACHE-2.0.txt. Tor component: Arti 2.9.0 (MIT OR Apache-2.0, https://gitlab.torproject.org/tpo/core/arti).
 
+Page translation (all MPL-2.0, https://www.mozilla.org/MPL/2.0/), unchanged files by Mozilla:
+
+* `bergamot-translator.wasm`, Mozilla's build of the Bergamot translator v0.6.0, revision eea6e5a80aa4ddd86d9cc35ce9a65b79aa3ab96d of
+  https://github.com/mozilla/translations, from its storage bucket `moz-fx-translations-data--303e-prod-translations-data`.
+  SHA-256 f38ef807636a7c994afedaab7ff8ffe0d590d21897f05139f747b80fd7bbe926.
+* `bergamot-translator.js`, the script Firefox runs it with (`toolkit/components/translations/bergamot-translator/` in
+  https://github.com/mozilla-firefox/firefox). SHA-256 faff1ef6285b0d26f01787776fd49299dfb756ecb9688aa990c250e66797b47d.
+* Language packs are not part of Xenon. Xenon downloads the ones you agree to from the same bucket.
+
 | Crate | Version | License | Source |
 |---|---|---|---|
 | adblock | 0.13.9 | MPL-2.0 | https://github.com/brave/adblock-rust/ |

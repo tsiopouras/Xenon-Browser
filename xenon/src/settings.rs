@@ -74,6 +74,10 @@ pub struct Settings {
     pub liquid_tab: bool,
     pub reduced_motion: bool,
     pub unload_after_minutes: u64,
+    /// Unload background tabs while Xenon as a whole uses more than this; 0 = no limit.
+    pub memory_limit_gb: u64,
+    /// Close tabs not opened for this many days and list them under History; 0 = never.
+    pub tidy_days: u64,
     pub history_days: u64,
     pub vault_lock_minutes: u64,
     /// Reader mode: "auto" (like Xenon) | "light" | "sepia" | "dark".
@@ -97,6 +101,15 @@ pub struct Settings {
     pub dark_exceptions: Vec<String>,
     /// Sites forgotten when their last tab closes -> origins to clear (see forget.rs).
     pub forget_sites: BTreeMap<String, Vec<String>>,
+    /// More accounts besides the main one, and removed ones whose folder is still to be deleted.
+    pub accounts: Vec<crate::accounts::Account>,
+    pub accounts_removed: Vec<u32>,
+    /// Hold the right mouse button and drag.
+    pub mouse_gestures: bool,
+    /// Changed gestures: directions ("DR") -> action name ("none" = nothing).
+    pub gestures: BTreeMap<String, String>,
+    /// Sites that keep the right mouse button for themselves.
+    pub gesture_exceptions: Vec<String>,
     /// origin -> [(permission bits, allowed)]; media permissions are stored shifted left by 24.
     pub site_permissions: BTreeMap<String, Vec<(u32, bool)>>,
 }
@@ -158,6 +171,8 @@ impl Default for Settings {
             liquid_tab: true,
             reduced_motion: false,
             unload_after_minutes: 30,
+            memory_limit_gb: 0,
+            tidy_days: 0,
             history_days: 90,
             vault_lock_minutes: 15,
             reader_theme: "auto".into(),
@@ -172,6 +187,11 @@ impl Default for Settings {
             google_components: false,
             dark_exceptions: vec![],
             forget_sites: BTreeMap::new(),
+            accounts: vec![],
+            accounts_removed: vec![],
+            mouse_gestures: false,
+            gestures: BTreeMap::new(),
+            gesture_exceptions: vec![],
             site_permissions: BTreeMap::new(),
         }
     }
@@ -299,7 +319,7 @@ pub fn patch(json: &serde_json::Value) -> Result<Settings, String> {
     let mut current = serde_json::to_value(get()).map_err(|e| e.to_string())?;
     let obj = json.as_object().ok_or("expected object")?;
     for (k, v) in obj {
-        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites") {
+        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites" | "accounts" | "accounts_removed") {
             continue;
         }
         let slot = current.get_mut(k).ok_or(format!("unknown setting {k}"))?;

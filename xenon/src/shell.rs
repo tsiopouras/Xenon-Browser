@@ -17,8 +17,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod groups;
+pub mod sidepanel;
+pub mod usage;
 pub mod workspaces;
 use groups::Group;
+pub use workspaces::COLORS;
 use workspaces::{Saved, Spaces, arrange};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -54,6 +57,8 @@ pub struct Tab {
     pub muted: bool,
     pub zoom: u32,
     pub last_active: Instant,
+    /// The same as a clock time, which survives a restart (for `tidy`).
+    pub used: u64,
     pub unloading: bool,
     pub find: (i32, i32),
     /// A video is playing (or popped out), so the pop-out button is shown.
@@ -69,6 +74,8 @@ pub struct Tab {
     pub ws: u32,
     /// Its tab group, 0 = none.
     pub group: u32,
+    /// The account it is signed in with (`accounts`), 0 = the main one.
+    pub acct: u32,
 }
 
 impl Tab {
@@ -88,6 +95,7 @@ impl Tab {
             muted: false,
             zoom: 100,
             last_active: Instant::now(),
+            used: store::now(),
             unloading: false,
             find: (0, 0),
             video: false,
@@ -97,6 +105,7 @@ impl Tab {
             peek: None,
             ws: 0,
             group: 0,
+            acct: 0,
         }
     }
 }
@@ -137,6 +146,11 @@ pub struct Win {
     pub ui: Option<BrowserView>,
     pub popup: Option<(BrowserView, OverlayController)>,
     pub content: Option<Panel>,
+    /// Holds `content` and, beside it, the side panel.
+    body: Option<Panel>,
+    side: sidepanel::Side,
+    /// Where the pages, and pages and side panel together, were last laid out.
+    areas: Option<([i32; 4], [i32; 4])>,
     pub tabs: Vec<Tab>,
     pub active: u32,
     pub extent: Arc<AtomicI32>,
@@ -150,7 +164,7 @@ pub struct Win {
     pub spaces: Spaces,
     groups: Vec<Group>,
     /// Closed tabs: address, title, workspace.
-    pub closed: Vec<(String, String, u32)>,
+    pub closed: Vec<(String, String, u32, u32)>,
     pub toast: Option<J>,
     pub focus_address: bool,
     pub fullscreen: bool,
@@ -168,7 +182,7 @@ pub struct Win {
     /// Side tabs on the right edge.
     right: bool,
     /// Split view: two tabs shown side by side (left, right) while either is active.
-    split: Option<(u32, u32)>,
+    pub split: Option<(u32, u32)>,
     split_shown: bool,
     /// An open extension popup: (view, overlay, anchor right edge, anchor top).
     ext_popup: Option<(BrowserView, OverlayController, i32, i32)>,
@@ -178,16 +192,33 @@ pub struct Win {
 impl Win {
     /// The page the toolbar and shortcuts act on: the preview over the current tab, else the tab.
     pub fn page(&self) -> Option<&Tab> {
+        if self.side.acting {
+            return self.side.page();
+        }
         self.tabs.iter().find(|t| t.id == self.active).map(|t| t.peek.as_ref().map_or(t, |p| &p.tab))
     }
 
-    /// Any tab, or a preview.
-    fn tab_mut(&mut self, id: u32) -> Option<&mut Tab> {
+    /// The page the find bar searches.
+    fn find_page(&self) -> Option<&Tab> {
+        if self.side.find { self.side.page() } else { self.page() }
+    }
+
+    /// Where the pages are, in window coordinates.
+    pub fn page_area(&self) -> Option<Rect> {
+        let (b, c) = (self.body.as_ref()?.bounds(), self.content.as_ref()?.bounds());
+        Some(Rect { x: b.x + c.x, y: b.y + c.y, ..c })
+    }
+
+    /// Any tab, a preview or a side panel's page.
+    pub fn tab_mut(&mut self, id: u32) -> Option<&mut Tab> {
+        if self.side.tab_mut(id).is_some() {
+            return self.side.tab_mut(id);
+        }
         self.tabs.iter_mut().find_map(|t| if t.id == id { Some(t) } else { t.peek.as_mut().map(|p| &mut p.tab).filter(|p| p.id == id) })
     }
 
     fn infobar_shown(&self, i: &Infobar) -> bool {
-        i.tab == 0 || self.page().is_some_and(|t| t.id == i.tab)
+        i.tab == 0 || self.page().into_iter().chain(self.side.page()).any(|t| t.id == i.tab)
     }
 }
 
@@ -258,6 +289,9 @@ pub enum Role {
     Peek(u32),
     /// An extension's toolbar popup.
     ExtPopup,
+    /// The side panel's rail, and a site in the panel.
+    SideBar,
+    Panel(u32),
     Tab(u32),
 }
 
@@ -286,6 +320,12 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
             if w.ext_popup.as_ref().and_then(|p| bid(&p.0)) == Some(browser_id) {
                 return Some((w.id, Role::ExtPopup));
             }
+            if w.side.rail().and_then(bid) == Some(browser_id) {
+                return Some((w.id, Role::SideBar));
+            }
+            if let Some(t) = w.side.tabs().find(|t| t.view.as_ref().and_then(bid) == Some(browser_id)) {
+                return Some((w.id, Role::Panel(t.id)));
+            }
             for t in &w.tabs {
                 if let Some(p) = &t.peek {
                     if bid(p.back_view()) == Some(browser_id) {
@@ -306,7 +346,7 @@ pub fn find_browser(browser_id: i32) -> Option<(u32, Role)> {
 
 pub fn tab_of(browser: &Browser) -> Option<(u32, u32)> {
     match find_browser(browser.identifier()) {
-        Some((w, Role::Tab(t) | Role::Peek(t))) => Some((w, t)),
+        Some((w, Role::Tab(t) | Role::Peek(t) | Role::Panel(t))) => Some((w, t)),
         _ => None,
     }
 }
@@ -321,7 +361,7 @@ fn active_browser(win_id: u32) -> Option<Browser> {
 
 /// Any live page of a normal window (used for profile-wide operations like clearing cache).
 pub fn any_normal_browser() -> Option<Browser> {
-    shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).flat_map(|w| w.tabs.iter()).find_map(|t| t.view.as_ref().and_then(|v| v.browser())))
+    shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).flat_map(|w| w.tabs.iter()).filter(|t| t.acct == 0).find_map(|t| t.view.as_ref().and_then(|v| v.browser())))
 }
 
 fn last_window(kind: Option<Kind>) -> Option<u32> {
@@ -362,7 +402,8 @@ fn context_for(kind: Kind) -> Option<RequestContext> {
 /// The live contexts with their window kind, for settings that apply everywhere.
 pub fn contexts() -> Vec<(RequestContext, Kind)> {
     let private = shell(|s| [(s.incognito_ctx.clone(), Kind::Incognito), (s.tor_ctx.clone(), Kind::Tor)]);
-    std::iter::once((request_context_get_global_context(), Kind::Normal)).chain(private).filter_map(|(c, k)| Some((c?, k))).collect()
+    let accounts = crate::accounts::loaded().into_iter().map(|c| (Some(c), Kind::Normal));
+    std::iter::once((request_context_get_global_context(), Kind::Normal)).chain(private).chain(accounts).filter_map(|(c, k)| Some((c?, k))).collect()
 }
 
 // ---------------------------------------------------------------- View delegates
@@ -420,8 +461,9 @@ wrap_browser_view_delegate! {
             let (Some(view), Some(b)) = (browser_view, browser) else { return };
             let wid = self.win_id.load(Ordering::Relaxed);
             let mut v = View::from(&*view);
-            let tab = win(wid, |w| w.tabs.iter().find(|t| t.view.as_ref().is_some_and(|tv| View::from(tv).is_same(Some(&mut v)) == 1)).map(|t| t.id)).flatten();
-            let role = tab.map(Role::Tab).or_else(|| shell(|s| s.peek_id.take()).map(Role::Peek));
+            let mut is = |t: &&Tab| t.view.as_ref().is_some_and(|tv| View::from(tv).is_same(Some(&mut v)) == 1);
+            let known = win(wid, |w| w.tabs.iter().find(&mut is).map(|t| Role::Tab(t.id)).or_else(|| w.side.tabs().find(&mut is).map(|t| Role::Panel(t.id)))).flatten();
+            let role = known.or_else(|| shell(|s| s.peek_id.take()).map(Role::Peek));
             if let Some(r) = role {
                 register_browser(b, wid, r);
                 crate::inject::created(b);
@@ -503,12 +545,12 @@ wrap_window_delegate! {
                 crate::ext::stop_all();
                 crate::translate::close_engine();
                 if settings::get().clear_on_exit {
-                    if let Some(m) = cef::cookie_manager_get_global_manager(None) {
-                        m.delete_cookies(None, None, None);
-                        m.flush_store(None);
-                    }
+                    contexts().iter().for_each(|(c, _)| crate::accounts::delete_cookies(c));
                 }
-                crate::forget::clean(|| on_ui_delayed(400, quit_message_loop));
+                crate::forget::clean(|| {
+                    crate::accounts::close_all();
+                    on_ui_delayed(400, quit_message_loop)
+                });
             }
         }
 
@@ -522,7 +564,7 @@ wrap_window_delegate! {
                 ctrl.destroy();
             }
             let views: Vec<BrowserView> = win(self.win_id, |w| {
-                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.tabs.iter().filter_map(|t| t.peek.as_ref()?.tab.view.clone())).chain(w.ui.clone()).collect()
+                w.tabs.iter().filter_map(|t| t.view.clone()).chain(w.tabs.iter().filter_map(|t| t.peek.as_ref()?.tab.view.clone())).chain(w.side.tabs().filter_map(|t| t.view.clone())).chain(w.side.rail().cloned()).chain(w.ui.clone()).collect()
             })
             .unwrap_or_default();
             let mut all = true;
@@ -609,6 +651,11 @@ pub fn ui_extent(w: &Win) -> i32 {
 /// Open a new Xenon window. `urls` = tabs to open (first one active), empty = start page.
 /// `active` = index of the tab to show (and load) first; the other tabs load when selected.
 pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
+    new_window_with(kind, urls.into_iter().map(|u| (u, 0)).collect(), active)
+}
+
+/// A window with tabs given as address and account.
+pub fn new_window_with(kind: Kind, urls: Vec<(String, u32)>, active: usize) -> u32 {
     if kind == Kind::Tor {
         if let Err(e) = tor::start() {
             let msg = format!("xenon://tor/?error={}", crate::pages::url_encode(&e));
@@ -632,6 +679,9 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
             ui: None,
             popup: None,
             content: None,
+            body: None,
+            side: Default::default(),
+            areas: None,
             tabs: vec![],
             active: 0,
             extent: Arc::new(AtomicI32::new(84)),
@@ -666,11 +716,12 @@ pub fn new_window(kind: Kind, urls: Vec<String>, active: usize) -> u32 {
         id
     });
     let start = default_new_tab(kind);
-    let urls = if urls.is_empty() { vec![start] } else { urls };
+    let urls = if urls.is_empty() { vec![(start, 0)] } else { urls };
     // Tabs are registered before the window exists; views are created in build_window.
     let mut first = None;
-    for (i, u) in urls.iter().enumerate() {
+    for (i, (u, acct)) in urls.iter().enumerate() {
         let tid = push_tab(id, u, "");
+        set_account(id, tid, *acct);
         if i == active.min(urls.len() - 1) {
             first = Some(tid);
         }
@@ -715,6 +766,16 @@ wrap_panel_delegate! {
     impl ViewDelegate {
         // The page area moved or resized (window, toolbar rows, tab layout): a preview follows it.
         fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            // Chromium also reports layouts that moved nothing, and showing a preview again takes its keyboard away.
+            let areas = |w: &mut Win| {
+                let r = |r: Rect| [r.x, r.y, r.width, r.height];
+                let now = w.page_area().zip(w.body.as_ref()).map(|(a, b)| (r(a), r(b.bounds())));
+                std::mem::replace(&mut w.areas, now) != now
+            };
+            if win(self.win_id, areas) != Some(true) {
+                return;
+            }
+            sidepanel::resized(self.win_id);
             crate::peek::sync(self.win_id);
         }
     }
@@ -737,11 +798,14 @@ fn build_window(win_id: u32, window: &mut Window) {
         Some(&mut UiViewDelegate::new(extent, vflag, win_id, Role::Ui)),
     );
     let content = panel_create(Some(&mut ContentDelegate::new(win_id)));
-    let (Some(ui), Some(content)) = (ui, content) else { return };
+    let body = panel_create(Some(&mut ContentDelegate::new(win_id)));
+    let (Some(ui), Some(content), Some(body)) = (ui, content, body) else { return };
     content.set_to_fill_layout();
+    body.set_to_fill_layout();
+    body.add_child_view(Some(&mut View::from(&content)));
     window.add_child_view(Some(&mut View::from(&ui)));
-    window.add_child_view(Some(&mut View::from(&content)));
-    layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+    window.add_child_view(Some(&mut View::from(&body)));
+    layout.set_flex_for_view(Some(&mut View::from(&body)), 1);
     if win(win_id, |w| w.right).unwrap_or(false) {
         window.reorder_child_view(Some(&mut View::from(&ui)), -1);
     }
@@ -751,6 +815,7 @@ fn build_window(win_id: u32, window: &mut Window) {
         w.window = Some(window.clone());
         w.ui = Some(ui);
         w.content = Some(content);
+        w.body = Some(body);
     });
     // Only the active tab gets a live page now; the others load when first selected.
     let active = win(win_id, |w| w.active).unwrap_or(0);
@@ -768,17 +833,32 @@ fn set_icon(window: &Window) {
     }
 }
 
-/// A web page of this window, in its private or Tor context.
-pub(crate) fn new_page_view(win_id: u32, kind: Kind, url: &str) -> Option<BrowserView> {
+fn set_account(win_id: u32, tab_id: u32, acct: u32) {
+    win(win_id, |w| w.tabs.iter_mut().filter(|t| t.id == tab_id).for_each(|t| t.acct = acct));
+}
+
+/// The account of the current tab.
+pub(crate) fn page_account(win_id: u32) -> u32 {
+    win(win_id, |w| w.active).map_or(0, |t| account_of(win_id, t))
+}
+
+pub(crate) fn account_of(win_id: u32, tab_id: u32) -> u32 {
+    win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| t.acct)).flatten().unwrap_or(0)
+}
+
+/// A web page of this window, in its private or Tor context or in an account that is loaded.
+pub(crate) fn new_page_view(win_id: u32, kind: Kind, acct: u32, url: &str) -> Option<BrowserView> {
     let mut delegate = PageViewDelegate::new(Arc::new(AtomicU32::new(win_id)));
-    browser_view_create(Some(&mut client()), Some(&cs(url)), Some(&view_settings(false)), crate::inject::extra_info(kind).as_mut(), context_for(kind).as_mut(), Some(&mut delegate))
+    // An account that is not ready must never fall back to the main one.
+    let mut ctx = if acct != 0 { Some(crate::accounts::ready(acct)?) } else { context_for(kind) };
+    browser_view_create(Some(&mut client()), Some(&cs(url)), Some(&view_settings(false)), crate::inject::extra_info(kind).as_mut(), ctx.as_mut(), Some(&mut delegate))
 }
 
 /// Create the page view of a tab if it has none (new, restored or unloaded tab).
 fn ensure_view(win_id: u32, tab_id: u32) {
-    let Some((url, has_view, content, kind)) = win(win_id, |w| {
+    let Some((url, has_view, content, kind, acct)) = win(win_id, |w| {
         let t = w.tabs.iter().find(|t| t.id == tab_id)?;
-        Some((t.url.clone(), t.view.is_some(), w.content.clone(), w.kind))
+        Some((t.url.clone(), t.view.is_some(), w.content.clone(), w.kind, t.acct))
     })
     .flatten() else {
         return;
@@ -787,8 +867,11 @@ fn ensure_view(win_id: u32, tab_id: u32) {
         return;
     }
     let Some(content) = content else { return };
+    if acct != 0 && crate::accounts::ready(acct).is_none() {
+        return crate::accounts::with(acct, move |_| ensure_view(win_id, tab_id));
+    }
     let url = if url.is_empty() { default_new_tab(kind) } else { url };
-    let Some(view) = new_page_view(win_id, kind, &url) else { return };
+    let Some(view) = new_page_view(win_id, kind, acct, &url) else { return };
     content.add_child_view(Some(&mut View::from(&view)));
     win(win_id, |w| {
         if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab_id) {
@@ -800,6 +883,7 @@ fn ensure_view(win_id: u32, tab_id: u32) {
 
 fn add_tab_with_view(win_id: u32, view: BrowserView, activate: bool, opener: u32) {
     let tid = push_tab(win_id, "", "");
+    set_account(win_id, tid, account_of(win_id, opener));
     if let Some(b) = view.browser() {
         register_browser(&b, win_id, Role::Tab(tid));
     }
@@ -846,6 +930,8 @@ pub(crate) fn adopt_tab(win_id: u32, after: u32, mut tab: Tab, view: BrowserView
 /// New tabs open right after the tab they come from (`opener`, 0 = just the current tab), in its workspace
 /// and group.
 fn place_after(w: &mut Win, tid: u32, opener: u32) {
+    // A side panel is no tab: its links open after the current one.
+    let opener = if w.side.tab_mut(opener).is_some() { 0 } else { opener };
     let after = if opener != 0 { opener } else { w.active };
     if let (Some(cur), Some(newi)) = (w.tabs.iter().position(|t| t.id == after), w.tabs.iter().position(|t| t.id == tid)) {
         if opener != 0 {
@@ -869,6 +955,7 @@ pub fn new_tab(win_id: u32, url: &str, activate: bool) -> u32 {
 
 fn new_tab_from(win_id: u32, url: &str, activate: bool, opener: u32) -> u32 {
     let tid = push_tab(win_id, url, "");
+    set_account(win_id, tid, account_of(win_id, opener));
     // Ctrl+T tabs go to the end, like every browser.
     if !(url.starts_with("xenon://start") || url == "about:blank") {
         win(win_id, |w| place_after(w, tid, opener));
@@ -948,6 +1035,7 @@ pub fn select_tab(win_id: u32, tab_id: u32) {
             for id in [left, tab_id] {
                 if let Some(t) = w.tabs.iter_mut().find(|t| t.id == id) {
                     t.last_active = Instant::now();
+                    t.used = store::now();
                 }
             }
             w.find_open = false;
@@ -1012,7 +1100,7 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
             w.split = None;
         }
         if w.kind == Kind::Normal && t.url.starts_with("http") {
-            w.closed.push((t.url.clone(), t.title.clone(), t.ws));
+            w.closed.push((t.url.clone(), t.title.clone(), t.ws, t.acct));
         }
         w.infobars.retain(|b| b.tab != tab_id);
         if w.active == tab_id {
@@ -1051,11 +1139,49 @@ pub fn remove_tab(win_id: u32, tab_id: u32) {
     schedule_session_save();
 }
 
+/// Take background tabs that are not loaded out of the window, without touching the current one or its focus.
+pub fn drop_unloaded(win_id: u32, ids: &[u32]) -> Vec<Tab> {
+    if ids.is_empty() {
+        return vec![];
+    }
+    let gone: Vec<Tab> = win(win_id, |w| w.tabs.extract_if(.., |t| ids.contains(&t.id) && t.view.is_none() && t.id != w.active).collect()).unwrap_or_default();
+    for t in &gone {
+        crate::ext::tab_event("onRemoved", json!({"id": t.id, "windowId": win_id}), J::Null);
+    }
+    crate::forget::tab_closed();
+    mark_dirty(win_id);
+    schedule_session_save();
+    gone
+}
+
 pub fn restore_closed_tab(win_id: u32) {
-    if let Some((url, _, ws)) = win(win_id, |w| w.closed.pop()).flatten() {
+    if let Some((url, _, ws, acct)) = win(win_id, |w| w.closed.pop()).flatten() {
         // Back where it was closed, if that workspace still exists.
         win(win_id, |w| w.spaces.enter(ws, w.active));
-        new_tab(win_id, &url, true);
+        open_in_account(win_id, &url, acct, 0);
+    }
+}
+
+/// Open `url` in a new tab of an account, next to `beside` (0 = at the end).
+fn open_in_account(win_id: u32, url: &str, acct: u32, beside: u32) {
+    let t = push_tab(win_id, url, "");
+    set_account(win_id, t, acct);
+    win(win_id, |w| place_after(w, t, beside));
+    select_tab(win_id, t);
+}
+
+/// An account is being removed: its tabs close, and closed ones can no longer come back.
+pub fn close_account(acct: u32) {
+    for w in window_ids() {
+        for t in win(w, |w| {
+            w.closed.retain(|c| c.3 != acct);
+            w.tabs.iter().filter(|t| t.acct == acct).map(|t| t.id).collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+        {
+            close_tab(w, t);
+        }
+        win(w, |w| w.closed.retain(|c| c.3 != acct));
     }
 }
 
@@ -1070,10 +1196,11 @@ pub fn move_tab(win_id: u32, tab_id: u32, to: usize) {
 /// Unload a background tab: its page is closed to free memory; it reloads when selected.
 pub fn unload_tab(win_id: u32, tab_id: u32) {
     let host = win(win_id, |w| {
-        if w.active == tab_id {
+        let i = w.tabs.iter().position(|t| t.id == tab_id)?;
+        if !usage::in_background(w, &w.tabs[i]) {
             return None;
         }
-        let t = w.tabs.iter_mut().find(|t| t.id == tab_id && t.peek.is_none())?;
+        let t = &mut w.tabs[i];
         let h = t.view.as_ref().and_then(|v| v.browser()).and_then(|b| b.host())?;
         t.unloading = true;
         Some(h)
@@ -1087,7 +1214,8 @@ pub fn unload_tab(win_id: u32, tab_id: u32) {
 /// The page said it is neither playing nor being typed in.
 pub fn unload_if_idle(b: &Browser) {
     if let Some((w, t)) = tab_of(b) {
-        unload_tab(w, t); // does nothing if it became the active tab meanwhile
+        sidepanel::unload(w, t);
+        unload_tab(w, t); // does nothing if it came on screen meanwhile
     }
 }
 
@@ -1102,8 +1230,7 @@ pub fn unload_idle_tabs() {
                 .flat_map(|w| {
                     w.tabs
                         .iter()
-                        .filter(|t| t.id != w.active && !(w.split_shown && w.split.is_some_and(|(a, b)| t.id == a || t.id == b)))
-                        .filter(|t| t.view.is_some() && t.peek.is_none() && !t.loading && t.last_active.elapsed().as_secs() > limit)
+                        .filter(|t| usage::in_background(w, t) && !t.loading && t.last_active.elapsed().as_secs() > limit)
                         .map(|t| (w.id, t.id))
                         .collect::<Vec<_>>()
                 })
@@ -1116,6 +1243,7 @@ pub fn unload_idle_tabs() {
             }
         }
     }
+    crate::tidy::run();
     on_ui_delayed(60_000, unload_idle_tabs);
 }
 
@@ -1285,6 +1413,7 @@ fn flush() {
     });
     for id in ids {
         let Some((state, ui)) = win(id, |w| (state_json(w), w.ui.clone())) else { continue };
+        sidepanel::push(id);
         win(id, |w| w.focus_address = false);
         if let Some(frame) = ui.and_then(|u| u.browser()).and_then(|b| b.main_frame()) {
             frame.execute_java_script(Some(&cs(&format!("window.xenon&&xenon.state({state})"))), None, 0);
@@ -1353,6 +1482,7 @@ fn state_json(w: &Win) -> J {
             "split": w.split.is_some_and(|(a, b)| a == t.id || b == t.id),
             "muted": t.muted,
             "group": t.group,
+            "acct": if t.acct == 0 { J::Null } else { crate::accounts::label(t.acct) },
             "active": t.id == w.active,
             "unloaded": t.view.is_none(),
         })).collect::<Vec<_>>(),
@@ -1371,13 +1501,14 @@ fn state_json(w: &Win) -> J {
             "reader": active.map_or(0, |t| t.reader),
             "translate": active.map_or(0, |t| t.translate.max(crate::translate::offers(&s, t.lang) as u8)),
             "shields": s.shields && !s.is_allowlisted(&host),
-            "find": active.map(|t| json!({"count": t.find.0, "index": t.find.1})),
+            "find": w.find_page().map(|t| json!({"count": t.find.0, "index": t.find.1})),
         },
         "bookmarks_bar": bar,
         "infobars": w.infobars.iter().filter(|i| w.infobar_shown(i)).map(|i| json!({
             "id": i.id, "text": i.text, "actions": i.actions.iter().map(|(id, l)| json!({"id": id, "label": l})).collect::<Vec<_>>()
         })).collect::<Vec<_>>(),
         "find_open": w.find_open,
+        "find_panel": w.side.find,
         "focus_address": w.focus_address,
         "suggest_selected": w.suggestions.get(w.selected.max(0) as usize).filter(|_| w.selected >= 0).map(|s| s.url.clone()),
         "downloads": {
@@ -1743,8 +1874,12 @@ pub fn media_label(perms: u32) -> String {
 
 // ---------------------------------------------------------------- Find
 
+fn find_browser_in(win_id: u32) -> Option<Browser> {
+    win(win_id, |w| w.find_page().and_then(|t| t.view.clone())).flatten()?.browser()
+}
+
 pub fn find(win_id: u32, text: &str, forward: bool, next: bool) {
-    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+    if let Some(h) = find_browser_in(win_id).and_then(|b| b.host()) {
         if text.is_empty() {
             h.stop_finding(1);
         } else {
@@ -1754,9 +1889,14 @@ pub fn find(win_id: u32, text: &str, forward: bool, next: bool) {
 }
 
 pub fn find_toggle(win_id: u32, open: bool) {
-    win(win_id, |w| w.find_open = open);
+    win(win_id, |w| {
+        w.find_open = open;
+        if open {
+            w.side.find = w.side.acting;
+        }
+    });
     if !open {
-        if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+        if let Some(h) = find_browser_in(win_id).and_then(|b| b.host()) {
             h.stop_finding(1);
         }
     }
@@ -1788,6 +1928,7 @@ pub fn zoom(win_id: u32, dir: i32) {
 
 pub fn on_address(browser: &Browser, url: &str) {
     let Some((w, t)) = tab_of(browser) else { return };
+    crate::gestures::shown(browser);
     let s = settings::get();
     if s.force_dark_pages && !s.dark_exceptions.is_empty() {
         apply_dark(browser); // per-site exceptions depend on the new address
@@ -1920,7 +2061,7 @@ pub fn escape_fullscreen(win_id: u32) -> bool {
     if !win(win_id, |w| w.fullscreen).unwrap_or(false) {
         return false;
     }
-    if let Some(h) = active_browser(win_id).and_then(|b| b.host()) {
+    if let Some(h) = sidepanel::full_browser(win_id).or_else(|| active_browser(win_id)).and_then(|b| b.host()) {
         h.exit_fullscreen(1);
     }
     set_fullscreen(win_id, false);
@@ -1936,7 +2077,7 @@ pub fn open_from_tab(browser: &Browser, url: &str, disposition: WindowOpenDispos
         crate::peek::open(w, url);
     } else if disposition == WindowOpenDisposition::NEW_WINDOW {
         let kind = win(w, |x| x.kind).unwrap_or(Kind::Normal);
-        new_window(kind, vec![url.to_string()], 0);
+        new_window_with(kind, vec![(url.to_string(), account_of(w, opener))], 0);
     } else {
         return false;
     }
@@ -1948,6 +2089,7 @@ pub fn on_fullscreen(browser: &Browser, fs: bool) {
     if let Role::Peek(_) = role {
         crate::peek::fullscreen(w, fs);
     }
+    sidepanel::fullscreen(w, fs && matches!(role, Role::Panel(_)));
     set_fullscreen(w, fs);
 }
 
@@ -1965,6 +2107,11 @@ pub fn set_fullscreen(win_id: u32, fs: bool) {
         window.set_fullscreen(fs as i32);
         window.layout();
     }
+    if !fs {
+        sidepanel::fullscreen(win_id, false);
+    }
+    sidepanel::arrange(win_id);
+    mark_dirty(win_id);
     crate::peek::refocus(win_id);
 }
 
@@ -1984,6 +2131,8 @@ pub fn do_close(browser: &Browser) -> i32 {
         crate::app::on_ui(move || remove_tab(w, t));
     } else if let Role::Peek(t) = role {
         crate::app::on_ui(move || crate::peek::gone(w, t));
+    } else if let Role::Panel(t) = role {
+        crate::app::on_ui(move || sidepanel::gone(w, t));
     }
     1
 }
@@ -1994,6 +2143,7 @@ pub fn on_before_close(browser: &Browser) {
     if let Some((w, t)) = r {
         remove_tab(w, t);
         crate::peek::gone(w, t);
+        sidepanel::gone(w, t);
     }
 }
 
@@ -2023,20 +2173,20 @@ pub fn refresh_all() {
 /// Switch a window between tabs on top and tabs in a side bar, live.
 pub fn set_orientation(win_id: u32, vertical: bool) {
     let right = vertical && settings::get().tabs_right;
-    let Some((window, content, ui, changed)) = win(win_id, |w| {
+    let Some((window, body, ui, changed)) = win(win_id, |w| {
         let changed = w.vertical != vertical || w.right != right;
         w.vertical = vertical;
         w.right = right;
         w.vertical_flag.store(vertical, Ordering::Relaxed);
         w.extent.store(ui_extent(w), Ordering::Relaxed);
-        (w.window.clone(), w.content.clone(), w.ui.clone(), changed)
+        (w.window.clone(), w.body.clone(), w.ui.clone(), changed)
     }) else {
         return;
     };
-    if let (true, Some(window), Some(content)) = (changed, window, content) {
+    if let (true, Some(window), Some(body)) = (changed, window, body) {
         let settings = BoxLayoutSettings { horizontal: vertical as i32, cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() };
         if let Some(layout) = window.set_to_box_layout(Some(&settings)) {
-            layout.set_flex_for_view(Some(&mut View::from(&content)), 1);
+            layout.set_flex_for_view(Some(&mut View::from(&body)), 1);
         }
         // Tabs on the right: the toolbar view comes after the page.
         if let Some(ui) = ui {
@@ -2046,6 +2196,7 @@ pub fn set_orientation(win_id: u32, vertical: bool) {
             View::from(&ui).invalidate_layout();
         }
         window.layout();
+        sidepanel::arrange(win_id);
     }
 }
 
@@ -2124,6 +2275,12 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
                 close_tab(win_id, active);
             }
         }
+        "toggle_panel" => sidepanel::toggle(win_id),
+        "open_in_panel" => {
+            if let Some(t) = win(win_id, |w| w.page().map(|t| t.id)).flatten() {
+                sidepanel::open_tab(win_id, t);
+            }
+        }
         "peek_tab" => crate::peek::to_tab(win_id, false),
         "peek_split" => crate::peek::to_tab(win_id, true),
         "close_window" => {
@@ -2182,6 +2339,9 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         }
         "history" => {
             new_tab(win_id, "xenon://history", true);
+        }
+        "tab_usage" => {
+            new_tab(win_id, "xenon://usage", true);
         }
         "downloads" => {
             new_tab(win_id, "xenon://downloads", true);
@@ -2437,11 +2597,11 @@ fn close_others(win_id: u32, keep: u32, side: i8) {
 }
 
 fn move_to_new_window(win_id: u32, tab_id: u32) {
-    let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone())).flatten();
+    let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| (t.url.clone(), t.acct))).flatten();
     let kind = win(win_id, |w| w.kind).unwrap_or(Kind::Normal);
     if let Some(u) = url {
         close_tab(win_id, tab_id);
-        new_window(kind, vec![u], 0);
+        new_window_with(kind, vec![u], 0);
     }
 }
 
@@ -2714,9 +2874,10 @@ pub fn on_browser_focus(browser: &Browser) {
         }
     }
     if let Some((w, role)) = find_browser(browser.identifier()) {
+        sidepanel::focus_moved(w, role);
         if role != Role::Menu {
             // The click that opens a menu can hand the toolbar its focus just afterwards: the menu takes it back.
-            if role == Role::Ui && menu_just_opened(w) {
+            if matches!(role, Role::Ui | Role::SideBar) && menu_just_opened(w) {
                 on_ui_delayed(0, move || focus_menu(w));
             } else {
                 hide_menu(w);
@@ -2819,7 +2980,8 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
         }
     }
     if let Some(more) = b.sub(&m, "More tools") {
-        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
+        sidepanel::main_menu_items(&mut b, &more, win_id);
+        for (label, action) in [("Print…", "print"), ("Save page as…", "save_page"), ("View page source", "view_source"), ("Developer tools", "dev_tools"), ("Tab usage", "tab_usage"), ("Clear browsing data…", "clear_browsing_data"), ("Full screen", "fullscreen")] {
             let k = keys_for(action);
             b.item(&more, label, k.as_deref(), move || {
                 run_action(win_id, action);
@@ -2864,9 +3026,15 @@ pub fn tab_menu(win_id: u32, tab_id: u32, x: i32, y: i32) {
         let url = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone())).flatten().unwrap_or_default();
         new_tab_from(win_id, &url, true, tab_id);
     });
+    if kind == Kind::Normal {
+        account_items(&mut b, &m, win_id, tab_id);
+    }
     b.item(&m, if pinned { "Unpin" } else { "Pin" }, None, move || toggle_pin(win_id, tab_id));
     b.item(&m, if muted { "Unmute site" } else { "Mute site" }, None, move || toggle_mute(win_id, tab_id));
     b.item(&m, "Move to new window", None, move || move_to_new_window(win_id, tab_id));
+    if kind == Kind::Normal && win(win_id, |w| w.tab_mut(tab_id).is_some_and(|t| t.acct == 0 && sidepanel::can_open(&t.url))).unwrap_or(false) {
+        b.item(&m, "Open in side panel", None, move || sidepanel::open_tab(win_id, tab_id));
+    }
     groups::tab_menu_items(&mut b, &m, win_id, tab_id);
     workspaces::tab_menu_items(&mut b, &m, win_id, tab_id);
     if tab_id != active && win(win_id, |w| w.tabs.iter().any(|t| t.id == tab_id && t.view.is_some() && t.peek.is_none())).unwrap_or(false) {
@@ -2896,6 +3064,23 @@ pub fn translate_menu(win_id: u32, x: i32, y: i32) {
     }
     b.item(&m, "Translation settings", None, move || open_url("xenon://settings/#translation"));
     show_menu(win_id, b, x, y, MenuAnchorPosition::TOPRIGHT);
+}
+
+/// "Open in account": the same page again, signed in as someone else.
+fn account_items(b: &mut MenuBuilder, m: &Menu, win_id: u32, tab: u32) {
+    let Some(sub) = b.sub(m, "Open in account") else { return };
+    let (url, now) = win(win_id, |w| w.tabs.iter().find(|t| t.id == tab).map(|t| (t.url.clone(), t.acct))).flatten().unwrap_or_default();
+    let main = crate::accounts::Account { id: 0, name: "Main account".into(), ..Default::default() };
+    for a in std::iter::once(main).chain(settings::get().accounts).filter(|a| a.id != now) {
+        let url = url.clone();
+        let i = b.item(&sub, &a.name, None, move || open_in_account(win_id, &url, a.id, tab));
+        workspaces::dot(b, i, &a.color, false);
+    }
+    sub.add_separator();
+    b.item(&sub, "New account", None, move || {
+        let id = crate::accounts::create();
+        open_in_account(win_id, &url, id, tab);
+    });
 }
 
 pub fn shields_menu(win_id: u32, x: i32, y: i32) {
@@ -2960,6 +3145,9 @@ pub fn bookmark_folder_menu(win_id: u32, folder: u64, x: i32, y: i32) {
 
 pub fn ui_command(browser_id: i32, cmd: &J) -> J {
     let Some((win_id, role)) = find_browser(browser_id) else { return json!({"error": "no window"}) };
+    if role == Role::SideBar {
+        return sidepanel::command(win_id, cmd);
+    }
     let s = |k: &str| cmd[k].as_str().unwrap_or("").to_string();
     // The toolbar sends its own coordinates; with the side bar on the right it does not start at the window's left edge.
     let left = win(win_id, |w| w.window.as_ref().filter(|_| w.right).map_or(0, |x| x.bounds().width - w.extent.load(Ordering::Relaxed))).unwrap_or(0);
@@ -3034,14 +3222,14 @@ pub fn ui_command(browser_id: i32, cmd: &J) -> J {
 
 // ---------------------------------------------------------------- Extensions
 
-/// Every page browser (tabs and previews) with its window kind.
+/// Every page browser (tabs, previews and side panels) with its window kind.
 pub fn page_browsers() -> Vec<(Browser, Kind)> {
-    shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter().flat_map(|t| std::iter::once(t).chain(t.peek.as_ref().map(|p| &p.tab))).filter_map(move |t| t.view.as_ref().and_then(|v| v.browser()).map(|b| (b, w.kind)))).collect())
+    shell(|s| s.wins.iter().flat_map(|w| w.tabs.iter().flat_map(|t| std::iter::once(t).chain(t.peek.as_ref().map(|p| &p.tab))).chain(w.side.tabs()).filter_map(move |t| t.view.as_ref().and_then(|v| v.browser()).map(|b| (b, w.kind)))).collect())
 }
 
-/// (tab, address) of every tab and preview in normal windows, loaded or not.
+/// (tab, address) of every tab, preview and side panel in normal windows, loaded or not.
 pub fn normal_tabs() -> Vec<(u32, String)> {
-    shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).flat_map(|w| w.tabs.iter().flat_map(|t| std::iter::once(t).chain(t.peek.as_ref().map(|p| &p.tab))).map(|t| (t.id, t.url.clone()))).collect())
+    shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).flat_map(|w| w.tabs.iter().flat_map(|t| std::iter::once(t).chain(t.peek.as_ref().map(|p| &p.tab))).chain(w.side.tabs()).map(|t| (t.id, t.url.clone()))).collect())
 }
 
 /// Page browsers plus extension popups.

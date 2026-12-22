@@ -13,6 +13,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("close_window", "Close window"),
     ("peek_tab", "Open preview as tab"),
     ("peek_split", "Open preview in split view"),
+    ("toggle_panel", "Side panel"),
+    ("open_in_panel", "Open in side panel"),
     ("restore_tab", "Reopen closed tab"),
     ("next_tab", "Next tab"),
     ("previous_tab", "Previous tab"),
@@ -41,6 +43,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("bookmarks", "Bookmark manager"),
     ("history", "History"),
     ("downloads", "Downloads"),
+    ("tab_usage", "Tab usage"),
     ("passwords", "Passwords"),
     ("reload", "Reload"),
     ("reload_hard", "Reload without cache"),
@@ -91,6 +94,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("F9", "reader_mode"),
     ("Alt+Shift+L", "translate_page"),
     ("Alt+Shift+T", "peek_tab"),
+    ("Alt+Shift+B", "toggle_panel"),
     ("Alt+Shift+Right", "next_workspace"),
     ("Alt+Shift+Left", "previous_workspace"),
     ("Alt+Shift+W", "new_workspace"),
@@ -104,6 +108,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("Ctrl+Shift+O", "bookmarks"),
     ("Ctrl+H", "history"),
     ("Ctrl+J", "downloads"),
+    ("Shift+Esc", "tab_usage"),
     ("Ctrl+R", "reload"),
     ("F5", "reload"),
     ("Ctrl+Shift+R", "reload_hard"),
@@ -145,6 +150,7 @@ fn key_name(vk: i32) -> Option<String> {
         0x60..=0x69 => ((b'0' + (vk - 0x60) as u8) as char).to_string(), // numpad digits
         0x70..=0x87 => format!("F{}", vk - 0x6F),
         0x09 => "Tab".into(),
+        0x1B => "Esc".into(),
         0x2E => "Delete".into(),
         0x20 => "Space".into(),
         0x21 => "PageUp".into(),
@@ -198,6 +204,8 @@ pub fn normalize(text: &str) -> Option<String> {
                 continue;
             }
             "tab" => 0x09,
+            // Never Esc alone: it closes menus and leaves full screen.
+            "esc" | "escape" if mods != 0 => 0x1B,
             "delete" | "del" => 0x2E,
             "space" => 0x20,
             "pageup" => 0x21,
@@ -248,6 +256,8 @@ mod tests {
         assert_eq!(normalize("Ctrl+Plus").as_deref(), Some("Ctrl+="));
         assert_eq!(normalize("Ctrl+Hyper"), None);
         assert_eq!(normalize("Ctrl"), None);
+        assert_eq!(accelerator(SHIFT, 0x1B), normalize("shift+escape"));
+        assert_eq!(normalize("Esc"), None);
     }
 
     #[test]

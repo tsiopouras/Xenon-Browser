@@ -1284,10 +1284,15 @@ fn start_background(e: &Ext, reason: &str) {
 
 /// An off-screen browser in the normal profile: no window, no painting beyond one frame a second.
 pub fn hidden_browser(url: &str) -> Option<Browser> {
+    hidden_browser_in(url, None)
+}
+
+/// `None` = the main account's context.
+pub fn hidden_browser_in(url: &str, ctx: Option<&mut RequestContext>) -> Option<Browser> {
     let info = WindowInfo { windowless_rendering_enabled: 1, ..Default::default() };
     let settings = BrowserSettings { windowless_frame_rate: 1, ..Default::default() };
     let mut client = BgClient::new(BgRender::new(), BgLife::new());
-    browser_host_create_browser_sync(Some(&info), Some(&mut client), Some(&cs(url)), Some(&settings), None, None)
+    browser_host_create_browser_sync(Some(&info), Some(&mut client), Some(&cs(url)), Some(&settings), None, ctx)
 }
 
 fn stop_background(id: &str) {

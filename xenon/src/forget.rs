@@ -119,34 +119,68 @@ pub fn clean(done: impl FnOnce() + 'static) {
     if todo.is_empty() {
         return done();
     }
-    // DevTools commands need a page; an off-screen blank one exists even when no tab does.
-    let Some(browser) = crate::ext::hidden_browser("about:blank") else { return done() };
     let sites: Vec<String> = todo.iter().map(|x| x.0.clone()).collect();
     let origins: Vec<String> = todo.into_iter().flat_map(|x| x.1).collect();
-    let job = Rc::new(Job { left: Cell::new(origins.len() + 1), sites: sites.clone(), browser: browser.clone(), watch: RefCell::new(None), done: RefCell::new(Some(Box::new(done))) });
-
-    // Cookies: the visitor is dropped once every cookie was looked at, and a flush after that is
-    // answered when the deletions are on disk.
-    let all_seen = Rc::new(Finished(job.clone()));
-    if let Some(m) = cookie_manager_get_global_manager(None) {
-        m.visit_all_cookies(Some(&mut SiteCookies::new(sites, all_seen)));
-    }
-    if let Some(h) = browser.host() {
-        *job.watch.borrow_mut() = h.add_dev_tools_message_observer(Some(&mut Cleared::new(job.clone())));
-        for o in &origins {
-            if let Some(d) = dictionary_value_create() {
-                d.set_string(Some(&cs("origin")), Some(&cs(o)));
-                d.set_string(Some(&cs("storageTypes")), Some(&cs(STORAGE)));
-                h.execute_dev_tools_method(0, Some(&cs("Storage.clearDataForOrigin")), Some(&mut d.clone()));
+    // The site may have been open in any account.
+    let accounts: Vec<u32> = std::iter::once(0).chain(crate::accounts::ids()).collect();
+    let (left, all_ok, done) = (Rc::new(Cell::new(accounts.len())), Rc::new(Cell::new(true)), Rc::new(RefCell::new(Some(done))));
+    for a in accounts {
+        let (left, all_ok, done, s) = (left.clone(), all_ok.clone(), done.clone(), sites.clone());
+        wipe(a, Some(sites.clone()), origins.clone(), move |ok| {
+            all_ok.set(all_ok.get() && ok);
+            left.set(left.get() - 1);
+            if left.get() > 0 {
+                return;
             }
-        }
+            if all_ok.get() {
+                // Reopened meanwhile: it is in use again, so it stays marked.
+                let open = in_use();
+                settings::update(|st| {
+                    for (_, o) in st.forget_sites.iter_mut().filter(|(k, _)| s.contains(k) && !open.contains(k)) {
+                        o.clear();
+                    }
+                });
+            }
+            if let Some(done) = done.borrow_mut().take() {
+                done();
+            }
+        });
     }
-    // Never let a lost answer keep Xenon from starting or quitting; the sites then stay marked.
+}
+
+/// Delete the cookies of `sites` (`None` = all) and what `origins` stored, in one account.
+/// `done` always runs, with false if Chromium did not confirm in time.
+pub fn wipe(account: u32, sites: Option<Vec<String>>, origins: Vec<String>, done: impl FnOnce(bool) + 'static) {
+    let job = Rc::new(Job { left: Cell::new(origins.len() + 1), cookies: RefCell::new(None), browser: RefCell::new(None), watch: RefCell::new(None), done: RefCell::new(Some(Box::new(done))) });
+    // Never let a lost answer keep Xenon from starting or quitting.
     let slow = UiOnly(Rc::downgrade(&job));
     on_ui_delayed(4000, move || {
         let slow = slow;
         if let Some(j) = slow.0.upgrade() {
             j.finish(false);
+        }
+    });
+    // The timer only knows the job while someone holds it, and an account may still be loading.
+    crate::accounts::with(account, move |ctx| {
+        // Cookies: the visitor is dropped once every cookie was looked at, and a flush after that is
+        // answered when the deletions are on disk.
+        *job.cookies.borrow_mut() = ctx.cookie_manager(None);
+        let all_seen = Rc::new(Finished(job.clone()));
+        if let Some(m) = ctx.cookie_manager(None) {
+            m.visit_all_cookies(Some(&mut SiteCookies::new(sites, all_seen)));
+        }
+        // DevTools commands need a page; an off-screen blank one exists even when no tab does.
+        let Some(browser) = crate::ext::hidden_browser_in("about:blank", Some(&mut ctx.clone())) else { return };
+        *job.browser.borrow_mut() = Some(browser.clone());
+        if let Some(h) = browser.host() {
+            *job.watch.borrow_mut() = h.add_dev_tools_message_observer(Some(&mut Cleared::new(job.clone())));
+            for o in &origins {
+                if let Some(d) = dictionary_value_create() {
+                    d.set_string(Some(&cs("origin")), Some(&cs(o)));
+                    d.set_string(Some(&cs("storageTypes")), Some(&cs(STORAGE)));
+                    h.execute_dev_tools_method(0, Some(&cs("Storage.clearDataForOrigin")), Some(&mut d.clone()));
+                }
+            }
         }
     });
 }
@@ -157,10 +191,10 @@ unsafe impl<T> Send for UiOnly<T> {}
 
 struct Job {
     left: Cell<usize>,
-    sites: Vec<String>,
-    browser: Browser,
+    cookies: RefCell<Option<CookieManager>>,
+    browser: RefCell<Option<Browser>>,
     watch: RefCell<Option<Registration>>,
-    done: RefCell<Option<Box<dyn FnOnce()>>>,
+    done: RefCell<Option<Box<dyn FnOnce(bool)>>>,
 }
 
 impl Job {
@@ -178,20 +212,11 @@ impl Job {
 
     fn finish(&self, ok: bool) {
         let Some(done) = self.done.borrow_mut().take() else { return };
-        if ok {
-            // Reopened meanwhile: it is in use again, so it stays marked.
-            let open = in_use();
-            settings::update(|s| {
-                for (_, o) in s.forget_sites.iter_mut().filter(|(k, _)| self.sites.contains(k) && !open.contains(k)) {
-                    o.clear();
-                }
-            });
-        }
         self.watch.borrow_mut().take();
-        if let Some(h) = self.browser.host() {
+        if let Some(h) = self.browser.borrow_mut().take().and_then(|b| b.host()) {
             h.close_browser(1);
         }
-        done();
+        done(ok);
     }
 }
 
@@ -199,7 +224,7 @@ struct Finished(Rc<Job>);
 
 impl Drop for Finished {
     fn drop(&mut self) {
-        let flushing = cookie_manager_get_global_manager(None).is_some_and(|m| m.flush_store(Some(&mut Flushed::new(self.0.clone()))) == 1);
+        let flushing = self.0.cookies.borrow().as_ref().is_some_and(|m| m.flush_store(Some(&mut Flushed::new(self.0.clone()))) == 1);
         if !flushing {
             self.0.step();
         }
@@ -220,14 +245,14 @@ wrap_completion_callback! {
 
 wrap_cookie_visitor! {
     struct SiteCookies {
-        sites: Vec<String>,
+        sites: Option<Vec<String>>,
         seen: Rc<Finished>,
     }
 
     impl CookieVisitor {
         fn visit(&self, cookie: Option<&Cookie>, _count: ::std::os::raw::c_int, _total: ::std::os::raw::c_int, delete_cookie: Option<&mut ::std::os::raw::c_int>) -> ::std::os::raw::c_int {
             if let (Some(c), Some(del)) = (cookie, delete_cookie) {
-                *del = in_sites(&c.domain.to_string(), &self.sites) as i32;
+                *del = self.sites.as_ref().is_none_or(|s| in_sites(&c.domain.to_string(), s)) as i32;
             }
             1
         }

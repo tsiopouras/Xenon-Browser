@@ -43,6 +43,8 @@ at the cost of regular contact with Google's update servers.
 * `easylist.to`, `malware-filter.gitlab.io` and `raw.githubusercontent.com` (uBlock Origin lists, Brave's scriptlets) every 4 days, for filter-list updates.
 * `xenon-download.pages.dev` (Xenon's download site, hosted by Cloudflare): once a day if you turned on *Update automatically*, or when you press *Check now*. No cookies are sent.
 * Favicons of open tabs, from the site that declared them.
+* `storage.googleapis.com` (Mozilla's storage for translation language packs), only when you press *Download* for a language
+  pack. It learns which language pair you asked for and your IP address, not the page. No cookies are sent.
 * `clients2.google.com` (and Google's download servers it redirects to), only when you install an extension from the Chrome Web Store.
 
 ## Protections and their limits
@@ -64,6 +66,13 @@ at the cost of regular contact with Google's update servers.
   off because sites that only offer http then ask first, and one whose https never answers takes a few seconds to
   do so. Local network addresses, `localhost` and `.onion` are exempt. "Continue without encryption" lasts until
   Xenon closes (private windows: until the last one closes). Certificate checks are never relaxed.
+* **Page translation**. The text is translated by a program on your PC, in a process of its own that has no way to the
+  internet, and is never sent, stored or logged. In Tor windows Xenon does not download language packs, because its own
+  downloads do not go through Tor; packs you already have work there.
+* **Accounts**. Each has its own cookies, storage and cache on disk, so a site cannot tell from those that two
+  accounts are the same person; it still sees the same IP address and device. History, bookmarks and saved
+  passwords are shared. Forgetting a site and clearing browsing data reach every account. A removed account is
+  signed out at once and its folder deleted at the next start.
 
 ## Not covered yet
 

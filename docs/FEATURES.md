@@ -10,6 +10,11 @@
 | Peek (preview a link over the page) | Shift+click a link, or right-click › Peek at link; Esc closes, Alt+Shift+T opens it as a tab |
 | Workspaces (named, coloured sets of tabs in one window) | Main menu › New workspace (Alt+Shift+W), or right-click a tab › Move to workspace; then the workspace button next to the tabs. Alt+Shift+Left / Right to switch |
 | Tab groups (name, colour, fold away) | Right-click a tab › Add to new group; click the group's label to fold it, right-click it for more; drag tabs in and out |
+| Side panel (a site kept open beside your tabs) | Right-click a tab or link › Open in side panel, or main menu › More tools; Alt+Shift+B shows and hides it. Its strip of icons switches between saved sites; ••• has Keep running and Remove. Main account, normal windows only |
+| Accounts (signed in to one site twice) | Right-click a tab › Open in account; a coloured ring on the tab and the account's name in the address bar show which. Settings › Privacy |
+| Tidy old tabs (forgotten tabs move to a list) | Settings › Tabs; the list is History › Tidied tabs |
+| Tab usage (memory and processor use per tab, unload or close from the list) | Shift+Esc, or main menu › More tools › Tab usage |
+| Memory limit (unload unused tabs above 1–8 GB; not a hard cap) | Settings › Performance |
 | Search tabs | Type in the address capsule; open tabs appear as "Switch to tab" |
 | Command bar: go to any open tab, bookmark, history page or setting, or run any action by name | Ctrl+Shift+P, main menu |
 | Bookmarks | Star in the capsule (Ctrl+D), bar (Ctrl+Shift+B), main menu, xenon://bookmarks (Ctrl+Shift+O) |
@@ -23,6 +28,8 @@
 | Clear browsing data | Settings › Privacy (Ctrl+Shift+Delete) |
 | Site permissions | Prompt bar; Settings › Privacy › Site permissions |
 | Reader mode | Lines button in the capsule (only on articles), F9, main menu; its small strip on the right sets text size, width, font and colours |
+| Translate pages on your PC | Button in the address bar (only on pages in another language), right-click, main menu or Alt+Shift+L; press again for the original. Language, packs and *always translate*: Settings › Translation. Text in images, embedded frames and input fields is not translated |
+| Mouse gestures | Off by default; Settings › Mouse gestures: hold the right button on a page, drag, release. Six drags, each can be given another action; Shift or a site list leaves the right button to the page |
 | Find / zoom / print / save / source / dev tools | Main menu and the usual shortcuts |
 | Startup, home page, new tab | Settings › General |
 | Search engine (Google, Bing, DuckDuckGo, Brave, Startpage, custom) | Settings › Search, first-run screen |

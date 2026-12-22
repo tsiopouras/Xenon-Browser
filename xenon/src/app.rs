@@ -96,6 +96,7 @@ pub fn apply_prefs(ctx: &RequestContext) {
     set_pref(ctx, "enable_do_not_track", json!(s.do_not_track));
     // No DNS prefetching or preconnecting to sites you have not opened.
     set_pref(ctx, "net.network_prediction_options", json!(2));
+    set_pref(ctx, "translate.enabled", json!(false)); // Google Translate: fetches its model from Google
     set_pref(ctx, "safebrowsing.enabled", json!(false)); // needs Google API keys; Shields' lists are used instead
     // Chromium's internal default engine only drives its background features; Xenon's address bar
     // searches with Google itself. With Google here Chromium starts an "AI Mode" eligibility request
@@ -170,7 +171,7 @@ wrap_app! {
                 // predictor, prerender, prewarming or ad tagging, no AI/lens/caption services.
                 cl.append_switch_with_value(
                     Some(&cs("disable-features")),
-                    Some(&cs("HttpDiskCachePrewarming,NetworkTimeServiceQuerying,PreconnectToSearch,SearchPrefetchServicePrefetching,OptimizationHints,AutofillServerCommunication,MediaRouter,\
+                    Some(&cs("Translate,TranslateRankerQuery,TranslateRankerEnforcement,HttpDiskCachePrewarming,NetworkTimeServiceQuerying,PreconnectToSearch,SearchPrefetchServicePrefetching,OptimizationHints,AutofillServerCommunication,MediaRouter,\
                               SpareRendererForSitePerProcess,NavigationPredictor,Prerender2,Prewarm,AdTagging,PreloadTopChromeWebUI,FencedFrames,\
                               LensOverlay,Glic,EnableCompose,LiveCaption,ChromeStructuredMetrics")),
                 );
@@ -223,11 +224,13 @@ wrap_browser_process_handler! {
             crate::pages::register_on(&global);
             apply_prefs(&global);
             crate::https_only::apply(&global, Kind::Normal);
+            crate::accounts::erase_removed();
             let url = self.initial_url.clone();
             // Sites a crash kept from being forgotten are cleared before any tab can open them.
             crate::forget::clean(move || open_first_window(url));
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
+            on_ui_delayed(60_000, shell::usage::watch_limit);
             on_ui_delayed(30_000, crate::update::auto);
             on_ui_delayed(1_500, crate::ext::start_all);
             schedule_stats_flush();
@@ -332,6 +335,8 @@ wrap_focus_handler! {
                 Some((_, shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack)) => true,
                 // A preview still opening gets the keyboard when it is shown.
                 Some((w, shell::Role::Peek(_))) => !crate::peek::on_screen(w),
+                // Nor may a site loading in the side panel take it from the tab.
+                Some((w, shell::Role::Panel(_))) => !shell::sidepanel::focused(w),
                 _ => false,
             });
             (overlay && source == FocusSource::NAVIGATION) as i32
@@ -382,7 +387,7 @@ wrap_client! {
 }
 
 fn is_ui_browser(b: &Browser) -> bool {
-    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack)))
+    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack | shell::Role::SideBar)))
 }
 
 wrap_request_handler! {
@@ -410,7 +415,7 @@ wrap_request_handler! {
             if target.starts_with("xenon://") && link && (current.starts_with("http") || current.starts_with("file")) {
                 return 1;
             }
-            if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_) | shell::Role::Peek(_)))) {
+            if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_) | shell::Role::Peek(_) | shell::Role::Panel(_)))) {
                 return 1;
             }
             // Outside Tor windows an .onion address can never load: offer a Tor window instead.
@@ -534,11 +539,11 @@ wrap_keyboard_handler! {
                     if shell::escape_fullscreen(win) {
                         return 1;
                     }
-                    if matches!(role, shell::Role::Tab(_) | shell::Role::Peek(_)) && crate::reader::close(browser) {
+                    if matches!(role, shell::Role::Tab(_) | shell::Role::Peek(_) | shell::Role::Panel(_)) && crate::reader::close(browser) {
                         return 1;
                     }
                     // Not from the toolbar: there Escape leaves the address or find box.
-                    if role != shell::Role::Ui && crate::peek::is_open(win) {
+                    if !matches!(role, shell::Role::Ui | shell::Role::Panel(_) | shell::Role::SideBar) && crate::peek::is_open(win) {
                         on_ui(move || {
                             crate::peek::close(win);
                         });
@@ -549,11 +554,15 @@ wrap_keyboard_handler! {
             let Some(acc) = shortcuts::accelerator(event.modifiers, event.windows_key_code) else { return 0 };
             let map = shortcuts::effective(&settings::get().shortcuts);
             let Some(action) = map.get(&acc) else { return 0 };
-            let Some((win, _)) = shell::find_browser(browser.identifier()) else { return 0 };
+            let Some((win, role)) = shell::find_browser(browser.identifier()) else { return 0 };
             let action = action.clone();
             // Run after the key event returns (actions may close this browser).
             on_ui(move || {
-                shell::run_action(win, &action);
+                if matches!(role, shell::Role::Panel(_) | shell::Role::SideBar) {
+                    shell::sidepanel::run_action(win, &action);
+                } else {
+                    shell::run_action(win, &action);
+                }
             });
             1
         }
@@ -566,6 +575,7 @@ const M_INCOGNITO: i32 = 26503;
 const M_TOR: i32 = 26504;
 const M_COPY_LINK: i32 = 26505;
 const M_PEEK: i32 = 26506;
+const M_PANEL: i32 = 26507;
 const M_IMAGE_TAB: i32 = 26510;
 const M_IMAGE_SAVE: i32 = 26511;
 const M_IMAGE_COPY: i32 = 26512;
@@ -601,6 +611,9 @@ wrap_context_menu_handler! {
                 add(M_NEW_TAB, "Open link in new tab");
                 if crate::peek::can_peek(&link) {
                     add(M_PEEK, "Peek at link");
+                }
+                if shell::kind_of_browser(browser) == Kind::Normal && shell::sidepanel::can_open(&link) && shell::tab_of(browser).is_none_or(|(w, t)| shell::account_of(w, t) == 0) {
+                    add(M_PANEL, "Open link in side panel");
                 }
                 add(M_NEW_WINDOW, "Open link in new window");
                 add(M_INCOGNITO, "Open link in incognito window");
@@ -643,19 +656,33 @@ wrap_context_menu_handler! {
             model.add_item(M_INSPECT, Some(&cs("Inspect")));
         }
 
+        fn run_context_menu(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _params: Option<&mut ContextMenuParams>, _model: Option<&mut MenuModel>, callback: Option<&mut RunContextMenuCallback>) -> ::std::os::raw::c_int {
+            let drop = crate::gestures::drop_menu();
+            if let (true, Some(c)) = (drop, callback) {
+                c.cancel();
+            }
+            drop as i32
+        }
+
         fn on_context_menu_command(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, command_id: ::std::os::raw::c_int, _event_flags: EventFlags) -> ::std::os::raw::c_int {
             let (Some(browser), Some(params)) = (browser, params) else { return 0 };
             let link = us(&params.link_url());
             let src = us(&params.source_url());
             match command_id {
                 M_NEW_TAB => shell::open_in_new_tab_of(browser, &link, false),
+                M_PANEL => {
+                    if let Some((w, _)) = shell::find_browser(browser.identifier()) {
+                        shell::sidepanel::open(w, &link, "");
+                    }
+                }
                 M_PEEK => {
                     if let Some((w, _)) = shell::tab_of(browser) {
                         crate::peek::open(w, &link);
                     }
                 }
                 M_NEW_WINDOW => {
-                    shell::new_window(shell::kind_of_browser(browser), vec![link], 0);
+                    let acct = shell::tab_of(browser).map_or(0, |(w, t)| shell::account_of(w, t));
+                    shell::new_window_with(shell::kind_of_browser(browser), vec![(link, acct)], 0);
                 }
                 M_INCOGNITO => {
                     shell::new_window(Kind::Incognito, vec![link], 0);

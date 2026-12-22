@@ -336,7 +336,12 @@ wrap_focus_handler! {
         // bar, and a menu or the command bar would be focused but get no keys. Those two get the keyboard
         // when their page is ready instead (push_menu, cmdbar::push).
         fn on_set_focus(&self, browser: Option<&mut Browser>, source: FocusSource) -> ::std::os::raw::c_int {
-            let overlay = browser.is_some_and(|b| matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Popup | shell::Role::Menu | shell::Role::Command))));
+            let overlay = browser.is_some_and(|b| match shell::find_browser(b.identifier()) {
+                Some((_, shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack)) => true,
+                // A preview still opening gets the keyboard when it is shown.
+                Some((w, shell::Role::Peek(_))) => !crate::peek::on_screen(w),
+                _ => false,
+            });
             (overlay && source == FocusSource::NAVIGATION) as i32
         }
 
@@ -385,7 +390,7 @@ wrap_client! {
 }
 
 fn is_ui_browser(b: &Browser) -> bool {
-    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command)))
+    matches!(shell::find_browser(b.identifier()), Some((_, shell::Role::Ui | shell::Role::Popup | shell::Role::Menu | shell::Role::Command | shell::Role::PeekBack)))
 }
 
 wrap_request_handler! {
@@ -413,7 +418,7 @@ wrap_request_handler! {
             if target.starts_with("xenon://") && link && (current.starts_with("http") || current.starts_with("file")) {
                 return 1;
             }
-            if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_)))) {
+            if target.starts_with("xenon://ui") && matches!(shell::find_browser(browser.identifier()), Some((_, shell::Role::Tab(_) | shell::Role::Peek(_)))) {
                 return 1;
             }
             // Outside Tor windows an .onion address can never load: offer a Tor window instead.
@@ -518,9 +523,12 @@ wrap_keyboard_handler! {
             }
             // Escape closes an open Xenon menu or the command bar, else leaves full screen, wherever keyboard focus is.
             if event.windows_key_code == 0x1B {
-                if let Some((win, _)) = shell::find_browser(browser.identifier()) {
+                if let Some((win, role)) = shell::find_browser(browser.identifier()) {
                     if shell::menu_open(win) {
-                        on_ui(move || shell::hide_menu(win));
+                        on_ui(move || {
+                            shell::hide_menu(win);
+                            shell::focus_page(win);
+                        });
                         return 1;
                     }
                     if crate::cmdbar::is_open(win) {
@@ -532,6 +540,13 @@ wrap_keyboard_handler! {
                         return 1;
                     }
                     if shell::escape_fullscreen(win) {
+                        return 1;
+                    }
+                    // Not from the toolbar: there Escape leaves the address or find box.
+                    if role != shell::Role::Ui && crate::peek::is_open(win) {
+                        on_ui(move || {
+                            crate::peek::close(win);
+                        });
                         return 1;
                     }
                 }
@@ -555,6 +570,7 @@ const M_NEW_WINDOW: i32 = 26502;
 const M_INCOGNITO: i32 = 26503;
 const M_TOR: i32 = 26504;
 const M_COPY_LINK: i32 = 26505;
+const M_PEEK: i32 = 26506;
 const M_IMAGE_TAB: i32 = 26510;
 const M_IMAGE_SAVE: i32 = 26511;
 const M_IMAGE_COPY: i32 = 26512;
@@ -587,6 +603,9 @@ wrap_context_menu_handler! {
             };
             if !link.is_empty() {
                 add(M_NEW_TAB, "Open link in new tab");
+                if crate::peek::can_peek(&link) {
+                    add(M_PEEK, "Peek at link");
+                }
                 add(M_NEW_WINDOW, "Open link in new window");
                 add(M_INCOGNITO, "Open link in incognito window");
                 if tor::available() {
@@ -631,6 +650,11 @@ wrap_context_menu_handler! {
             let src = us(&params.source_url());
             match command_id {
                 M_NEW_TAB => shell::open_in_new_tab_of(browser, &link, false),
+                M_PEEK => {
+                    if let Some((w, _)) = shell::tab_of(browser) {
+                        crate::peek::open(w, &link);
+                    }
+                }
                 M_NEW_WINDOW => {
                     shell::new_window(shell::kind_of_browser(browser), vec![link], 0);
                 }
@@ -833,7 +857,7 @@ wrap_life_span_handler! {
                 *slot = crate::inject::extra_info(shell::kind_of_browser(b));
             }
             // The popup becomes a tab (see PageViewDelegate); Ctrl/middle-click opens it in the background.
-            shell::set_background_popup(target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB);
+            shell::set_popup_target(target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB, target_disposition == WindowOpenDisposition::NEW_WINDOW);
             0
         }
 

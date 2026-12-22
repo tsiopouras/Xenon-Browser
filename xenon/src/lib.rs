@@ -11,6 +11,7 @@ pub mod forget;
 pub mod https_only;
 pub mod inject;
 pub mod pages;
+pub mod peek;
 pub mod settings;
 pub mod shell;
 pub mod shields;

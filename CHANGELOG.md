@@ -15,10 +15,14 @@ New:
   stored data are deleted. The list is in Settings › Privacy.
 * Always use secure connections (off by default, Settings › Privacy): every site opens over https, and Xenon asks
   before going on without it. Devices on your own network and onion sites are left alone.
+* Peek: Shift+click a link (or right-click › Peek at link) to open it in a preview over the page. Esc or a
+  click outside closes it; buttons turn it into a tab, as it is, or open it in split view (Alt+Shift+T: as a tab).
+  Shift+click used to open a new window; that stays in the right-click menu.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.
 * Xenon's menus work with the keyboard (arrows, Enter, shortcuts) from the first time they open.
+* Shortcuts work again right after closing a menu with Esc (before, not until you clicked the page).
 * Closing one of several windows after using a menu in it could crash Xenon.
 * The address bar no longer suggests tabs of private windows in normal windows, or the other way round.
 * The installer unpacks first and swaps the files afterwards, so a full disk no longer leaves a broken Xenon.

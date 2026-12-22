@@ -40,6 +40,11 @@ pub struct Bar {
 }
 
 impl Bar {
+    pub fn take_view(&mut self) -> Option<(BrowserView, OverlayController)> {
+        self.ready = false;
+        self.view.take()
+    }
+
     pub fn browser_view(&self) -> Option<&BrowserView> {
         self.view.as_ref().map(|v| &v.0)
     }
@@ -142,6 +147,7 @@ struct Ctx {
     fullscreen: bool,
     bookmarked: bool,
     bar_marks: bool,
+    peek: bool,
 }
 
 /// The label of an action here and now, and On/Off if it is a switch. None: it would do nothing.
@@ -154,6 +160,8 @@ fn action_label(id: &str, label: &str, c: &Ctx, s: &settings::Settings) -> Optio
         "tor_new_identity" => c.tor,
         "restore_tab" => c.closed,
         "back" => c.back,
+        "peek_tab" | "peek_split" => c.peek,
+        "pin_tab" => !c.peek,
         "forward" => c.forward,
         "save_page" | "view_source" => web,
         "toggle_shields" => web && s.shields,
@@ -292,8 +300,8 @@ fn refresh(win_id: u32, text: &str) {
 }
 
 fn context(w: &Win) -> Ctx {
-    let mut c = Ctx { tor: w.kind == Kind::Tor, private: w.kind != Kind::Normal, tabs: w.tabs.len(), closed: !w.closed.is_empty(), fullscreen: w.fullscreen, zoom: 100, ..Default::default() };
-    if let Some(t) = w.tabs.iter().find(|t| t.id == w.active) {
+    let mut c = Ctx { tor: w.kind == Kind::Tor, private: w.kind != Kind::Normal, tabs: w.tabs.len(), closed: !w.closed.is_empty(), fullscreen: w.fullscreen, zoom: 100, peek: w.tabs.iter().any(|t| t.id == w.active && t.peek.is_some()), ..Default::default() };
+    if let Some(t) = w.page() {
         (c.url, c.back, c.forward, c.pinned, c.muted, c.zoom) = (t.url.clone(), t.can_back, t.can_fwd, t.pinned, t.muted, t.zoom);
     }
     c
@@ -342,7 +350,7 @@ pub fn toggle(win_id: u32) {
 }
 
 /// No page background, so the box has really round corners (without it they are just square).
-fn see_through(view: &BrowserView) {
+pub fn see_through(view: &BrowserView) {
     let (Some(h), Some(params), Some(color)) = (view.browser().and_then(|b| b.host()), dictionary_value_create(), dictionary_value_create()) else { return };
     for c in ["r", "g", "b", "a"] {
         color.set_int(Some(&cs(c)), 0);
@@ -438,7 +446,7 @@ pub fn pick(win_id: u32, text: &str, index: i32) {
         }
         // An empty tab is reused; a page the user is on stays open.
         Go::Url(url) => {
-            let here = shell::win(win_id, |w| w.tabs.iter().find(|t| t.id == w.active).map(|t| t.url.clone())).flatten().unwrap_or_default();
+            let here = shell::win(win_id, |w| w.page().map(|t| t.url.clone())).flatten().unwrap_or_default();
             if here.is_empty() || here == "about:blank" || here.starts_with("xenon://start") || here.starts_with("xenon://tor") {
                 shell::navigate(win_id, &url);
             } else {

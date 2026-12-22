@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview</title>
+<style>
+:root{--bg:#ffffff;--fg:#16171c;--hover:#ececf1;--line:rgba(20,20,40,.11);--dim:rgba(20,20,34,.42);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#26282e;--fg:#ededf0;--hover:#363941;--line:rgba(255,255,255,.12);--dim:rgba(6,6,9,.62);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#26282e;--fg:#ededf0;--hover:#363941;--line:rgba(255,255,255,.12);--dim:rgba(6,6,9,.62);color-scheme:dark}
+:root[data-kind=incognito]{--bg:#302d38;--fg:#ecebf1;--hover:#403c4a;--line:rgba(255,255,255,.12);--dim:rgba(8,6,12,.62);color-scheme:dark}
+:root[data-kind=tor]{--bg:#30243f;--fg:#f0ebf8;--hover:#413354;--line:rgba(255,255,255,.13);--dim:rgba(8,4,14,.62);color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;color:var(--fg);user-select:none}
+#dim{position:fixed;inset:0;background:var(--dim);opacity:0}
+#card,#b{position:fixed;opacity:0}
+#card{background:var(--bg);border-radius:12px;box-shadow:0 12px 44px rgba(0,0,0,.28)}
+#b{display:flex;flex-direction:column;gap:8px}
+.in #dim,.in #card,.in #b{opacity:1}
+.in #dim,.in #b{animation:fade .14s ease-out}
+.in #card{animation:in .14s cubic-bezier(.2,.8,.3,1)}
+.still *{animation:none!important}
+@keyframes fade{from{opacity:0}}
+@keyframes in{from{opacity:0;transform:scale(.96)}}
+button{width:34px;height:34px;border:1px solid var(--line);border-radius:50%;padding:0;display:grid;place-items:center;background:var(--bg);color:inherit;cursor:default}
+button:hover{background:var(--hover)}
+button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="dim"></div>
+<div id="card"></div>
+<div id="b" role="toolbar" aria-label="Preview" aria-orientation="vertical">
+<button data-c="peek_close" aria-label="Close preview" title="Close (Esc)"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+<button data-c="peek_tab" aria-label="Open as tab" title="Open as tab"><svg viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5L8 8M6.5 3.5h-2a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-2"/></svg></button>
+<button data-c="peek_split" aria-label="Open in split view" title="Open in split view"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M8 3v10"/></svg></button>
+</div>
+<script>
+const send = cmd => fetch('/api/ui', {method: 'POST', body: JSON.stringify({cmd})});
+const root = document.documentElement, card = document.getElementById('card'), b = document.getElementById('b');
+window.xenon = {
+  peek(p) {
+    root.dataset.theme = p.theme; root.dataset.kind = p.kind;
+    const [x, y, w, h] = p.card;
+    Object.assign(card.style, {left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px'});
+    Object.assign(b.style, {left: x + w + 9 + 'px', top: y + 'px'});
+    document.querySelector('[data-c=peek_tab]').title = 'Open as tab' + (p.key ? ` (${p.key})` : '');
+    if (document.body.classList.contains('in')) return;
+    document.body.classList.toggle('still', p.reduced);
+    document.body.classList.add('in');
+    // The page goes on the card once the card has opened (at once without animation).
+    Promise.all(card.getAnimations().map(a => a.finished)).finally(() => send('peek_shown'));
+  },
+};
+document.addEventListener('click', e => { const c = e.target.closest('[data-c]'); if (c) send(c.dataset.c); });
+document.addEventListener('mousedown', e => { if (e.target.id === 'dim') send('peek_close'); });
+send('ready');
+</script>
+</body>
+</html>

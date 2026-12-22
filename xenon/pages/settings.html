@@ -154,6 +154,7 @@ const sections = [
   ['privacy', 'Privacy', () => [
     clearRow(),
     toggle('block_third_party_cookies', 'Block third-party cookies'),
+    toggle('https_only', 'Always use secure connections', 'Opens every site over https and asks before going on if a site can’t. Devices on your own network are left alone.'),
     toggle('webrtc_protect', 'Protect local IP addresses from WebRTC'),
     toggle('global_privacy_control', 'Send Global Privacy Control', 'Tells sites not to sell or share your data. Legally binding in some places, such as California.'),
     toggle('fingerprint_noise', 'Fingerprinting protection', 'Adds tiny random noise to canvas, WebGL and audio readouts, different per site and session, so sites can’t recognise your device by them.'),
@@ -161,6 +162,7 @@ const sections = [
     toggle('do_not_track', 'Send “Do Not Track”', 'Most sites ignore it.'),
     toggle('strip_tracking_params', 'Remove tracking from links', 'Strips utm_*, fbclid, gclid, msclkid and similar parameters from every address you open.'),
     toggle('google_components', 'Download Chromium components from Google', 'Off by default for privacy. Turn on for Netflix/Spotify-style protected video (Widevine) and Chromium’s certificate revocation list. Restart Xenon to apply.'),
+    forgetRows(),
     permissionsRows(),
     note('Xenon sends no telemetry and no crash reports.'),
   ]],
@@ -174,6 +176,7 @@ const sections = [
     toggle('list_ads', 'EasyList (ads)'),
     toggle('list_trackers', 'EasyPrivacy (trackers)'),
     toggle('list_malware', 'Malware and phishing domains'),
+    toggle('list_cookies', 'Hide cookie pop-ups', 'Hides the question without answering it: Xenon never accepts for you. If a site misbehaves, turn Shields off for it.'),
     text('allowlist', 'Sites with Shields off', 'example.com', 'Also toggled from the shield button.', true),
     adv('Advanced',
       el('div', {className: 'row col'}, label('Custom filter rules', 'Adblock Plus / uBlock Origin syntax, one per line.'), customRules()),
@@ -253,6 +256,12 @@ function clearRow() {
         const range = document.getElementById('clrrange').value;
         if (confirm(`Remove ${kinds.join(', ')} (${document.getElementById('clrrange').selectedOptions[0].text.toLowerCase()})? This cannot be undone.`)) act('clear_data', {kinds, range}).then(r => toast(r.error || 'Cleared'));
       }})));
+}
+function forgetRows() {
+  const sites = Object.keys(st.settings.forget_sites || {}), list = el('div', {className: 'list'});
+  if (!sites.length) list.append(el('div', {className: 'd', textContent: 'None yet. Open a site, click the shield and choose “Forget this site when I close it”.'}));
+  sites.forEach(s => list.append(el('div', {className: 'item'}, el('span', {textContent: s}), el('button', {className: 'link', textContent: 'Remove', ariaLabel: 'Stop forgetting ' + s, onclick: () => act('forget_remove', {site: s}).then(reload)}))));
+  return el('div', {className: 'row col'}, label('Sites to forget', 'When the last tab of one of these closes, its cookies and saved data are deleted and you are signed out.'), list);
 }
 function permissionsRows() {
   const p = st.settings.site_permissions || {}, origins = Object.keys(p);
@@ -355,7 +364,7 @@ function updateRows() {
   const text = el('span', {className: 'd', role: 'status'}), b = el('button');
   const r = el('div', {className: 'row'}, el('div', {className: 't'}, el('span', {textContent: 'Updates'}), text), b);
   const show = u => {
-    text.textContent = {idle: 'Not checked since Xenon started.', checking: 'Asking GitHub…', current: `Xenon ${st.about.version} is the newest version.`, available: `Xenon ${u.version} is out. This is a portable copy: download it and replace this folder.`, downloading: `Downloading Xenon ${u.version}… ${u.percent}%`, ready: `Xenon ${u.version} is ready. Your tabs come back after the restart.`, failed: u.message}[u.state];
+    text.textContent = {idle: 'Not checked since Xenon started.', checking: 'Checking…', current: `Xenon ${st.about.version} is the newest version.`, available: `Xenon ${u.version} is out. This is a portable copy: download it and replace this folder.`, downloading: `Downloading Xenon ${u.version}… ${u.percent}%`, ready: `Xenon ${u.version} is ready. Your tabs come back after the restart.`, failed: u.message}[u.state];
     const act1 = {available: 'Download', ready: 'Restart to update'}[u.state], busy = ['checking', 'downloading'].includes(u.state);
     b.textContent = act1 || 'Check now';
     b.className = act1 ? 'primary' : '';
@@ -363,7 +372,7 @@ function updateRows() {
     b.onclick = () => act1 ? act('update_act') : act('update_check').then(u => u.state && show(u));
     if (busy) setTimeout(() => r.isConnected && api('action/update_status', {}).then(show), 500);
   };
-  const auto = toggle('check_updates', 'Update automatically', 'Once a day, asks GitHub for a newer Xenon, downloads it and tells you when it is ready. Off by default: Xenon contacts no one on its own.');
+  const auto = toggle('check_updates', 'Update automatically', 'Once a day, asks xenon-download.pages.dev for a newer Xenon, downloads it and tells you when it is ready. Off by default: Xenon contacts no one on its own.');
   auto.addEventListener('change', () => setTimeout(() => api('action/update_status', {}).then(show), 300));
   setTimeout(show, 0, st.update);
   return [r, auto];

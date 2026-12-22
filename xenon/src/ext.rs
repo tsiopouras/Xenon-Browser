@@ -1277,14 +1277,17 @@ fn start_background(e: &Ext, reason: &str) {
         return;
     }
     BG_REASON.with(|r| r.borrow_mut().insert(e.id.clone(), reason.to_string()));
-    // An off-screen browser: no window, no painting beyond one frame a second.
+    if let Some(b) = hidden_browser(&format!("{}__xenon/background.html", e.origin())) {
+        BG.with(|bg| bg.borrow_mut().insert(e.id.clone(), b));
+    }
+}
+
+/// An off-screen browser in the normal profile: no window, no painting beyond one frame a second.
+pub fn hidden_browser(url: &str) -> Option<Browser> {
     let info = WindowInfo { windowless_rendering_enabled: 1, ..Default::default() };
     let settings = BrowserSettings { windowless_frame_rate: 1, ..Default::default() };
     let mut client = BgClient::new(BgRender::new(), BgLife::new());
-    let url = format!("{}__xenon/background.html", e.origin());
-    if let Some(b) = browser_host_create_browser_sync(Some(&info), Some(&mut client), Some(&cs(&url)), Some(&settings), None, None) {
-        BG.with(|bg| bg.borrow_mut().insert(e.id.clone(), b));
-    }
+    browser_host_create_browser_sync(Some(&info), Some(&mut client), Some(&cs(url)), Some(&settings), None, None)
 }
 
 fn stop_background(id: &str) {

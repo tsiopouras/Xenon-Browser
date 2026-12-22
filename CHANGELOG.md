@@ -7,8 +7,14 @@ New:
   your other windows. Also in the menu, on right-click and as Alt+Shift+O. Not for players embedded from another site.
 * Command bar (Ctrl+Shift+P or the main menu): type to jump to an open tab, bookmark, history page or
   setting, or to run any browser action by name. Anything else is opened as an address or searched.
-* Updates: if you say yes in the setup or in Settings › About, Xenon checks GitHub once a day, downloads and
+* Updates: if you say yes in the setup or in Settings › About, Xenon checks its download site once a day, downloads and
   verifies the new version, and "Restart to update" brings your windows and tabs back. *Check now* does it by hand.
+* Hide cookie pop-ups (on by default, Settings › Shields): the question is hidden, never answered. A few sites only
+  let you in after an answer; there the pop-up stays.
+* Forget this site when I close it (shield button): when its last tab closes, or Xenon does, the site's cookies and
+  stored data are deleted. The list is in Settings › Privacy.
+* Always use secure connections (off by default, Settings › Privacy): every site opens over https, and Xenon asks
+  before going on without it. Devices on your own network and onion sites are left alone.
 * Peek: Shift+click a link (or right-click › Peek at link) to open it in a preview over the page. Esc or a
   click outside closes it; buttons turn it into a tab, as it is, or open it in split view (Alt+Shift+T: as a tab).
   Shift+click used to open a new window; that stays in the right-click menu.
@@ -33,6 +39,8 @@ Fixes:
 * Tabs show the site's own icon (they only ever showed a letter). The tab fetches it itself, so in Tor windows it comes through Tor.
 * Choosing a file or folder in Xenon's own pages did nothing.
 * With the side bar on the right, menus and suggestions opened at the left edge of the window.
+* Ads and pop-ups that a page adds late are now hidden at once, and filter rules that restyle a page (`:style`) work.
+* When a page could not be opened, the address bar kept showing the previous site's address.
 
 ## 1.4.0 (2026-12-20)
 

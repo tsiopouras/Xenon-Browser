@@ -222,32 +222,13 @@ wrap_browser_process_handler! {
             let Some(global) = request_context_get_global_context() else { return };
             crate::pages::register_on(&global);
             apply_prefs(&global);
-            let s = settings::get();
-            // After an update every window and tab comes back, whatever the startup setting.
-            let restore = std::env::args().any(|a| a == "--restore-session");
-            match (&self.initial_url, s.first_run_done) {
-                (None, _) if restore && shell::restore_session() => {}
-                (Some(u), _) => shell::workspaces::start(vec![u.clone()]),
-                (None, false) => {
-                    shell::new_window(Kind::Normal, vec!["xenon://welcome".into()], 0);
-                }
-                (None, true) => match s.startup.as_str() {
-                    "restore" => {
-                        if !shell::restore_session() {
-                            shell::new_window(Kind::Normal, vec![], 0);
-                        }
-                    }
-                    "urls" if !s.startup_urls.is_empty() => shell::workspaces::start(s.startup_urls.clone()),
-                    "blank" => shell::workspaces::start(vec!["about:blank".into()]),
-                    _ => shell::workspaces::start(vec![]),
-                },
-            }
+            crate::https_only::apply(&global, Kind::Normal);
+            let url = self.initial_url.clone();
+            // Sites a crash kept from being forgotten are cleared before any tab can open them.
+            crate::forget::clean(move || open_first_window(url));
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
             on_ui_delayed(30_000, crate::update::auto);
-            if std::env::args().any(|a| a == "--update-failed") {
-                update_failed();
-            }
             on_ui_delayed(1_500, crate::ext::start_all);
             schedule_stats_flush();
         }
@@ -284,6 +265,33 @@ wrap_browser_process_handler! {
 
 fn update_failed() {
     shell::update_bar(None, "The update could not be installed; nothing was changed. Close all Xenon windows and profiles, then try again.".into(), None, false);
+}
+
+/// What Xenon shows when it starts: the asked-for page, the last session or the start page.
+fn open_first_window(initial_url: Option<String>) {
+    let s = settings::get();
+    // After an update every window and tab comes back, whatever the startup setting.
+    let restore = std::env::args().any(|a| a == "--restore-session");
+    match (&initial_url, s.first_run_done) {
+        (None, _) if restore && shell::restore_session() => {}
+        (Some(u), _) => shell::workspaces::start(vec![u.clone()]),
+        (None, false) => {
+            shell::new_window(Kind::Normal, vec!["xenon://welcome".into()], 0);
+        }
+        (None, true) => match s.startup.as_str() {
+            "restore" => {
+                if !shell::restore_session() {
+                    shell::new_window(Kind::Normal, vec![], 0);
+                }
+            }
+            "urls" if !s.startup_urls.is_empty() => shell::workspaces::start(s.startup_urls.clone()),
+            "blank" => shell::workspaces::start(vec!["about:blank".into()]),
+            _ => shell::workspaces::start(vec![]),
+        },
+    }
+    if std::env::args().any(|a| a == "--update-failed") {
+        update_failed();
+    }
 }
 
 fn schedule_stats_flush() {
@@ -393,6 +401,9 @@ wrap_request_handler! {
             // The browser UI pages never navigate away.
             if is_ui_browser(browser) && !target.starts_with("xenon://ui") {
                 return 1;
+            }
+            if frame.is_main() == 1 {
+                crate::https_only::navigating(browser, &target);
             }
             // Websites may not link into xenon:// pages (typed addresses and Xenon's own pages may).
             let link = (request.transition_type().get_raw() as u32 & 0xFF) == 0;
@@ -691,16 +702,23 @@ const COSMETIC_JS: &str = r#"(function(css, script, generic){
     // Scriptlets are inlined by inject_cosmetics (new Function would be blocked by strict page CSPs).
     if (generic && !window.__xenonGeneric) {
       window.__xenonGeneric = 1;
-      var seen = new Set();
+      var seen = new Set(), added = [document], timer = 0;
       var scan = function(){
-        var c = [], i = [];
-        document.querySelectorAll('[class],[id]').forEach(function(n){
+        var c = [], i = [], roots = added;
+        added = []; timer = 0;
+        var look = function(n){
           if (n.id && !seen.has('#'+n.id)) { seen.add('#'+n.id); i.push(n.id); }
           if (typeof n.className === 'string') n.className.split(/\s+/).forEach(function(k){ if (k && !seen.has('.'+k)) { seen.add('.'+k); c.push(k); } });
-        });
+        };
+        roots.forEach(function(r){ look(r); r.querySelectorAll('[class],[id]').forEach(look); });
         if (c.length || i.length) console.debug('__xenon_cg__' + JSON.stringify({c: c.slice(0, 4000), i: i.slice(0, 4000)}));
       };
-      scan(); setTimeout(scan, 2500);
+      scan();
+      // Cookie pop-ups and ads often arrive after the page: look at what gets added, in batches.
+      new MutationObserver(function(ms){
+        ms.forEach(function(m){ m.addedNodes.forEach(function(n){ if (n.nodeType === 1) added.push(n); }); });
+        if (added.length && !timer) timer = setTimeout(scan, 100);
+      }).observe(document, {childList: true, subtree: true});
     }
   } catch (e) {}
 })"#;
@@ -762,7 +780,21 @@ wrap_load_handler! {
             }
             let url = us(&frame.url());
             if url.starts_with("http") {
+                if shell::kind_of_browser(browser) == Kind::Normal {
+                    crate::forget::frame_loaded(&url, &browser.main_frame().map(|f| us(&f.url())).unwrap_or_default());
+                }
                 inject_cosmetics(frame, &url);
+            }
+        }
+
+        fn on_load_error(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, error_code: Errorcode, _error_text: Option<&CefString>, failed_url: Option<&CefString>) {
+            let (Some(browser), Some(frame), Some(url)) = (browser, frame, failed_url) else { return };
+            if frame.is_main() == 1 {
+                // Error pages do not report an address: without this the previous site's stays in the bar.
+                if error_code != Errorcode::ABORTED {
+                    shell::on_address(browser, &url.to_string());
+                }
+                crate::https_only::load_failed(browser, frame, error_code, &url.to_string());
             }
         }
 

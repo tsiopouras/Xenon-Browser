@@ -41,13 +41,30 @@ at the cost of regular contact with Google's update servers.
 * The sites you visit.
 * Your search engine: when you search, and while typing if *search suggestions* is on (never in private or Tor windows).
 * `easylist.to`, `malware-filter.gitlab.io` and `raw.githubusercontent.com` (uBlock Origin lists, Brave's scriptlets) every 4 days, for filter-list updates.
-* `api.github.com` and `github.com` (with its `githubusercontent.com` download hosts): once a day if you turned on *Update automatically*, or when you press *Check now*. No cookies are sent.
+* `xenon-download.pages.dev` (Xenon's download site, hosted by Cloudflare): once a day if you turned on *Update automatically*, or when you press *Check now*. No cookies are sent.
 * Favicons of open tabs, from the site that declared them.
 * `clients2.google.com` (and Google's download servers it redirects to), only when you install an extension from the Chrome Web Store.
 
+## Protections and their limits
+
+* **Fingerprinting protection** (on by default). Canvas, WebGL pixel and audio readouts get tiny noise that
+  differs per site and per session, so those fingerprints cannot be matched across sites or restarts, and at
+  most 8 CPU cores are reported. It does not hide fonts, screen size, time zone, language, graphics card name
+  or browser version, and it does not cover workers. It is not Tor Browser, which makes everyone look the same;
+  that matters most in Tor windows.
+* **Cookie pop-ups** (hidden by default). EasyList's cookie list and uBlock Origin's cookie filters hide or block
+  the question. Rules in those lists that click a button or store a consent are left out, so Xenon never agrees
+  on your behalf; on the few sites that need an answer the pop-up stays.
+* **Forget this site when I close it** (per site). When the last tab of a site closes, Xenon quits, or the next
+  start after a crash, these are deleted for the site and its subdomains: cookies, local storage, IndexedDB,
+  cache storage, service workers. If a tab goes on to another site, the data stays 5 more minutes, so that
+  signing in through another site works. Not deleted: history, saved passwords, permissions, cached files (images,
+  scripts), and what embedded frames from other companies stored while inside the site.
+* **Always use secure connections** (off by default). Chromium's HTTPS-only mode with Xenon's own question. It is
+  off because sites that only offer http then ask first, and one whose https never answers takes a few seconds to
+  do so. Local network addresses, `localhost` and `.onion` are exempt. "Continue without encryption" lasts until
+  Xenon closes (private windows: until the last one closes). Certificate checks are never relaxed.
+
 ## Not covered yet
 
-* **Fingerprinting protection** (canvas, audio, fonts, screen and similar). Brave randomises these; Tor Browser
-  and Mullvad Browser make everyone look the same. Xenon does neither yet, which matters most in Tor windows.
-* **HTTPS-only mode** is not switched on.
 * No independent audit, and no measurement on Windows yet.

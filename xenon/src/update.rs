@@ -1,5 +1,5 @@
-//! Updates. Opt-in: once a day (or on "Check now") Xenon asks GitHub for the newest release, downloads its
-//! installer into a private folder of the profile, compares it with the release's SHA256SUMS.txt and offers
+//! Updates. Opt-in: once a day (or on "Check now") Xenon asks the download site for the newest version, downloads its
+//! installer into a private folder of the profile, compares it with the site's SHA256SUMS.txt and offers
 //! "Restart to update". Nothing is installed without that click, and nothing unverified is ever run.
 //! Portable copies (not the folder the installer registered) get a download link instead.
 
@@ -16,8 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const API: &str = "https://api.github.com/repos/tsiopouras/xenon-browser/releases/latest";
-const RELEASES: &str = "https://github.com/tsiopouras/xenon-browser/releases";
+/// Filled by scripts/publish-downloads.sh.
+const DOWNLOADS: &str = "https://xenon-download.pages.dev";
+const WEBSITE: &str = "https://xenonbrowser.pages.dev/#download";
 const INSTALLER: &str = "Xenon-Setup.exe";
 const SUMS: &str = "SHA256SUMS.txt";
 /// The 1.4.0 installer is 150 MB; anything above this is not a Xenon installer.
@@ -60,9 +61,13 @@ pub fn status_json() -> J {
     }
 }
 
-/// Debug builds only: XENON_UPDATE_TEST=http://127.0.0.1:8100 replaces GitHub with a local mock.
+/// Debug builds only: XENON_UPDATE_TEST=http://127.0.0.1:8100 replaces the download site with a local mock.
 fn test_base() -> Option<String> {
     if cfg!(debug_assertions) { std::env::var("XENON_UPDATE_TEST").ok() } else { None }
+}
+
+fn base() -> String {
+    test_base().unwrap_or(DOWNLOADS.into())
 }
 
 /// The installer can only update the copy it installed; it records that folder in the registry.
@@ -98,10 +103,8 @@ fn sum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-/// Release files are on github.com, which redirects to GitHub's own download hosts.
 fn trusted(url: &str) -> bool {
-    let github = url.starts_with("https://") && settings::host_of(url).is_some_and(|h| h == "github.com" || h == "api.github.com" || h.ends_with(".githubusercontent.com"));
-    github || test_base().is_some_and(|b| url.starts_with(&b))
+    url.strip_prefix(DOWNLOADS).is_some_and(|rest| rest.starts_with('/')) || test_base().is_some_and(|b| url.starts_with(&b))
 }
 
 fn sha256(f: &mut File) -> std::io::Result<String> {
@@ -147,8 +150,7 @@ pub fn check() {
         if let Err(e) = std::fs::create_dir_all(dir()) {
             return finish(Err(disk_error(&e)));
         }
-        let api = test_base().map_or(API.to_string(), |b| format!("{b}/latest"));
-        fetch(&api, "release.json", MAX_TEXT, None, |r| finish(r.and_then(|()| got_release())));
+        fetch(&format!("{}/files.json", base()), "files.json", MAX_TEXT, None, |r| finish(r.and_then(|()| got_release())));
     });
 }
 
@@ -160,35 +162,30 @@ fn finish(r: Result<(), String>) {
 }
 
 fn got_release() -> Result<(), String> {
-    let v: J = std::fs::read(dir().join("release.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let tag = v["tag_name"].as_str().ok_or("GitHub sent an answer Xenon does not understand.")?.to_string();
-    if !newer_version(&tag, env!("CARGO_PKG_VERSION")) {
+    let v: J = std::fs::read(dir().join("files.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let version = v[INSTALLER]["dir"].as_str().ok_or("The download site sent an answer Xenon does not understand.")?.to_string();
+    if !newer_version(&version, env!("CARGO_PKG_VERSION")) {
         cleanup();
         set(Status::UpToDate);
         return Ok(());
     }
-    // Addresses are built here from the checked tag, never taken from the answer.
-    let base = test_base().unwrap_or(RELEASES.into());
-    let version = tag.trim_start_matches('v').to_string();
     if !installed() {
         cleanup();
-        set(Status::Available { version, page: format!("{base}/tag/{tag}") });
+        set(Status::Available { version, page: WEBSITE.into() });
         on_ui(show_bar);
         return Ok(());
     }
-    let size = v["assets"].as_array().into_iter().flatten().find(|a| a["name"] == INSTALLER).and_then(|a| a["size"].as_u64());
-    let size = size.ok_or(format!("Xenon {version} has no installer yet."))?;
+    let size = v[INSTALLER]["size"].as_u64().ok_or(format!("Xenon {version} has no installer yet."))?;
     if size > MAX_INSTALLER {
         return Err("The installer is larger than it should be, so Xenon did not download it.".into());
     }
-    let files = format!("{base}/download/{tag}");
-    fetch(&format!("{files}/{SUMS}"), SUMS, MAX_TEXT, None, move |r| {
-        finish(r.map_err(|e| format!("Could not get the checksum of the update. {e}")).and_then(|()| got_sums(version, &files, size)))
+    fetch(&format!("{}/{SUMS}", base()), SUMS, MAX_TEXT, None, move |r| {
+        finish(r.map_err(|e| format!("Could not get the checksum of the update. {e}")).and_then(|()| got_sums(version, size)))
     });
     Ok(())
 }
 
-fn got_sums(version: String, files: &str, size: u64) -> Result<(), String> {
+fn got_sums(version: String, size: u64) -> Result<(), String> {
     let sums = std::fs::read_to_string(dir().join(SUMS)).unwrap_or_default();
     let sha = sum_for(&sums, INSTALLER).ok_or("The release has no checksum for its installer, so Xenon did not use it.")?;
     let exe = dir().join(INSTALLER);
@@ -198,7 +195,7 @@ fn got_sums(version: String, files: &str, size: u64) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(&exe);
     set(Status::Downloading { version: version.clone(), percent: 0 });
-    fetch(&format!("{files}/{INSTALLER}"), "Xenon-Setup.part", size, Some(version.clone()), move |r| {
+    fetch(&format!("{}/{INSTALLER}", base()), "Xenon-Setup.part", size, Some(version.clone()), move |r| {
         finish(r.and_then(|()| {
             let part = dir().join("Xenon-Setup.part");
             if !matches(&part, &sha) {
@@ -286,8 +283,8 @@ wrap_urlrequest_client! {
             let Some(done) = d.done.take() else { return };
             let result = match d.error.take() {
                 Some(e) => Err(e),
-                None if code == 0 => Err("Could not reach GitHub, or the connection broke off.".into()),
-                None if code != 200 => Err(format!("GitHub answered with error {code}.")),
+                None if code == 0 => Err("Could not reach the download site, or the connection broke off.".into()),
+                None if code != 200 => Err(format!("The download site answered with error {code}.")),
                 None if !trusted(&url) => Err("The download came from an unexpected address, so Xenon did not use it.".into()),
                 None => d.file.sync_all().map_err(|e| disk_error(&e)),
             };
@@ -385,10 +382,9 @@ mod tests {
     }
 
     #[test]
-    fn github_hosts_only() {
-        assert!(trusted("https://github.com/tsiopouras/xenon-browser/releases/download/v1/x"));
-        assert!(trusted("https://release-assets.githubusercontent.com/x?y"));
-        for u in ["http://github.com/x", "https://github.com.evil.test/x", "https://evilgithubusercontent.com/x", "https://github.com@evil.test/x", ""] {
+    fn download_site_only() {
+        assert!(trusted("https://xenon-download.pages.dev/Xenon-Setup.exe"));
+        for u in ["http://xenon-download.pages.dev/x", "https://xenon-download.pages.dev.evil.test/x", "https://xenon-download.pages.dev@evil.test/x", "https://evil.pages.dev/x", ""] {
             assert!(!trusted(u), "{u}");
         }
     }

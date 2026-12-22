@@ -32,6 +32,8 @@ pub struct Settings {
     pub list_ads: bool,
     pub list_trackers: bool,
     pub list_malware: bool,
+    /// Hide cookie pop-ups.
+    pub list_cookies: bool,
     pub custom_rules: String,
     pub allowlist: Vec<String>,
     pub ask_download: bool,
@@ -40,6 +42,8 @@ pub struct Settings {
     pub hardware_acceleration: bool,
     pub block_third_party_cookies: bool,
     pub webrtc_protect: bool,
+    /// Open every site over https; ask before going on without it.
+    pub https_only: bool,
     /// User shortcut overrides: "Ctrl+Shift+X" -> action name ("none" disables).
     pub shortcuts: BTreeMap<String, String>,
     /// Selected WireGuard config file name (in <profile>/vpn).
@@ -51,7 +55,7 @@ pub struct Settings {
     pub compact: bool,
     /// Tabs stay hidden until the mouse reaches the toolbar (top) or the left edge (side).
     pub autohide_tabs: bool,
-    /// Opt-in: once a day, ask GitHub for a newer Xenon and download it.
+    /// Opt-in: once a day, ask Xenon's download site for a newer version and download it.
     pub check_updates: bool,
     /// Noise in canvas/WebGL/audio readouts, per site and session (fingerprinting protection).
     pub fingerprint_noise: bool,
@@ -87,6 +91,8 @@ pub struct Settings {
     pub google_components: bool,
     /// Sites excluded from forced dark mode.
     pub dark_exceptions: Vec<String>,
+    /// Sites forgotten when their last tab closes -> origins to clear (see forget.rs).
+    pub forget_sites: BTreeMap<String, Vec<String>>,
     /// origin -> [(permission bits, allowed)]; media permissions are stored shifted left by 24.
     pub site_permissions: BTreeMap<String, Vec<(u32, bool)>>,
 }
@@ -119,6 +125,7 @@ impl Default for Settings {
             list_ads: true,
             list_trackers: true,
             list_malware: true,
+            list_cookies: true,
             custom_rules: String::new(),
             allowlist: vec![],
             ask_download: false,
@@ -127,6 +134,7 @@ impl Default for Settings {
             hardware_acceleration: true,
             block_third_party_cookies: true,
             webrtc_protect: true,
+            https_only: false,
             shortcuts: BTreeMap::new(),
             vpn_config: String::new(),
             blocked_ads: 0,
@@ -157,6 +165,7 @@ impl Default for Settings {
             strip_tracking_params: true,
             google_components: false,
             dark_exceptions: vec![],
+            forget_sites: BTreeMap::new(),
             site_permissions: BTreeMap::new(),
         }
     }
@@ -284,7 +293,7 @@ pub fn patch(json: &serde_json::Value) -> Result<Settings, String> {
     let mut current = serde_json::to_value(get()).map_err(|e| e.to_string())?;
     let obj = json.as_object().ok_or("expected object")?;
     for (k, v) in obj {
-        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites") {
+        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites") {
             continue;
         }
         let slot = current.get_mut(k).ok_or(format!("unknown setting {k}"))?;

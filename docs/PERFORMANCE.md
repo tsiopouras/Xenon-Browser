@@ -39,6 +39,8 @@ a Windows benchmark.
 * Shields add no per-request hook at all when switched off. Lists are combined into one engine per
   category, and scriptlet resources are loaded once (into the ad engine), not per list. The malware list
   is the domain variant (42 KB rather than 26 MB).
+* The cookie pop-up lists add a 1.4 MB engine and about 0.06 ms per page; the whole browser with and without them
+  measured the same (336 to 341 MB with, 340 MB without, debug build).
 * Tor (Arti) is a separate executable, started only when a Tor window opens.
 * UI updates are coalesced to one per frame, and there is no polling: everything is event-driven
   except a 60 s maintenance timer (tab unloading, stats flush).

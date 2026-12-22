@@ -17,6 +17,9 @@
 | Downloads | Toolbar button, xenon://downloads (Ctrl+J); Settings › Downloads for folder / ask-where-to-save |
 | Passwords | xenon://passwords; save prompt appears after you sign in |
 | Shields | Shield button in the capsule (count + per-site toggle), Settings › Shields |
+| Hide cookie pop-ups | Settings › Shields, on by default. Hides them, never answers them |
+| Always use secure connections (https only) | Settings › Privacy, off by default |
+| Forget a site when its last tab closes | Shield button, command bar; list in Settings › Privacy |
 | Clear browsing data | Settings › Privacy (Ctrl+Shift+Delete) |
 | Site permissions | Prompt bar; Settings › Privacy › Site permissions |
 | Reader mode | Lines button in the capsule (only on articles), F9, main menu; its small strip on the right sets text size, width, font and colours |

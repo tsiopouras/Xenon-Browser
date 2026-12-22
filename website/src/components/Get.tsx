@@ -1,4 +1,4 @@
-import { C, DOWNLOAD_URL, INSTALLER_SIZE, PORTABLE_SIZE, PORTABLE_URL, RELEASES_URL, VERSION, body, display } from '../site'
+import { C, DOWNLOAD_URL, INSTALLER_SIZE, PORTABLE_SIZE, PORTABLE_URL, CHECKSUMS_URL, VERSION, body, display } from '../site'
 import Reveal from './Reveal'
 
 export default function Get() {
@@ -18,7 +18,7 @@ export default function Get() {
           </a>
         </div>
         <p style={{ margin: '22px auto 0', maxWidth: '420px', fontFamily: body, fontSize: '11.5px', lineHeight: 1.6, color: C.faint }}>
-          Version {VERSION}. Not code-signed yet: if SmartScreen warns, choose More info › Run anyway. Checksums on the <a href={RELEASES_URL} className="toplink" style={{ color: C.muted }}>release page</a>.
+          Version {VERSION}. Not code-signed yet: if SmartScreen warns, choose More info › Run anyway. <a href={CHECKSUMS_URL} className="toplink" style={{ color: C.muted }}>Checksums</a>.
         </p>
       </Reveal>
     </section>

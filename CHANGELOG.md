@@ -12,6 +12,9 @@ New:
 * Peek: Shift+click a link (or right-click › Peek at link) to open it in a preview over the page. Esc or a
   click outside closes it; buttons turn it into a tab, as it is, or open it in split view (Alt+Shift+T: as a tab).
   Shift+click used to open a new window; that stays in the right-click menu.
+* Reader mode: a button in the address bar, F9 or the main menu shows just the article (title, author, text, images,
+  code, tables) over the page. Text size, width, font and colours (like Xenon, light, sepia, dark) are remembered. Esc goes back to
+  the page as you left it. Videos and embedded players are left out.
 
 Fixes:
 * The first letters typed in the address bar after starting Xenon could get lost.

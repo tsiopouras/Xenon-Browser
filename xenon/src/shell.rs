@@ -51,6 +51,8 @@ pub struct Tab {
     pub find: (i32, i32),
     /// A video is playing (or popped out), so the pop-out button is shown.
     pub video: bool,
+    /// Reader mode: 0 = nothing to read here, 1 = available, 2 = open.
+    pub reader: u8,
     /// A link preview floating over this tab.
     pub peek: Option<Box<crate::peek::Peek>>,
 }
@@ -648,6 +650,7 @@ pub(crate) fn blank_tab(id: u32, url: &str, title: &str) -> Tab {
         unloading: false,
         find: (0, 0),
         video: false,
+        reader: 0,
         peek: None,
     }
 }
@@ -1294,6 +1297,7 @@ fn state_json(w: &Win) -> J {
             "zoom": active.map(|t| t.zoom).unwrap_or(100),
             "blocked": blocked,
             "video": active.is_some_and(|t| t.video),
+            "reader": active.map_or(0, |t| t.reader),
             "shields": s.shields && !s.is_allowlisted(&host),
             "find": active.map(|t| json!({"count": t.find.0, "index": t.find.1})),
         },
@@ -1925,7 +1929,8 @@ pub fn apply_dark(browser: &Browser) {
     let excluded = settings::host_of(&url).is_some_and(|h| s.dark_exceptions.iter().any(|e| h == *e || h.ends_with(&format!(".{e}"))));
     let Some(h) = browser.host() else { return };
     let Some(params) = dictionary_value_create() else { return };
-    if s.force_dark_pages && !excluded {
+    // The reader brings its own colours: darkening them again would turn its light and sepia dark.
+    if s.force_dark_pages && !excluded && reader_state(browser) != 2 {
         params.set_bool(Some(&cs("enabled")), 1);
     }
     // No "enabled" key = clear the override (the page decides).
@@ -1935,6 +1940,7 @@ pub fn apply_dark(browser: &Browser) {
 pub fn apply_dark_all() {
     for (b, _) in page_browsers() {
         apply_dark(&b);
+        crate::reader::restyle(&b);
     }
     for id in window_ids() {
         crate::peek::sync(id); // its card follows the theme
@@ -1996,6 +2002,11 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
         "close_window" => {
             if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
                 w.close();
+            }
+        }
+        "reader_mode" => {
+            if let Some(b) = &browser {
+                crate::reader::toggle(win_id, b);
             }
         }
         "popout_video" => {
@@ -2202,6 +2213,19 @@ pub fn toggle_mute(win_id: u32, tab_id: u32) {
 pub fn on_video(browser: &Browser, on: bool) {
     let Some((w, t)) = tab_of(browser) else { return };
     win(w, |w| w.tab_mut(t).map(|x| x.video = on));
+    mark_dirty(w);
+}
+
+pub fn reader_state(browser: &Browser) -> u8 {
+    tab_of(browser).and_then(|(w, t)| win(w, |w| w.tab_mut(t).map(|x| x.reader)).flatten()).unwrap_or(0)
+}
+
+pub fn set_reader_state(browser: &Browser, state: u8) {
+    let Some((w, t)) = tab_of(browser) else { return };
+    let was = win(w, |w| w.tab_mut(t).map(|x| std::mem::replace(&mut x.reader, state))).flatten().unwrap_or(0);
+    if settings::get().force_dark_pages && (was == 2) != (state == 2) {
+        apply_dark(browser);
+    }
     mark_dirty(w);
 }
 
@@ -2584,6 +2608,11 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     m.add_separator();
     if win(win_id, |w| w.page().is_some_and(|t| t.video)).unwrap_or(false) {
         act!("Pop out video", "popout_video");
+    }
+    match win(win_id, |w| w.page().map_or(0, |t| t.reader)).unwrap_or(0) {
+        0 => {}
+        1 => act!("Reader mode", "reader_mode"),
+        _ => act!("Leave reader mode", "reader_mode"),
     }
     act!("Find in page…", "find");
     if let Some(zoom) = b.sub(&m, "Zoom") {

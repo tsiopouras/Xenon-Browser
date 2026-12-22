@@ -531,6 +531,9 @@ wrap_keyboard_handler! {
                     if shell::escape_fullscreen(win) {
                         return 1;
                     }
+                    if matches!(role, shell::Role::Tab(_) | shell::Role::Peek(_)) && crate::reader::close(browser) {
+                        return 1;
+                    }
                     // Not from the toolbar: there Escape leaves the address or find box.
                     if role != shell::Role::Ui && crate::peek::is_open(win) {
                         on_ui(move || {
@@ -761,6 +764,7 @@ wrap_load_handler! {
             let (Some(browser), Some(frame)) = (browser, frame) else { return };
             if frame.is_main() == 1 {
                 shields::reset_tab(browser.identifier());
+                shell::set_reader_state(browser, 0);
                 crate::inject::refresh_if_stale(browser);
             }
             let url = us(&frame.url());

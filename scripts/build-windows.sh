@@ -53,9 +53,10 @@ if [ "${XENON_REFRESH_LISTS:-1}" = 1 ]; then
   curl -fsSL -o "$ROOT/lists/easyprivacy.txt" https://easylist.to/easylist/easyprivacy.txt
   curl -fsSL -o "$ROOT/lists/urlhaus-filter.txt" https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt
   curl -fsSL -o "$ROOT/lists/phishing-filter.txt" https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt
-  for f in filters quick-fixes unbreak privacy badware; do
+  for f in filters quick-fixes unbreak privacy badware annoyances-cookies; do
     curl -fsSL -o "$ROOT/lists/ubo-$f.txt" "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/$f.txt"
   done
+  curl -fsSL -o "$ROOT/lists/easylist-cookies.txt" https://raw.githubusercontent.com/uBlockOrigin/uAssetsCDN/main/thirdparties/easylist-cookies.txt
   curl -fsSL -o "$ROOT/lists/resources.json" https://raw.githubusercontent.com/brave/adblock-resources/master/dist/resources.json
 fi
 

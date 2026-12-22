@@ -58,6 +58,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("zoom_out", "Zoom out"),
     ("zoom_reset", "Actual size"),
     ("toggle_shields", "Toggle Shields for this site"),
+    ("forget_site", "Forget this site when I close it"),
     ("toggle_dark_pages", "Dark pages on / off"),
     ("toggle_tab_layout", "Tabs on top / on the side"),
     ("xenon_settings", "Settings"),

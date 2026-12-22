@@ -2,10 +2,10 @@
 
 export const VERSION = '1.4.0'
 
-// Direct download of the installer (GitHub release asset).
-export const DOWNLOAD_URL = 'https://github.com/tsiopouras/xenon-browser/releases/latest/download/Xenon-Setup.exe'
-export const PORTABLE_URL = 'https://github.com/tsiopouras/xenon-browser/releases/latest/download/Xenon-Windows.zip'
-export const RELEASES_URL = 'https://github.com/tsiopouras/xenon-browser/releases/latest'
+// Direct downloads, put there by scripts/publish-downloads.sh.
+export const DOWNLOAD_URL = 'https://xenon-download.pages.dev/Xenon-Setup.exe'
+export const PORTABLE_URL = 'https://xenon-download.pages.dev/Xenon-Windows.zip'
+export const CHECKSUMS_URL = 'https://xenon-download.pages.dev/SHA256SUMS.txt'
 export const GITHUB_URL = 'https://github.com/tsiopouras/xenon-browser'
 
 export const INSTALLER_SIZE = '149 MB'

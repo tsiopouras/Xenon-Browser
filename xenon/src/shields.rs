@@ -4,20 +4,22 @@
 
 use crate::settings;
 use adblock::Engine;
+use adblock::cosmetic_filter_cache::ProceduralOrActionFilter;
 use adblock::lists::{FilterSet, ParseOptions};
 use adblock::request::Request;
+use adblock::resources::{InMemoryResourceStorage, ResourceImpl, ResourceStorageBackend};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Category {
     Malware,
     Tracker,
     Ad,
+    Cookies,
 }
-
 
 /// (category, file name, update URL). uBlock Origin's own lists carry the fixes for sites EasyList
 /// misses (YouTube, anti-adblock walls) and the exceptions that keep sites working.
@@ -31,6 +33,8 @@ pub const LISTS: &[(Category, &str, &str)] = &[
     (Category::Malware, "urlhaus-filter.txt", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt"),
     (Category::Malware, "phishing-filter.txt", "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt"),
     (Category::Malware, "ubo-badware.txt", ubo::BADWARE),
+    (Category::Cookies, "easylist-cookies.txt", ubo::EASYLIST_COOKIES),
+    (Category::Cookies, "ubo-annoyances-cookies.txt", ubo::COOKIES),
 ];
 
 mod ubo {
@@ -39,6 +43,9 @@ mod ubo {
     pub const UNBREAK: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt";
     pub const PRIVACY: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt";
     pub const BADWARE: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt";
+    /// EasyList's cookie list as uBlock Origin ships it (easylist.to only offers a variant without scroll fixes).
+    pub const EASYLIST_COOKIES: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssetsCDN/main/thirdparties/easylist-cookies.txt";
+    pub const COOKIES: &str = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt";
 }
 
 /// Extra scriptlets from Brave, refreshed like the lists.
@@ -87,6 +94,25 @@ fn engine_from<'a>(texts: impl IntoIterator<Item = (&'a str, bool)>) -> Engine {
     Engine::new_with_filter_set(set)
 }
 
+/// Scriptlets that only remove or prevent something. The cookie lists also carry ones that click "accept"
+/// or store a consent on the site's behalf: Xenon hides the question, it never answers it.
+const COOKIE_SCRIPTLETS: &[&str] = &["rc", "remove-class", "rmnt", "aeld", "aopr", "aopw", "acis", "nostif", "norafif", "prevent-dialog"];
+
+fn without_consent(list: &str) -> String {
+    let keep = |l: &&str| l.split_once("+js(").is_none_or(|(_, js)| COOKIE_SCRIPTLETS.contains(&js.split([',', ')']).next().unwrap_or("").trim()));
+    list.lines().filter(keep).collect::<Vec<_>>().join("\n")
+}
+
+/// One copy of the scriptlets for every engine that needs them.
+#[derive(Clone)]
+struct Scriptlets(Arc<InMemoryResourceStorage>);
+
+impl ResourceStorageBackend for Scriptlets {
+    fn get_resource(&self, name: &str) -> Option<ResourceImpl> {
+        self.0.get_resource(name)
+    }
+}
+
 fn resources() -> Vec<adblock::resources::Resource> {
     let load = |name: &str| list_text(name).and_then(|t| serde_json::from_str::<Vec<adblock::resources::Resource>>(&t).ok()).unwrap_or_default();
     let mut all = load(UBO_RESOURCES);
@@ -100,22 +126,28 @@ pub fn reload() {
     std::thread::spawn(|| {
         let s = settings::get();
         let mut by_cat = Vec::new();
+        let scriptlets = Scriptlets(Arc::new(InMemoryResourceStorage::from_resources(resources())));
         // One engine per category (all of its lists together, so one list's exceptions apply to the
         // others), in this order so a phishing hit is reported as malware, then trackers, then ads.
-        for (cat, on) in [(Category::Malware, s.list_malware), (Category::Tracker, s.list_trackers), (Category::Ad, s.list_ads)] {
-            let texts: Vec<(String, bool)> = LISTS.iter().filter(|l| on && l.0 == cat).filter_map(|l| Some((list_text(l.1)?, l.1.starts_with("ubo-")))).collect();
+        for (cat, on) in [(Category::Malware, s.list_malware), (Category::Tracker, s.list_trackers), (Category::Ad, s.list_ads), (Category::Cookies, s.list_cookies)] {
+            let texts: Vec<(String, bool)> = LISTS.iter().filter(|l| on && l.0 == cat)
+                .filter_map(|l| match cat {
+                    Category::Cookies => Some((without_consent(&list_text(l.1)?), false)),
+                    _ => Some((list_text(l.1)?, l.1.starts_with("ubo-"))),
+                })
+                .collect();
             if texts.is_empty() {
                 continue;
             }
             let mut e = engine_from(texts.iter().map(|(t, trusted)| (t.as_str(), *trusted)));
-            if cat == Category::Ad {
-                e.use_resources(resources()); // scriptlets live in the ad lists; load them once
+            if matches!(cat, Category::Ad | Category::Cookies) {
+                e.use_resource_storage(scriptlets.clone());
             }
             by_cat.push((cat, e));
         }
         let custom = (!s.custom_rules.trim().is_empty()).then(|| {
             let mut e = engine_from([(s.custom_rules.as_str(), false)]);
-            e.use_resources(resources());
+            e.use_resource_storage(scriptlets);
             e
         });
         *ENGINES.write().unwrap() = Some(Engines { by_cat, custom });
@@ -218,12 +250,15 @@ pub fn check(url: &str, site: &str, cef_type: u32, browser_id: i32) -> Option<Ca
     // for sites users explicitly opened); malware/phishing documents are blocked.
     let hit = hit.filter(|c| req_type != "document" || *c == Category::Malware);
     if let Some(c) = hit {
-        match c {
-            Category::Ad => &BLOCKED_ADS,
-            Category::Tracker => &BLOCKED_TRACKERS,
-            Category::Malware => &BLOCKED_MALWARE,
+        let total = match c {
+            Category::Ad => Some(&BLOCKED_ADS),
+            Category::Tracker => Some(&BLOCKED_TRACKERS),
+            Category::Malware => Some(&BLOCKED_MALWARE),
+            Category::Cookies => None, // neither an ad nor a tracker: only in the page's own count
+        };
+        if let Some(t) = total {
+            t.fetch_add(1, Ordering::Relaxed);
         }
-        .fetch_add(1, Ordering::Relaxed);
         *PER_TAB.lock().unwrap().get_or_insert_with(HashMap::new).entry(browser_id).or_default() += 1;
     }
     hit
@@ -269,17 +304,23 @@ pub fn cosmetic(url: &str) -> Option<(String, String, Vec<String>, bool)> {
     let guard = ENGINES.read().unwrap();
     let engines = guard.as_ref()?;
     let mut selectors = Vec::new();
+    let mut styles = String::new();
     let mut script = String::new();
     let mut exceptions = Vec::new();
     let mut generic = true;
     for e in engines.by_cat.iter().map(|(_, e)| e).chain(engines.custom.iter()) {
         let r = e.url_cosmetic_resources(url);
         selectors.extend(r.hide_selectors);
+        // `:style(...)` rules, e.g. to make a page scroll again once its pop-up is hidden.
+        // shortcut: rules that need more than CSS (has-text, remove...) are skipped, add a content script if sites need them.
+        for (sel, style) in r.procedural_actions.iter().filter_map(|a| serde_json::from_str::<ProceduralOrActionFilter>(a).ok()?.as_css()) {
+            styles.push_str(&format!("{sel}{{{style}}}\n"));
+        }
         script.push_str(&r.injected_script);
         exceptions.extend(r.exceptions);
         generic &= !r.generichide;
     }
-    Some((css_rule(&selectors), script, exceptions, generic))
+    Some((css_rule(&selectors) + &styles, script, exceptions, generic))
 }
 
 /// Generic (class/id based) hide rules for the classes and ids present on a page.
@@ -354,6 +395,12 @@ mod tests {
     }
 
     #[test]
+    fn cookie_lists_never_give_consent() {
+        let kept = without_consent("a.test##+js(rc, no-scroll, body, stay)\nb.test##+js(trusted-click-element, #accept)\nc.test##+js(set-cookie, consent, true)\n##.cookie-bar\nd.test##body:style(overflow: auto !important;)");
+        assert_eq!(kept, "a.test##+js(rc, no-scroll, body, stay)\n##.cookie-bar\nd.test##body:style(overflow: auto !important;)");
+    }
+
+    #[test]
     fn real_lists_block_ads_and_run_youtube_scriptlets() {
         let dir = settings::test_init().join("shields-real");
         let _g = settings::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -370,5 +417,13 @@ mod tests {
         assert_eq!(check("https://www.google-analytics.com/analytics.js", "https://news.example/", 3, 9), Some(Category::Tracker));
         let (_, script, _, _) = cosmetic("https://www.youtube.com/watch?v=dQw4w9WgXcQ").unwrap();
         assert!(script.len() > 1000, "YouTube scriptlets missing ({} bytes)", script.len());
+        // Some consent tools are hidden (OneTrust), others blocked (Cookiebot, Google's).
+        let banner = generic_selectors(&[], &["onetrust-consent-sdk".into(), "content".into()], &[]);
+        assert!(banner.contains("#onetrust-consent-sdk") && !banner.contains("#content"), "{banner}");
+        for u in ["https://consent.cookiebot.com/uc.js", "https://fundingchoicesmessages.google.com/i/pub-1"] {
+            assert!(check(u, "https://news.example/", 3, 9).is_some(), "{u}");
+        }
+        let (css, _, _, _) = cosmetic("https://io.google/").unwrap();
+        assert!(css.contains("body{overflow: auto !important"), "scroll fix missing");
     }
 }

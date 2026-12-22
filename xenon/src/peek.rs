@@ -189,6 +189,7 @@ pub fn close(win_id: u32) -> bool {
 }
 
 fn take(win_id: u32, id: u32) -> Option<(u32, Peek)> {
+    crate::forget::tab_closed();
     shell::win(win_id, |w| w.tabs.iter_mut().find(|t| t.peek.as_ref().is_some_and(|p| p.tab.id == id)).and_then(|t| t.peek.take().map(|p| (t.id, *p)))).flatten()
 }
 

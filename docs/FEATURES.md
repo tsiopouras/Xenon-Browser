@@ -14,6 +14,7 @@
 | Downloads | Toolbar button, xenon://downloads (Ctrl+J); Settings › Downloads for folder / ask-where-to-save |
 | Passwords | xenon://passwords; save prompt appears after you sign in |
 | Shields | Shield button in the capsule (count + per-site toggle), Settings › Shields |
+| Hide cookie pop-ups | Settings › Shields, on by default. Hides them, never answers them |
 | Clear browsing data | Settings › Privacy (Ctrl+Shift+Delete) |
 | Site permissions | Prompt bar; Settings › Privacy › Site permissions |
 | Find / zoom / print / save / source / dev tools | Main menu and the usual shortcuts |

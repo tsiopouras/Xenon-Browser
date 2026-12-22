@@ -291,7 +291,7 @@ fn state(browser_id: i32) -> J {
 }
 
 fn after_settings_change(old: &settings::Settings, new: &settings::Settings) {
-    if (old.list_ads, old.list_trackers, old.list_malware, &old.custom_rules) != (new.list_ads, new.list_trackers, new.list_malware, &new.custom_rules) {
+    if (old.list_ads, old.list_trackers, old.list_malware, old.list_cookies, &old.custom_rules) != (new.list_ads, new.list_trackers, new.list_malware, new.list_cookies, &new.custom_rules) {
         shields::reload();
     }
     let _ = on_ui_sync(move || {

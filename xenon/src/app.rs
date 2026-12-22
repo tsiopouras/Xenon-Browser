@@ -672,16 +672,23 @@ const COSMETIC_JS: &str = r#"(function(css, script, generic){
     // Scriptlets are inlined by inject_cosmetics (new Function would be blocked by strict page CSPs).
     if (generic && !window.__xenonGeneric) {
       window.__xenonGeneric = 1;
-      var seen = new Set();
+      var seen = new Set(), added = [document], timer = 0;
       var scan = function(){
-        var c = [], i = [];
-        document.querySelectorAll('[class],[id]').forEach(function(n){
+        var c = [], i = [], roots = added;
+        added = []; timer = 0;
+        var look = function(n){
           if (n.id && !seen.has('#'+n.id)) { seen.add('#'+n.id); i.push(n.id); }
           if (typeof n.className === 'string') n.className.split(/\s+/).forEach(function(k){ if (k && !seen.has('.'+k)) { seen.add('.'+k); c.push(k); } });
-        });
+        };
+        roots.forEach(function(r){ look(r); r.querySelectorAll('[class],[id]').forEach(look); });
         if (c.length || i.length) console.debug('__xenon_cg__' + JSON.stringify({c: c.slice(0, 4000), i: i.slice(0, 4000)}));
       };
-      scan(); setTimeout(scan, 2500);
+      scan();
+      // Cookie pop-ups and ads often arrive after the page: look at what gets added, in batches.
+      new MutationObserver(function(ms){
+        ms.forEach(function(m){ m.addedNodes.forEach(function(n){ if (n.nodeType === 1) added.push(n); }); });
+        if (added.length && !timer) timer = setTimeout(scan, 100);
+      }).observe(document, {childList: true, subtree: true});
     }
   } catch (e) {}
 })"#;

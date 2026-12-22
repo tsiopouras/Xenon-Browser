@@ -32,6 +32,8 @@ pub struct Settings {
     pub list_ads: bool,
     pub list_trackers: bool,
     pub list_malware: bool,
+    /// Hide cookie pop-ups.
+    pub list_cookies: bool,
     pub custom_rules: String,
     pub allowlist: Vec<String>,
     pub ask_download: bool,
@@ -113,6 +115,7 @@ impl Default for Settings {
             list_ads: true,
             list_trackers: true,
             list_malware: true,
+            list_cookies: true,
             custom_rules: String::new(),
             allowlist: vec![],
             ask_download: false,

@@ -23,7 +23,11 @@ const nodes = () => {
   const x = sh('cat', '/sdcard/u.xml'), text = s => s.replace(/&quot;/g, '"').replace(/&#10;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   return [...x.matchAll(/<node ([^>]*?)\/?>/g)].map(m => { const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(p => [p[1], text(p[2])])); const [l, t, r, b] = a.bounds.match(/\d+/g).map(Number); return {name: a['content-desc'] || a.text, l, t, r, b, tap: a.clickable === 'true', cls: a.class}; });
 };
-const find = name => until(() => nodes().find(n => n.name?.startsWith(name)), 12000);
+const find = name => until(() => {
+  const all = nodes(), wait = all.some(n => n.name === 'Close app') && all.find(n => n.name === 'Wait'); // the emulator's home screen is slow to start
+  if (wait) sh('input', 'tap', String((wait.l + wait.r) >> 1), String((wait.t + wait.b) >> 1));
+  return all.find(n => n.name?.startsWith(name));
+}, 15000);
 const tap = async name => { const n = await find(name); if (!n) throw new Error(`nothing called "${name}" on the screen: ${nodes().map(n => n.name).filter(Boolean).slice(0, 30).join(' | ')}`); sh('input', 'tap', String((n.l + n.r) >> 1), String((n.t + n.b) >> 1)); await sleep(900); };
 const type = s => sh('input', 'text', s.replaceAll(' ', '%s'));
 const key = async k => { sh('input', 'keyevent', String(k)); await sleep(700); };
@@ -45,6 +49,7 @@ const P = {
 };
 http.createServer((q, r) => { const p = P[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, {'content-type': q.url.endsWith('.js') ? 'text/javascript' : 'text/html'}); r.end(p || ''); }).listen(8903, '127.0.0.1');
 adb('reverse', 'tcp:8903', 'tcp:8903');
+sh('settings', 'put', 'global', 'hide_error_dialogs', '1');
 say(`Android ${sh('getprop', 'ro.build.version.release')}, WebView ${sh('dumpsys webviewupdate').match(/Current WebView package.*: \((.*)\)/)?.[1]}`);
 
 await part('Start', async () => {

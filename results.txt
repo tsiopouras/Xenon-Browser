@@ -1,0 +1,103 @@
+Microsoft Windows Server 2025 Datacenter 10.0.26100, 16 GB
+
+== Install
+   took 23 s
+ok   setup ends well
+ok   program is there
+   Xenon|1.9.1.0
+ok   version on the program
+ok   start menu and desktop
+ok   listed in installed apps
+ok   registered as a browser
+
+== First start
+ok   starts
+   ready after 1441 ms
+   window 320,106,1600,926,96
+   ["Welcome to Xenon"] windows
+ok   setup page shows
+ok   closes completely
+
+== Real mouse and keyboard
+   warm start 432 ms
+ok   typed address opens
+ok   Ctrl+T
+ok   Ctrl+W closes one tab and not Xenon
+ok   menu opens with its items
+
+== Real websites
+ok   https page
+ok   secure
+ok   ads and trackers blocked, the site is not
+ok   Wikipedia
+   YouTube: ["Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film - YouTube",[0,true,0]]
+ok   nothing of Google runs inside
+
+== Page restoration and Windows encryption
+ok   typed with the keyboard
+ok   typed text is on disk only encrypted
+ok   after a crash the tabs are offered
+ok   scrolled where it was
+ok   text is back, decrypted by Windows
+
+== This page
+   voices ["Microsoft David - English (United States)","Microsoft Mark - English (United States)","Microsoft Zira - English (United States)"]
+ok   a Windows voice reads
+ok   address copied to the Windows clipboard
+ok   highlight
+ok   kept for offline
+ok   offline copy opens
+ok   screenshot of the whole page
+ok   saved in Downloads
+
+== Look
+ok   plain page is readable in dark mode
+
+== Phone, leaks, music: the real services
+ok   nothing listens before pairing
+ok   a code to pair
+ok   then it listens
+ok   says hello
+ok   the key is locked by Windows
+ok   unpaired: it stops
+   [{"id":1,"times":52373976}]
+ok   Have I Been Pwned knows "password", not the random one
+   [{"artist":"omgkirby","from":"audius","id":"YmJWK","image":"https://v.monophonic.digital/content/QmPHYjy9G8XDH6izXRJeBU7zD3NEeyuh6vap2cATvkisfu/150x150.jpg","seconds":1690,"title":"kirbytape mix vol. 13 - lofi house edition","url":"https://api.audius.co/v1/tracks/YmJWK/stream?app_name=Xenon"},{"arti
+ok   Audius: popular and search
+
+== Supporter pack
+   {"error":"This key is not valid. Copy all of it."}
+   a build for people
+ok   the real key server refuses it, and the looks stay locked
+
+== Tor
+   {"available":true,"status":{"state":"ready"}}
+ok   connects to the Tor network
+ok   Tor helper runs
+   {"IsTor":true,"IP":"x.x.x.20"}
+ok   the page comes through Tor
+ok   Xenon killed: Tor and the rest end too
+
+== Memory, for information
+   Xenon, 1 tab: 6 processes, 100 MB private memory
+   Xenon, 5 tabs: 7 processes, 128 MB private memory
+   chrome, 1 tab: 15 processes, 237 MB private memory
+   chrome, 5 tabs: 17 processes, 254 MB private memory
+   msedge, 1 tab: 11 processes, 346 MB private memory
+   msedge, 5 tabs: 12 processes, 279 MB private memory
+
+== Update the way Xenon does it
+ok   Xenon closed
+   setup ended after 31 s
+   Xenon is back after 32 s
+   running: 7368 Xenon.exe "\Xenon.exe" "--xenon-profile=Default" --restore-session
+ok   setup ends well
+ok   new files are in place, old ones gone
+ok   tabs are there after the update
+
+== Uninstall
+ok   program is gone
+ok   no longer registered
+ok   your data is kept
+
+ALL PASSED

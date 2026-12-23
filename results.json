@@ -1,0 +1,988 @@
+{
+ "session_1p": {
+  "cookie (JS)": {
+   "unsupported": false,
+   "passed": true,
+   "same": "401d6163-cff2-4f76-9712-509b5564719c_1p_js",
+   "cross": null
+  },
+  "cookie (HTTP)": {
+   "unsupported": false,
+   "passed": true,
+   "same": "401d6163-cff2-4f76-9712-509b5564719c_1p_http",
+   "cross": null
+  },
+  "localStorage": {
+   "unsupported": false,
+   "passed": true,
+   "same": "401d6163-cff2-4f76-9712-509b5564719c_1p",
+   "cross": null
+  },
+  "indexedDB": {
+   "unsupported": true
+  },
+  "fetch cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "XMLHttpRequest cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "iframe cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "CacheStorage": {
+   "unsupported": true,
+   "same": "Error: Cannot read properties of undefined (reading 'url')",
+   "cross": "Error: Cannot read properties of undefined (reading 'url')"
+  },
+  "favicon cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "CookieStore": {
+   "unsupported": false,
+   "passed": true,
+   "same": "401d6163-cff2-4f76-9712-509b5564719c_1p",
+   "cross": null
+  },
+  "CSS cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "fake_6574142820688489",
+   "cross": "fake_21849767726855762"
+  },
+  "image cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "script cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "font cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "prefetch cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "Alt-Svc": {
+   "unsupported": false,
+   "passed": true,
+   "same": "h3",
+   "cross": "h2"
+  }
+ },
+ "session_3p": {
+  "cookie (JS)": {
+   "unsupported": true,
+   "same": null,
+   "cross": null
+  },
+  "cookie (HTTP)": {
+   "unsupported": true,
+   "same": null,
+   "cross": null
+  },
+  "localStorage": {
+   "unsupported": false,
+   "passed": true,
+   "same": "401d6163-cff2-4f76-9712-509b5564719c_3p",
+   "cross": null
+  },
+  "indexedDB": {
+   "unsupported": true
+  },
+  "fetch cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "XMLHttpRequest cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "iframe cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "CacheStorage": {
+   "unsupported": true,
+   "same": "Error: Cannot read properties of undefined (reading 'url')",
+   "cross": "Error: Cannot read properties of undefined (reading 'url')"
+  },
+  "favicon cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "CookieStore": {
+   "unsupported": true,
+   "same": null,
+   "cross": null
+  },
+  "CSS cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "fake_08323197122087422",
+   "cross": "fake_5681091878170801"
+  },
+  "image cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "script cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "font cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "prefetch cache": {
+   "unsupported": false,
+   "passed": true,
+   "same": "2",
+   "cross": "3"
+  },
+  "Alt-Svc": {
+   "unsupported": false,
+   "passed": true,
+   "same": "h3",
+   "cross": "h2"
+  }
+ },
+ "misc": {
+  "Tor enabled": {
+   "IsTorExit": false,
+   "passed": false,
+   "description": "The Tor network sends the browser's web requests through a series of relays to hide a user's IP address, thereby helping to mask their identity and location. This test checks to see if the Tor network is being used by default."
+  },
+  "GPC enabled third-party": {
+   "sec-gpc": "1",
+   "passed": true,
+   "description": "The Global Privacy Control is an HTTP header that can be sent by a browser to instruct a visited website not to sell the user's personal data to other parties. This test checks to see if the GPC header is sent to third-party elements on the web page."
+  },
+  "ECH enabled": {
+   "SNI_status": "encrypted",
+   "passed": true,
+   "description": "Encrypted Client Hello (ECH) is a new protocol that hides the website you are visiting from third-party network eavesdroppers."
+  },
+  "Stream isolation": {
+   "write": "() => {\n        if (!usingTor) {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "async () => {\n        if (usingTor) {\n          return ipAddress;\n        } else {\n          throw new Error('Unsupported');\n        }\n      }",
+   "unsupported": true,
+   "readSameFirstParty": "Error: Unsupported",
+   "readDifferentFirstParty": "Error: Unsupported",
+   "testFailed": false,
+   "description": "Browsers that use Tor can use a different Tor circuit per top-level website."
+  },
+  "GPC enabled first-party": {
+   "header value": "1",
+   "description": "The Global Privacy Control is an HTTP header that can be sent by a browser to instruct a website not to sell the user's personal data to third parties. This test checks to see if the GPC header is sent by default to the top-level website.",
+   "passed": true
+  }
+ },
+ "query": {
+  "fbclid": {
+   "passed": true,
+   "description": "Facebook Click Identifier"
+  },
+  "gclid": {
+   "passed": true,
+   "description": "Google Click Identifier"
+  },
+  "msclkid": {
+   "passed": true,
+   "description": "Microsoft Click ID"
+  },
+  "mc_eid": {
+   "passed": true,
+   "description": "Mailchimp Email ID (email recipient's address)"
+  },
+  "dclid": {
+   "passed": true,
+   "description": "DoubleClick Click ID (Google)"
+  },
+  "oly_anon_id": {
+   "passed": true,
+   "description": "Omeda marketing 'anonymous' customer id"
+  },
+  "oly_enc_id": {
+   "passed": true,
+   "description": "Omeda marketing 'known' customer id"
+  },
+  "_openstat": {
+   "passed": true,
+   "description": "Yandex tracking parameter"
+  },
+  "vero_conv": {
+   "passed": true,
+   "description": "Vero tracking parameter"
+  },
+  "vero_id": {
+   "passed": true,
+   "description": "Vero tracking parameter"
+  },
+  "wickedid": {
+   "passed": true,
+   "description": "Wicked Reports e-commerce tracking"
+  },
+  "yclid": {
+   "passed": true,
+   "description": "Yandex Click ID"
+  },
+  "__s": {
+   "passed": true,
+   "description": "Drip.com email address tracking parameter"
+  },
+  "rb_clickid": {
+   "passed": true,
+   "description": "Unknown high-entropy tracking parameter"
+  },
+  "s_cid": {
+   "passed": true,
+   "description": "Adobe Site Catalyst tracking parameter"
+  },
+  "ml_subscriber": {
+   "passed": true,
+   "description": "MailerLite email tracking"
+  },
+  "ml_subscriber_hash": {
+   "passed": true,
+   "description": "MailerLite email tracking"
+  },
+  "_hsenc": {
+   "passed": true,
+   "description": "HubSpot tracking parameter"
+  },
+  "__hssc": {
+   "passed": true,
+   "description": "HubSpot tracking parameter"
+  },
+  "__hstc": {
+   "passed": true,
+   "description": "HubSpot tracking parameter"
+  },
+  "__hsfp": {
+   "passed": true,
+   "description": "HubSpot tracking parameter"
+  },
+  "hsCtaTracking": {
+   "passed": true,
+   "description": "HubSpot tracking parameter"
+  },
+  "mkt_tok": {
+   "passed": true,
+   "description": "Adobe Marketo tracking parameter"
+  }
+ },
+ "https": {
+  "Upgradable image": {
+   "passed": true,
+   "result": "upgraded",
+   "description": "Checks to see if the browser attempts to upgrade an insecure address for an image to HTTPS whenever possible."
+  },
+  "Upgradable script": {
+   "passed": true,
+   "result": "blocked",
+   "description": "Checks to see if the browser attempts to upgrade an insecure address for an script to HTTPS whenever possible."
+  },
+  "Upgradable hyperlink": {
+   "upgraded": true,
+   "passed": true,
+   "description": "Checks to see if the user has clicked on a hyperlink to an insecure address, if the browser upgrades that address to HTTPS whenever possible."
+  },
+  "Upgradable address": {
+   "upgraded": true,
+   "passed": true,
+   "description": "Checks to see if an insecure address entered into the browser's address bar is upgraded to HTTPS whenever possible."
+  },
+  "Insecure website warning": {
+   "passed": true
+  }
+ },
+ "navigation": {
+  "sessionStorage": {
+   "write": "(secret) => window.sessionStorage.setItem('secret', secret)",
+   "read": "() => window.sessionStorage.getItem('secret')",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": null,
+   "passed": true,
+   "testFailed": false,
+   "description": "The sessionStorage API is similar to the localStorage API, but it does not persist across tabs or across browser sessions. Nonetheless, it can be used to track users if they navigate from one website to another. This tracking can be thwarted by partitioning sessionStorage between websites."
+  },
+  "window.name": {
+   "write": "(secret) => { window.name = 'name_' + secret; }",
+   "read": "() => window.name",
+   "unsupported": false,
+   "readSameFirstParty": "name_401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": "",
+   "passed": true,
+   "testFailed": false,
+   "description": "The window.name API allows websites to store data that will persist after the user has navigated the tab to a different website. This mechanism could be partitioned so that data is not allowed to persist between websites."
+  },
+  "document.referrer": {
+   "write": "(secret) => { /* do nothing */ }",
+   "read": "() => document.referrer",
+   "unsupported": false,
+   "readSameFirstParty": "https://test-pages.privacytests2.org/",
+   "readDifferentFirstParty": "",
+   "passed": true,
+   "testFailed": false,
+   "description": "The Referer [sic] request header is a mechanism used by browsers to let a website know where the user is visiting from. This header is inherently tracking users across websites. In recent times, browsers have switched to a policy of trimming a referrer to convey less tracking information, but Referer continues to convey cross-site tracking data by default."
+  }
+ },
+ "supercookies": {
+  "cookie (JS)": {
+   "write": "(secret) => {\n        document.cookie = `secret=${secret}_js; max-age=3600; SameSite=None; Secure`;\n      }",
+   "read": "() => document.cookie ? document.cookie.match(/secret=([\\w-]+)/)[1] : null",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c_js",
+   "readDifferentFirstParty": null,
+   "passed": true,
+   "testFailed": false,
+   "description": "The cookie, first introduced by Netscape in 1994, is a small amount of data stored by your browser on a website's behalf. It has legitimate uses, but it is also the classic cross-site tracking mechanism, and today still the most popular method of tracking users across websites. Browsers can stop cookies from being used for cross-site tracking by either blocking or partitioning them."
+  },
+  "cookie (HTTP)": {
+   "write": "async (secret) => {\n      // Request a page that will send an HTTPOnly 'set-cookie' response header with secret value.\n        await fetch(`${baseURI}cookie?secret=${secret}_http`);\n      }",
+   "read": "async () => {\n      // Test if we now send a requests with a 'cookie' header containing the secret.\n        const response = await fetch(`${baseURI}headers`);\n        const cookie = (await response.json()).cookie;\n        return cookie ? cookie.match(/secret=([\\w-]+)/)[1] : null;\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c_http",
+   "readDifferentFirstParty": null,
+   "passed": true,
+   "testFailed": false,
+   "description": "The cookie, first introduced by Netscape in 1994, is a small amount of data stored by your browser on a website's behalf. It has legitimate uses, but it is also the classic cross-site tracking mechanism, and today still the most popular method of tracking users across websites. Browsers can stop cookies from being used for cross-site tracking by either blocking or partitioning them."
+  },
+  "localStorage": {
+   "write": "(secret) => { window.localStorage.setItem('secret', secret); }",
+   "read": "() => window.localStorage.getItem('secret')",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": null,
+   "passed": true,
+   "testFailed": false,
+   "description": "The localStorage API gives websites access to a key-value database that will remain available across visits. If the localStorage API is not partitioned or blocked, it can also be used to track users across websites."
+  },
+  "indexedDB": {
+   "write": "async (secret) => {\n        try {\n          return await IdbKeyVal.set('secret', secret);\n        } catch (e) {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "() => IdbKeyVal.get('secret')",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "passed": true,
+   "testFailed": false,
+   "description": "The IndexedDB API exposes a transactional database to web pages. That database can be used to track users across websites, unless it is partitioned."
+  },
+  "SharedWorker": {
+   "write": "async (secret) => {\n        try {\n          const worker = new window.SharedWorker('supercookies_sharedworker.js');\n          worker.port.start();\n          //        console.log(\"worker\", worker);\n          const messagePromise = new Promise((resolve) => {\n            worker.port.onmessage = (e) => resolve(e.data);\n          });\n          worker.port.postMessage(secret);\n          await messagePromise;\n        } catch (e) {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "async () => {\n        const worker = new window.SharedWorker('supercookies_sharedworker.js');\n        worker.port.start();\n        const same = (new URL(window.location)).searchParams.get('thirdparty') === 'same';\n        const messagePromise = new Promise((resolve, reject) => {\n          worker.port.onmessage = (e) => resolve(e.data);\n          setTimeout(() => {\n            // Same-site silence: SharedWorker isn't usable across contexts here.\n            reject(new Error(same ? 'Unsupported' : 'no SharedWorker message received'));\n          }, 1000);\n        });\n        worker.port.postMessage('request');\n        const message = await messagePromise;\n        if (same && message === 'none') {\n          throw new Error('Unsupported');\n        }\n        return message;\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": "none",
+   "passed": true,
+   "testFailed": false,
+   "description": "The SharedWorker API allows scripts from multiple tabs to share a background thread of computation. If SharedWorker is not partitioned, then it can be abused to shared data between websites in your browser."
+  },
+  "blob": {
+   "write": "async (secret) => {\n        try {\n          const blobURL = URL.createObjectURL(new Blob([secret]));\n          await fetch(`${baseURI}blob?mode=write&key=${secret}&blobUrl=${encodeURIComponent(blobURL)}`);\n        } catch (e) {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "async (secret) => {\n        const same = (new URL(window.location)).searchParams.get('thirdparty') === 'same';\n        try {\n          const response = await fetch(`${baseURI}blob?mode=read&key=${secret}`);\n          const result = await response.json();\n          const blobUrl = decodeURIComponent(result.blobUrl);\n          const blobResponse = await fetch(blobUrl);\n          return blobResponse.text();\n        } catch (e) {\n          // Same-site blob fetch failure: URL isn't usable across contexts here\n          // (common on iOS / some Android browsers). Cross-site failure is a pass signal.\n          if (same) {\n            throw new Error('Unsupported');\n          }\n          throw e;\n        }\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": "Error: Failed to fetch",
+   "passed": true,
+   "testFailed": false,
+   "description": "A 'blob URL' is a local reference to some raw data. Trackers can use a blob URL to share data between websites."
+  },
+  "BroadcastChannel": {
+   "write": "(secret) => {\n        try {\n          const bc = new BroadcastChannel('secrets');\n          bc.onmessage = (event) => {\n            if (event.data === 'request') {\n              bc.postMessage(secret);\n            }\n          };\n        } catch (e) {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "() =>\n        new Promise((resolve, reject) => {\n          const bc = new BroadcastChannel('secrets');\n          bc.onmessage = (event) => {\n            if (event.data !== 'request') {\n              resolve(event.data);\n            }\n          };\n          bc.postMessage('request');\n          setTimeout(() => {\n            // Same-site silence means BC isn't usable here (e.g. mobile WebView).\n            const same = (new URL(window.location)).searchParams.get('thirdparty') === 'same';\n            reject(new Error(same ? 'Unsupported' : 'no BroadcastChannel message'));\n          }, 3000);\n        })",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": "Error: no BroadcastChannel message",
+   "passed": true,
+   "testFailed": false,
+   "description": "A BroadcastChannel is designed to send messages between tabs. In some browsers it can be used for cross-site communication and tracking."
+  },
+  "fetch cache": {
+   "write": "async (key) => {\n        await fetch(testURI('resource', 'fetch', key),\n          { cache: 'force-cache' });\n        return key;\n      }",
+   "read": "async (key) => {\n        await fetch(testURI('resource', 'fetch', key),\n          { cache: 'force-cache' });\n        const countResponse = await fetch(testURI('ctr', 'fetch', key),\n          { cache: 'reload' });\n        return (await countResponse.text()).trim();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "2",
+   "readDifferentFirstParty": "3",
+   "passed": true,
+   "testFailed": false,
+   "description": "When a resource is received via the Fetch API, it is frequently cached. That cache can potentially be abused for cross-site tracking."
+  },
+  "XMLHttpRequest cache": {
+   "write": "async (key) => {\n        const req = new window.XMLHttpRequest();\n        const loadPromise = new Promise(resolve => req.addEventListener('load', resolve));\n        req.open('GET', testURI('resource', 'xhr', key));\n        req.send();\n        await loadPromise;\n        return key;\n      }",
+   "read": "async (key) => {\n        const req = new window.XMLHttpRequest();\n        const loadPromise = new Promise(resolve => req.addEventListener('load', resolve));\n        req.open('GET', testURI('resource', 'xhr', key));\n        req.send();\n        await loadPromise;\n        const countResponse = await fetch(testURI('ctr', 'xhr', key),\n          { cache: 'reload' });\n        return (await countResponse.text()).trim();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "2",
+   "readDifferentFirstParty": "3",
+   "passed": true,
+   "testFailed": false,
+   "description": "Similar to the newer Fetch API, any resource received may be cached by the browser. The cache is potentially vulnerable to cross-site tracking attack."
+  },
+  "iframe cache": {
+   "write": "(key) => new Promise((resolve, reject) => {\n        const iframe = document.createElement('iframe');\n        document.body.appendChild(iframe);\n        iframe.addEventListener('load', () => resolve(key), { once: true });\n        iframe.src = testURI('resource', 'page', key);\n      })",
+   "read": "async (key) => {\n        const iframe = document.createElement('iframe');\n        document.body.appendChild(iframe);\n        const iframeLoadPromise = new Promise((resolve, reject) => {\n          iframe.addEventListener('load', resolve, { once: true });\n        });\n        const address = testURI('resource', 'page', key);\n        iframe.src = address;\n        await iframeLoadPromise;\n        const response = await fetch(\n          testURI('ctr', 'page', key), { cache: 'reload' });\n        return (await response.text()).trim();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "2",
+   "readDifferentFirstParty": "3",
+   "passed": true,
+   "testFailed": false,
+   "description": "An iframe is an element in a web page than allows websites to embed a second web page. Caching of this web page could be abused for cross-site tracking."
+  },
+  "CacheStorage": {
+   "write": "async (key) => {\n        try {\n          const cache = await window.caches.open('supercookies');\n          cache.addAll([`test.css?key=${key}`]);\n        } catch (e) {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "async () => {\n        const cache = await window.caches.open('supercookies');\n        const cacheKeys = await cache.keys();\n        const url = cacheKeys[0].url;\n        return (new URL(url)).searchParams.get('key');\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "Error: Cannot read properties of undefined (reading 'url')",
+   "readDifferentFirstParty": "Error: Cannot read properties of undefined (reading 'url')",
+   "testFailed": true,
+   "description": "The Cache API is a content storage mechanism originally introduced to support ServiceWorkers. If the same Cache object is accessible to multiple websites, it can be abused to track users."
+  },
+  "favicon cache": {
+   "write": "(key) => key",
+   "read": "async (key) => {\n      // Wait for the favicon to load (defined in supercookies.html)\n        await sleepMs(2000);\n        const response = await fetch(\n          testURI('ctr', 'favicon', key), { cache: 'reload' });\n        const count = (await response.text()).trim();\n        if (count === '0') {\n          throw new Error('No requests received');\n        }\n        return count;\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "2",
+   "readDifferentFirstParty": "3",
+   "passed": true,
+   "testFailed": false,
+   "description": "A favicon is an icon that represents a website, typically shown in browser tab and bookmarks menu. If the favicon cache is not partitioned, it can be used to track users across websites."
+  },
+  "locks": {
+   "write": "async (key) => {\n        if (navigator.locks) {\n          navigator.locks.request(key, lock => new Promise((resolve) => {}));\n          const queryResult = await navigator.locks.query();\n          if (!queryResult.held[0]) {\n            throw new Error('Unsupported');\n          }\n          return queryResult.held[0].clientId;\n        } else {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "async () => {\n        if (navigator.locks) {\n          const queryResult = await navigator.locks.query();\n          if (!queryResult.held[0]) {\n            // Same-site empty held: locks aren't usable across contexts here\n            // (common on mobile WebViews). Cross-site empty held is a pass signal.\n            const same = (new URL(window.location)).searchParams.get('thirdparty') === 'same';\n            if (same) {\n              throw new Error('Unsupported');\n            }\n            return null;\n          }\n          return queryResult.held[0].name;\n        }\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": null,
+   "passed": true,
+   "testFailed": false,
+   "description": "navigator.locks (only supported in some browsers) allows scripts on multiple tabs to coordinate. If this API is not partitioned, it can be used for cross-site tracking."
+  },
+  "TLS Session ID": {
+   "write": "async () => {\n        const results = await fetch('https://tls.privacytests2.org:8900/');\n        return (await results.json()).sessionId;\n      }",
+   "read": "async () => {\n        const results = await fetch('https://tls.privacytests2.org:8900/');\n        return (await results.json()).sessionId;\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "ea338a488daf81a297e4c1227ff17f9a4909dc89904a7556af9108881a5c9cdb",
+   "readDifferentFirstParty": "86917d43fd5b0de01d5ef3fecadac2daba7252f899334465f3db9a66fb63e104",
+   "passed": true,
+   "testFailed": false,
+   "description": "The TLS protocol is used by HTTPS to make connections secure. If the browser were to re-use a TLS session, then the session ID could be used to track users across websites."
+  },
+  "H1 connection": {
+   "write": "async (secret) => {\n        await fetch(`https://h1.privacytests2.org:8901/?mode=write&secret=${secret}`, { cache: 'no-store' });\n      }",
+   "read": "async () => {\n        const response = await fetch('https://h1.privacytests2.org:8901/?mode=read', { cache: 'no-store' });\n        return await response.text();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": "",
+   "passed": true,
+   "testFailed": false,
+   "description": "HTTP/1.x are the classic web connection protocols. If these connections are re-used across websites, they can be used to track users."
+  },
+  "H2 connection": {
+   "write": "async (secret) => {\n        await fetch(`https://h2.privacytests2.org:8902/?mode=write&secret=${secret}`, { cache: 'no-store' });\n      }",
+   "read": "async () => {\n        const response = await fetch('https://h2.privacytests2.org:8902/?mode=read', { cache: 'no-store' });\n        return await response.text();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": "",
+   "passed": true,
+   "testFailed": false,
+   "description": "HTTP/2 is a web connection protocol introduced in 2015. Some browsers re-use HTTP/2 connections across websites and can thus be used to track users."
+  },
+  "H3 connection": {
+   "write": "async (secret) => {\n      // Ensure that we can switch over to h3 via alt-svc:\n        for (let i = 0; i < 3; ++i) {\n          await fetch('https://h3.privacytests2.org:4434/connection_id', { cache: 'no-store' });\n          await sleepMs(500);\n        }\n        // Are we now connecting over h3?\n        const response = await fetch('https://h3.privacytests2.org:4434/connection_id', { cache: 'no-store' });\n        const text = await response.text();\n        // Empty response text indicates we are not connecting over h3:\n        if (text.trim() === '') {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "async () => {\n        const response = await fetch('https://h3.privacytests2.org:4434/connection_id');\n        return await response.text();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "dffbd6b2eb7db1a952f3d2cef6a5d6b4",
+   "readDifferentFirstParty": "",
+   "passed": true,
+   "testFailed": false,
+   "description": "HTTP/3 is a new standard HTTP connection protocol, still in draft but widely supported by browsers. If it is not partitioned, it can be used to track users across websites."
+  },
+  "CookieStore": {
+   "write": "(data) => {\n        const msPerHour = 60 * 60 * 1000;\n        if (!window.cookieStore) {\n          throw new Error('Unsupported');\n        }\n        window.cookieStore.set({\n          name: 'partition_test',\n          value: data,\n          expires: Date.now() + msPerHour,\n          sameSite: 'none'\n        });\n      }",
+   "read": "async () => {\n        if (!window.cookieStore) {\n          throw new Error('Unsupported');\n        }\n        const cookie = await window.cookieStore.get('partition_test');\n        if (!cookie) {\n          return null;\n        }\n        return cookie.value;\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "401d6163-cff2-4f76-9712-509b5564719c",
+   "readDifferentFirstParty": null,
+   "passed": true,
+   "testFailed": false,
+   "description": "The Cookie Store API is an alternative asynchronous API for managing cookies, supported by some browsers."
+  },
+  "getDirectory": {
+   "write": "async (secret) => {\n        try {\n          const root = await navigator.storage.getDirectory();\n          const fileHandle = await root.getFileHandle('secret.txt', { create: true });\n          const stream = await fileHandle.createWritable();\n          await stream.write(secret);\n          await stream.close();\n        } catch (e) {\n          throw new Error('Unsupported');\n        }\n      }",
+   "read": "async () => {\n        try {\n          const root = await navigator.storage.getDirectory();\n          const fileHandle = await root.getFileHandle('secret.txt');\n          const file = await fileHandle.getFile();\n          return file.text();\n        } catch (e) {\n          throw new Error('Unsupported');\n        }\n      }",
+   "unsupported": true,
+   "readSameFirstParty": "Error: Unsupported",
+   "readDifferentFirstParty": "Error: Unsupported",
+   "testFailed": false,
+   "description": "navigator.storage.getDirectory exposes a location for storing files to web content. In some cases, these files may be shared across tabs."
+  },
+  "CSS cache": {
+   "write": "async (key) => {\n        const href = testURI('resource', 'css', key);\n        const head = document.getElementsByTagName('head')[0];\n        head.innerHTML += `<link type=\"text/css\" rel=\"stylesheet\" href=\"${href}\">`;\n        const testElement = document.querySelector('#css');\n        let fontFamily;\n        while (true) {\n          await sleepMs(100);\n          fontFamily = window.getComputedStyle(testElement).fontFamily;\n          if (fontFamily.startsWith('fake')) {\n            break;\n          }\n        }\n        console.log(fontFamily);\n        return key;\n      }",
+   "read": "async (key) => {\n        const href = testURI('resource', 'css', key);\n        const head = document.getElementsByTagName('head')[0];\n        head.innerHTML += `<link type=\"text/css\" rel=\"stylesheet\" href=\"${href}\">`;\n        const testElement = document.querySelector('#css');\n        let fontFamily;\n        while (true) {\n          await sleepMs(100);\n          fontFamily = window.getComputedStyle(testElement).fontFamily;\n          if (fontFamily.startsWith('fake')) {\n            break;\n          }\n        }\n        console.log(fontFamily);\n        return fontFamily;\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "fake_268585120501998",
+   "readDifferentFirstParty": "fake_41861821273431077",
+   "passed": true,
+   "testFailed": false,
+   "description": "CSS stylesheets are cached, and if that cache is shared between websites, it can be used to track users across sites."
+  },
+  "font cache": {
+   "write": "async (key) => {\n        const style = document.createElement('style');\n        style.type = 'text/css';\n        const fontURI = testURI('resource', 'font', key);\n        style.innerHTML = `@font-face {font-family: \"myFont\"; src: url(\"${fontURI}\"); } body { font-family: \"myFont\" }`;\n        document.getElementsByTagName('head')[0].appendChild(style);\n        return key;\n      }",
+   "read": "async (key) => {\n        const text = document.createElement('span');\n        text.id = 'text';\n        text.innerText = 'test';\n        document.body.appendChild(text);\n        const originalWidth = text.getBoundingClientRect().width;\n        const style = document.createElement('style');\n        style.type = 'text/css';\n        const fontURI = testURI('resource', 'font', key);\n        style.innerHTML = `@font-face {font-family: \"myFont\"; src: url(\"${fontURI}\"); } #text { font-family: \"myFont\" }`;\n        document.getElementsByTagName('head')[0].appendChild(style);\n        let newWidth;\n        do {\n          await sleepMs(100);\n          newWidth = text.getBoundingClientRect().width;\n        } while (newWidth < 0 || newWidth === originalWidth);\n        const response = await fetch(\n          testURI('ctr', 'font', key), { cache: 'reload' });\n        return (await response.text()).trim();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "1",
+   "readDifferentFirstParty": "2",
+   "passed": true,
+   "testFailed": false,
+   "description": "Web fonts are sometimes stored in their own cache, which is vulnerable to being abused for cross-site tracking."
+  },
+  "image cache": {
+   "write": "(key) => new Promise((resolve, reject) => {\n        const img = document.createElement('img');\n        document.body.appendChild(img);\n        img.addEventListener('load', () => resolve(key), { once: true });\n        img.src = testURI('resource', 'image', key);\n      })",
+   "read": "async (key) => {\n        const img = document.createElement('img');\n        document.body.appendChild(img);\n        const imgLoadPromise = new Promise((resolve, reject) => {\n          img.addEventListener('load', resolve, { once: true });\n        });\n        img.src = testURI('resource', 'image', key);\n        await imgLoadPromise;\n        const response = await fetch(\n          testURI('ctr', 'image', key), { cache: 'reload' });\n        return (await response.text()).trim();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "1",
+   "readDifferentFirstParty": "2",
+   "passed": true,
+   "testFailed": false,
+   "description": "Caching of images in web browsers is a standard behavior. But if that cache leaks between websites, it can be abused for cross-site tracking."
+  },
+  "script cache": {
+   "write": "(key) => new Promise((resolve, reject) => {\n        const script = document.createElement('script');\n        document.body.appendChild(script);\n        script.addEventListener('load', () => resolve(key), { once: true });\n        script.src = testURI('resource', 'script', key);\n      })",
+   "read": "async (key) => {\n        const script = document.createElement('script');\n        document.body.appendChild(script);\n        const scriptLoadPromise = new Promise((resolve, reject) => {\n          script.addEventListener('load', resolve, { once: true });\n        });\n        script.src = testURI('resource', 'script', key);\n        await scriptLoadPromise;\n        const response = await fetch(\n          testURI('ctr', 'script', key), { cache: 'reload' });\n        return (await response.text()).trim();\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "1",
+   "readDifferentFirstParty": "2",
+   "passed": true,
+   "testFailed": false,
+   "description": "Caching of scripts in web browsers is a standard behavior. But if that cache leaks between websites, it can be abused for cross-site tracking."
+  },
+  "prefetch cache": {
+   "write": "async (key) => {\n        const link = document.createElement('link');\n        link.rel = 'prefetch';\n        link.href = testURI('resource', 'prefetch', key);\n        document.getElementsByTagName('head')[0].appendChild(link);\n        return key;\n      }",
+   "read": "async (key) => {\n        const link = document.createElement('link');\n        link.rel = 'prefetch';\n        link.href = testURI('resource', 'prefetch', key);\n        document.getElementsByTagName('head')[0].appendChild(link);\n        await sleepMs(500);\n        const response = await fetch(\n          testURI('ctr', 'prefetch', key), { cache: 'reload' });\n        const countString = (await response.text()).trim();\n        if (parseInt(countString) === 0) {\n          throw new Error('No requests received');\n        }\n        return countString;\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "1",
+   "readDifferentFirstParty": "2",
+   "passed": true,
+   "testFailed": false,
+   "description": "A <link rel='prefetch'...> suggests to browsers they should fetch a resource ahead of time and cache it. But if browsers don't partition this cache, it can be used to track users across websites."
+  },
+  "Alt-Svc": {
+   "write": "async () => {\n      // Clear Alt-Svc caching first.\n        let responseText = '';\n        for (let i = 0; i < 3; ++i) {\n          await fetch(altSvcOrigin + '/clear');\n          await sleepMs(100);\n        }\n        responseText = await fetchText(altSvcOrigin + '/protocol');\n        console.log('after clear:', responseText);\n        // Store \"h3\" state in Alt-Svc cache\n        for (let i = 0; i < 3; ++i) {\n          await fetch(altSvcOrigin + '/set');\n          await sleepMs(100);\n        }\n        responseText = await fetchText(altSvcOrigin + '/protocol');\n        console.log('after set:', responseText);\n      }",
+   "read": "async () => {\n        const protocol = await fetchText(altSvcOrigin + '/protocol');\n        if ((new URL(window.location)).searchParams.get('thirdparty') === 'same') {\n          if (protocol !== 'h3') {\n            throw new Error('Unsupported');\n          }\n        }\n        return protocol;\n      }",
+   "unsupported": false,
+   "readSameFirstParty": "h3",
+   "readDifferentFirstParty": "h2",
+   "passed": true,
+   "testFailed": false,
+   "description": "Alt-Svc allows the server to indicate to the web browser that a resource should be loaded on a different server. Because this is a persistent setting, it could be used to track users across websites if it is not correctly partitioned."
+  },
+  "HSTS cache": {
+   "passed": true,
+   "note": "https by default"
+  },
+  "HSTS cache (fetch)": {
+   "passed": true,
+   "note": "https by default"
+  }
+ },
+ "trackers": {
+  "Google (third-party ad pixel)": {
+   "url": "https://www.google.com/pagead/1p-user-list/",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://www.google.com/pagead/1p-user-list/",
+   "passed": true
+  },
+  "Google Tag Manager": {
+   "url": "https://www.googletagmanager.com/gtag.js?id=GTM-NX4SMZL",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://www.googletagmanager.com/gtag.js?id=GTM-NX4SMZL",
+   "passed": true
+  },
+  "DoubleClick (Google)": {
+   "url": "https://securepubads.g.doubleclick.net/static/glade.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://securepubads.g.doubleclick.net/static/glade.js",
+   "passed": true
+  },
+  "Google Analytics": {
+   "url": "https://google-analytics.com/urchin.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://google-analytics.com/urchin.js",
+   "passed": true
+  },
+  "Facebook tracking": {
+   "url": "https://connect.facebook.net/en_US/fbevents.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://connect.facebook.net/en_US/fbevents.js",
+   "passed": true
+  },
+  "Amazon adsystem": {
+   "url": "https://s.amazon-adsystem.com/dcm",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://s.amazon-adsystem.com/dcm",
+   "passed": true
+  },
+  "Scorecard Research Beacon": {
+   "url": "https://sb.scorecardresearch.com/internal-c2/default/cs.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://sb.scorecardresearch.com/internal-c2/default/cs.js",
+   "passed": true
+  },
+  "New Relic": {
+   "url": "https://js-agent.newrelic.com/nr-1212.min.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://js-agent.newrelic.com/nr-1212.min.js",
+   "passed": true
+  },
+  "Criteo": {
+   "url": "https://dis.criteo.com/dis/rtb/appnexus/cookiematch.aspx",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://dis.criteo.com/dis/rtb/appnexus/cookiematch.aspx",
+   "passed": true
+  },
+  "Adobe": {
+   "url": "https://munchkin.marketo.net/munchkin.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://munchkin.marketo.net/munchkin.js",
+   "passed": true
+  },
+  "Adobe Audience Manager": {
+   "url": "https://dpm.demdex.net/ibs",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://dpm.demdex.net/ibs",
+   "passed": true
+  },
+  "AppNexus": {
+   "url": "https://ib.adnxs.com/px?id=178248&t=1",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://ib.adnxs.com/px?id=178248&t=1",
+   "passed": true
+  },
+  "Twitter pixel": {
+   "url": "https://t.co/i/adsct",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://t.co/i/adsct",
+   "passed": true
+  },
+  "Bing Ads": {
+   "url": "https://bat.bing.com/bat.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://bat.bing.com/bat.js",
+   "passed": true
+  },
+  "Taboola": {
+   "url": "https://trc.taboola.com/futureplc-tomsguide/trc/3/json",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://trc.taboola.com/futureplc-tomsguide/trc/3/json",
+   "passed": true
+  },
+  "Index Exchange": {
+   "url": "https://dsum-sec.casalemedia.com/crum?cm_dsp_id=10&external_user_id=629685505537&C=1",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://dsum-sec.casalemedia.com/crum?cm_dsp_id=10&external_user_id=629685505537&C=1",
+   "passed": true
+  },
+  "Yandex Ads": {
+   "url": "https://yandex.ru/ads/system/header-bidding.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://yandex.ru/ads/system/header-bidding.js",
+   "passed": true
+  },
+  "Quantcast": {
+   "url": "https://pixel.quantserve.com/pixel",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://pixel.quantserve.com/pixel",
+   "passed": true
+  },
+  "Chartbeat": {
+   "url": "https://static.chartbeat.com/js/chartbeat.js",
+   "description": "Tests whether the browser blocks the page from loading the tracker at https://static.chartbeat.com/js/chartbeat.js",
+   "passed": true
+  }
+ },
+ "dns": {
+  "Names are looked up encrypted": {
+   "passed": true,
+   "seen": []
+  }
+ },
+ "device_fingerprinting": {
+  "Logical CPU cores": {
+   "values": [
+    "8",
+    "8",
+    "8"
+   ]
+  },
+  "Device memory": {
+   "values": [
+    "8",
+    "8",
+    "8"
+   ]
+  },
+  "JavaScript heap size limit": {
+   "values": [
+    "4294967296",
+    "4294967296",
+    "4294967296"
+   ]
+  },
+  "Math: Infinity - Infinity": {
+   "values": [
+    "255",
+    "255",
+    "255"
+   ]
+  },
+  "Math.tan(-1e300)": {
+   "values": [
+    "-1.4214488238747245",
+    "-1.4214488238747245",
+    "-1.4214488238747245"
+   ]
+  },
+  "Math.sin(-1e300)": {
+   "values": [
+    "0.8178819121159085",
+    "0.8178819121159085",
+    "0.8178819121159085"
+   ]
+  },
+  "Math.tanh(0.123)": {
+   "values": [
+    "0.12238344189440875",
+    "0.12238344189440875",
+    "0.12238344189440875"
+   ]
+  },
+  "AudioContext fingerprint": {
+   "passed": true,
+   "values": [
+    "124.04347776696522",
+    "124.04347778186639",
+    "124.04347776696522"
+   ]
+  },
+  "Canvas2D geometry": {
+   "passed": true,
+   "values": [
+    "data:image/png;base64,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",
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHoAAABuCAYAAADoHgdpAAAQAElEQVR4AeRdCbgdRZU+1fe9l9UAYVPZEwgRiBAiiAICyqKAAXVAGXA0Ywg4fgODCiIu4MLiCKIyLiAKbgiKLAqDkR3CgKyBiBKSQBKyQJJHQl7ekrfcmv/v7Xbfrurlbi/RlzpdVadOnTpLVXV1Vd+OI8P4p3fX4wBH64n6k3qCPh/x9xD/FvAQ0gsAXT4s8HE3IU8a0n7CrQseVEH/7LkJ+idPnKCvfuoCwG/01U8+DJgLWABYDlgH0D4wTRzLSPOwvubJGwBf1Nc8PZ28yHN3rccBjp6o9ScnaH0+4u8h/i3gIaQXALp8WODjbkKeNKT9BOsCxpHXcEPLHQ1H7Q6n/Rfie0XLGinLbMTXwRCXIj4L8UmAQ5HeHTDWh9193MnInyW671IZ6LxeepfOlt75a/U7nxqUh/oXyWp1m4i+GPAx0B8C2BfAum/VIlsgHQSm34oMy0hziGg5BXDJEl2+/bqB/kWnXvvUoHPb/LXlR5bO1gs6r5P1Gy8Fj7NQx5UP6d0BY30gn0ORPhlAGtJeXxaZjfwadIJ7AGejE5AOLFofmu5ofZIuYeQdDudeAZgPYy6Amlcifi+gHensoPtF+l8V6V0osuFZwPNILwZuNWCDIy/pktwJNlcCvgv4EwDF4I+EF5QXJa5DwPwFcAngSMB7Ad8EPDqkS4OrwPt5tHE/mN34V5FfoO0/QYZnIUvPAKiyAxxNHd8Hyu8ivQAOnw+HX46RfthJGnKjoBWhaY7WF2lHT9SfkKdkEUbt/VDms4BJgJwBLhhYA4fOh2PniWxcLjL4BgbrYHp9VJE5ILkW8B0AfBN1ODBugNHlFqSOAPwr4KeAlwFBMHaMPrS9FDL8BbL8+jmRO14UmY8GByBrUDE7noS2P4fR/sBTIgvh8NMu0rppfgjEaUoDGMHT5ZfyLAx8PRraBZA/DHWJ9L0k0jUX8RI4d0P+utWUa4H4HeB/AOgvuLrhXlyPA5wLgMtwTQY4I4kEJuwAJFjRJfIgZLwOst4LmZkHTYGwKxz+y1+IzMVIp0gFqhYjbaij4eCDMIoflbLcDifvk18UWG1wnUjPCwCMkgF6KH/tTMrXQPFLkWd+IvIv8MssZCN+Ry5/gKRGYrUIMnOE3w4dlkAXI5UVOQUld2BKnwM4GOmGh4Y4Gg7eS0/Qf4SDH4WDD4pKaTOMR4PSwU44928ivYtEhro9dIOvXBScDp50Mp0tv0KGzkfUqABNPFavQYfZ0OV3WEcs6BRVDku88pQrKA8GzMHo/gMcXmCgpDD1i+p2NEbwv8HBuGHJ8T7PWBROdTEsbrVD60W6YYxeLHSG+qpKG5e9Baw4J96HOAwYdPID5J4GNCushU73LxZNhy+HrlXt2Ozik30QDp+L+/e/+/m6o5odrbVWcPI3MIJ/DilKgHyBK+i+RaJ6MM7KGxN1oGACZ0BkosiHazHeh41LJdwchb0g1gMy2RYneAM63gld78E9vBtPDz4HyucnY1GkA5Qg4k/h7K/R1jGiGjI1OVrvpTtkotwMJ385f5sQu3+lN4oH7PewiKIx1jbDxIj8DM35GaQ5aBGlBzr6RpAMApoZXsI9/CbMYHPxaDYEW1jaqtYTlF+dKHITHD7CUiUXurCj9SS9jfQJF64fztUCiTR6dc/fRTauwJwN0YkrCHk7wOvg+3HAbEDugEdk4byE22vuOrUQDkL3x7HOvwW2WA+b5OdxEjrAbDh72/xV4pSFHK330BNkSLi/wF2nOCdbjs/C3VhsNek+HO0ASyHDRwBPAqJ4ZLMDH6KvBhl7CqKmBt6/b4ZNFuVvDI4+DPAonI0BXly63I7GynocnHwXpusJ+ZpB7+XzcN+SmkdxvnY8KjzRClcudDYxMAqjBKR2ANodD7WYsRL1Go7g6L4XvetBLEaZztEAdJoIq96JVTm3cHPUqJDkcjR3ueDg36Javp2tci/uxeixjX4ehgCmAOXlLBTAbLimBxjLSBB2AGx0CTW1ERpr14Gc3ynye9hqHVbp+djsCVl/c5HWuXwXsMxH/Cu5BI4+JqiUGnNni/djw4o6tV4dhZej7kOAekLMr9izkbs9bjCql2jmlStz3rcNj2GmZiHrB7AVwO15U7ERl+loTNkzpSxfqK6NxqpR2PDAaroXjxLaWJqkbwDmJvDgrRVRYwN7zjzcdSxcG94BOH3fhQOTxbChpc0oGrPYF7Cp8tEoLi2d6mg8Jx+MkfxDE4OEotzhwu4WnvlM5E3B4VBALmwKZ58pn7OxxPBzscjWlRN2idWS9FwZXO9eJIIdtXRCrxTU1+F+nWthbHU0nLwT2N0qWnjMhmRKGFiFLczFAlqxKQqhUhgUL8KDmpyJagOApgUyvwHccWCFa65g09NmlwRTMsCOmvwdx6OJwgRiFPjegpFNXyUKowiro0F0FRyX/dw2iI2AvldAnh4gkJGAehkLMpBfRzkXyYiaG/hsfUf9Tdj0tNlFHsbzAzdZMpoGX/roqgwyMToaBxSHwMknZFUWLrz4CJVJaCewKQoFrJX4nOyvlaw0DS3A/oZgQ6uhPH1mNj1du/DoM8cCDTxOmKQ135TxuSYjo6Mx//IliyR1FFPuwXSNxQNaiaIblXYVNTBjc9zDNhQ1F1Voq61+UagnBpsIT8LWwNY+S5tdhkS+5ZMYo4Sjsco+HA0cZqQOkO6WJp5BNNZ+Aa5FMbflCNXN2QxQTVdzHg8TkudBveYGLBW5Gr8Ttva3TN0OYCY9Brtmh5uLxDB1l+UbNmIPD+fy5EmjD3mIll75WpipQZsBlIm4VhwPQGqtW0+9jbD1XehpdLqFD/UHXGQpjjsaK+0TQZi+XO/D6rqFmyGQJwx/Ror3Z0S5A5Q30tbUATiiYW8jw2YjuanyCBZoKe1A18OwAn+/iSQ+dWv5OohNdB6Oz8ot2tb0Goxf+YJnHFN7zqZnZgdo8b06piG3SxemP2tAr8tidfxM6GicTO0H3BSbolr3ifRV9yjUaFHAbrDU+p5XERFhKCN5aBeuvtcYSVqDfAg7OF0b09raFyvwydUEoaNxMmUc8l4FLQq7XmJYfGmPoOlX7kg2vZGUBmJ6stf5tGEH8PNNj3if/jN2z1JeXhgU4S1Yon8VRxsKQ0K+GWI5T7YpGjNMyKj2REufm7PE5HO1T2PT02YXv1p9USdOB59NfbvR7Gj9Nv0WtHwgIBn4jhd/JZEsScXYFLUZJo0ZNliF7+Gn0bS0jBuBPABPadSmp80uKazMRXwlqYd7tMbiA/fUmj85Cgu9Eb1RuAtmlmEjtNI2sUM+uRPmRtxtciuPe1DSOAnArBEhMqqLsLPpYbOLlTen8EfhGzOBQheYHi3yHK0kMdSFf0MbRAbyHZuRvB6wKUrDbFLTdqBkjY4OqlfH1LMax7zNLiwT/mhgpXlqQb2YTx3shPFnnfwJklu3ckHTfA2oghiWFLqaPGZoGYoYsC1EvYS28CCCa1MDvGDkH+o/B09CPN5MUh2BI8zwlSOO6L1ES0eCbqBTpNwCTRINxxHYTRe+vhvHCkSuxnj50ABetnlXbFZJrpPE5ogQdgC+aBg55Qr0R3kHnPu2oHUHFntzkKnEIKthAVap37hUUVtCcmPjgQG8wgZdOd00iFVdbLgw8xlE9Uc69C0dvatPU4n4c5lh2uasCOGllntR3VcobeRRVwfAUbyRaauRr+Nxa1nyZz/QOfStg93u0OuhfBjNIAqzw5koOqKLymrTM1cH2FRGNJXmj/MZRwBTd+hbjugw49KUu0UGN4hNUZth3LpNuDTb0TaRbXrG7GJe8NpYNhe/HMJ0Vs6t2Rh0CH0Lp0s4vIV//emmjSlKeh/A1E81NmrU1N0oqWJ6bqhwtdmlQtGCFD/DEW8m4mgtYcZdy/IdsDhxrpxN0ZhhcnGKE6V3uzhty3NdlRZtetrsUqnZwBR/4hN51IJMoW85osOMDGJzxHBwUY8oNkUhRC62m7SjYa4sJWx62uySxS+1fKAssiQmVDhb09GVunx2ruSamrIpajNMLmEUVp9tL4q0PyHSgYPj0s9FnCtE1JcAnxYRfpUKoJAmzvmOCGlI2/64SBsOQskDlM0ONj1VvQ1bzqsd8OUJK2btQSzCCrzAjIrNCNWK8l1WtlONJ84FB2O+4wGR0d8WGTNTpPRFkfKlIv0/Ehm6FemHRfTzgJUg5wYQQCNNXBmHn6QhbRnn9aULPB7k1fGgCHmjljWMtZbUXJDeAXKwfRkjup+7OS6t51skHSyvvUyN92bwaGoIHB0aQEGJNpzHjvg9nHKuqDGfwej9ocggNkq7serk+1UpZ7VWYVmHdcmDvDp+AP7gPeZckRG3iLBNth1l8KZoprnpUP+qZlRV3s36O2Uo83wLpAPwMoPoCchsamGbUCDcfzi9jvmcyCiM2o6bRJwlonlf2oBNUvbiyCmbCusVTJAHeXUPiJA32pCOG702x3xepJ0/BIIsZNuEEU22RcDYAXCf9vX3fAuGDgAZkPOkCplNLbgjug1T75gvi4y8XETxxzji/fVhdPMjb14udoVGsXyQ8Q0QZO0xHU7ebCOgUnjYG/ktjPSviLTh+KqFIzoQIVe8ogs72y4lfOvG2BfT8qqUe0U3eLXtsa/zWloq2475psior4k4PN6I8OsZFBmAoyOoPMnCHYBt9KKtKHNnAWS6UOTdF4tsvzhasmmkORNhWxS6vhoI5Lj36KEuRAEqHoM4jmhFrrQKhvy+yOjPy7YOv2xV1SidzHtqFbqerE1PRaY85GebTEdh4rMiJ5wncsxVIluFNo1SDF8aoxqyh0I5kORVGexCZA4gNhbYDGMkLoLko9Hos0Xa+EFPkco92mfCqbTBTvY5G6NQT7bJxZpP5dplRz+zC1b2HzlHZE/Tb0h8mlZHK7s4eMPpxpE2eQ5Td6iP5PxzFTXQFmYU8kDNEXeIjPw2MJUpeTJyYVuckjiVAjcsgYs0yoDGdQcuewOC4EDmw64QdSA/MwxdAvwwxR2dvRQi/GSeI1cu7JQd+kNb1iuXjRFbtfJWuAeO+pFIB78UE6faHln3Z4JkEBlRQA9PoAyUhR/CNKy69X7YpDnyGpESVu0RCVUk3YrkQes3qgV3LQxfAHdkZddkCd9DaJ4IRkXRnFY4GeAGRRs2PZA3haOI5GjiSpjp4QTKQFlcoSyCTLhX5Hjsuo2Abj4J+4afjEU2u8SIasi44i3rDj8E70h5aA/ZqwZOjajidGLD46sizjMJblHDHMUMjZugGiYEZXl3Rtvb43n7RKzMx6b/rIOqmTgpEzInjnVdR6uhPYMqcLQzSbjiIQTYVsTcUx51mYhaJqY/ChvgJ8KwwcfNovigvOXxTmjxNdyTEaWGLV4ROfa/sbDEHnwqYbKwng7AW527/1DWkwLODhJc70hLR7XCztKoHwt3ttB+dsDjjdtDQVmPAVC9MYG3upegQx5uWy4WOfJqEeos9f/l0T+wFVrzfIsEkUkZfgAAD29JREFUHF323uin8EC0JIz4o0jp0XxN8XwVEBHeWC+PAYwVa0HyVteFFtcC8tTf+f9EDoTOeWhrpIlKcnTAQ4nnW+ThaDUWsQino3FuqrmXdijd/uv8bQx6KuyHGlyBIyoUvNrJKiqJyofhLY5A6iU27iysgn2h88TkWqSKqu7sBHAgIBJsd3q+RQaOlsqO7YdQBmTTQullkZE4FSrSQNmbIukYHD4WqZlKa3MR20mtyK+8BwRrPNmCbGZ8+JUi28IGmYS1E3wlVtUfxMDFHb2HiNpNjH82wxiJTUhnrcgoLL4k/nxpIo3hIrbkh1XeGStsfMamp9sBaBvYKGy16BqrhLPw98MGo2GLkEnjErTNe2LsdGxEhxmX5kj3mri4iiawBWaAETeIqBoU5HOrVP74fypVcq1LuR0gWCgEzfZobjMGuXzxKNjgYNgiH3UhKhyiVtHHR/RWsVL+50UFFma5OkDpJZG2B2PN5M5UOfodqFhtb6CaH2iTnaua6bF3dJtdXA67wRZbr3STjbrQJvsnmYWD2EmWAcNRbS5BYb4QU3QE//Mpr572ogLXGCe33jm4lgAtC7QFbWJq8Ck8T1/TL1IFuioflKsAP+o6kVnTpEEwdM+saVPUGe9QUYC4/MAiIhGooJNfP+Hylk/dLkmdlzaM5hJ2iXw2yo+rI2sHMFTgdg9/0F3No2l5TiO0SXUDo4GYhi5HQDJPCPVc9rjIyvvCKgY1w7KsBOpeu0gp/ocRIam++gl+iiqczeFoVdmQDcmQ4BdNwh9dIl9rGHFTrpoQ1kinHXPJ+aAOHxKRblqgDd5n4T7al42OJljIrOjHsB/uF4YdwM8Hkd9CkE3EKH8FEFtse05WF4K4C+AGOFrMjh6D8lMB7YBaQ9s8Me1jF2GnlJl6PNA475JRiJsWqPtp4E5bIEoEjugASUcTgnyeePWzIkt5rGknzugAvTDPCQuVWh1wiDiZqJijwwxLYsAhE/vdfKw0OzPixmyaLAqHfTFJBAVlH6CrP0NPPNCNCfx/gPh1Fxu3batko6MJNnoT/gmev5sK0nHsANB1Bpwc7sLQyVrckexX1qFvIak2j2ifVHivjj+cBSXpcWmFCN+tSqfKLm1TqTT8UMcZEQodSUeT6VyilH6aOvN/jPSzxmg3mK+6gI4mVONt+c5FIp3P20qteLT8LdyXw/sinSxwclzPym3ZwX5E9jqfa3eugKTAX1vkY1wFqiVIeY8mJAoqCK44DN/mqBAgVagD8MyHOqOeNWwBk1b2FONkdDQhjrXnltxhLzOUoOW7cEe5ICgKnBzkw1gJRpuXw8SoXvSS8WvMMOAsJ6F8W0De0Jbz0CIPvzb03xQ6lmJzUSam0NiKYnqSiPvYJ4vY1gYS/O3KVoOMIaajCYaiBGpJZfWdKEsi5kPmUy5S3nGY1cmsp2U+I4Ijyjy/0rckCGEkUlicacZIpgZnvYgTW+2nkmcWduARRqlUMg4uLs4YpxKmFVI3DBVBDGMaKV0pSri+HTIZKSJIOpoQQRmTqzH79S03FlUh38D68ISXlHJ/O5XqZFZ0dPiOtCO6/CJxuQC9XZ0LSu4SIYqGmGHa6OQYJkpaPA27SruTWY8j+mFQZc26IEkG3pqoG3RMFlYwrlb7QJaq5T5FrFBFUnQ0IYIyJl/OnL7vQKs7z1fKHaWZTnYbcULfOrLTFsVWAvyvMDGyhYsVl5l3iSnaVnnt1TWMR1LfdQRGkIq1YuTHEc2RHV2gGQmjyEOQ4X9oSd2QTA3tkGEqZKkisukJahE6mlBVJ5ZdYv+aGnhcjiXbdKywMVWK5HMyuO8wzu0USImjjt2DbwpmL8hIHQWebvO+Xa2zwgZwPTth0Taq0yOrG6sm8PIwjJyHJLcj+FYukuaAeVD4P0dxc8hMkcQeARlSmcarhB2Ajib4xZTRT3rRsqdFBt0Z2ct7Vz4nfwyr63OVUi6r3E4WecX3rcsJswFjXfR756wk7qPXp5CMvrDg8GU47P0CnRYSivrErjZ+OhFxUcb7daLAjOA26a9QtD0gETj0OeyzHqGiFfeDk7MWYVH66jQdTQA+oWcZx7evPy8Ru6xsE3kXnJx4hEL17KAl5lPf0U6hZV+sFZ7o8D+G5PQHOwgXYjGCYpmIorGKoWE4hdPhsVJ7ZhqK7gLMBLgDkTIejMzZgMq3HpDJCDvAVAewcgZdVjEdTTDR9bi/oOEo+Q424/Z+USlsnXmEQ+7etbrQy+W4KhXzKaRnJX0vrzUDVqnC6e8ccJi8lEMaicaGWAcYhb7uOzvsACnNcbv6iyi/++0iR1PGDyBDmRHlCm+BmY5CmzEhctU0E9HRhEgpWR+y7m9LcTfZE6vqz81TCgfXHgGnawebIV4ufrXrr/mt3JDYYQpHW9iUNpxisbAIbAniC+fOE/5vrUWmRFQrHEa1ibSXolNdjEXMADug6NMiO+L5+EeQsZB4e5REjoOT3ekAfBoV6GgC+NFUtyL++Zp5y19QajGSYaCTxeJkwZ8CGMIq+PSFKN51tIdQ9Y1qj4nImzrbhPPlbUBcBdgJ0KzAxdlIOMGgrYviKxVwrsDJQmdDDnaAXOKRwcHgzcVXxEpg0bCwExz9PQBNRWfLQF9sSyrLyVZBlCR8WVFBqz9YKxYpGL+OyxyvxrGIeKfgcmIW0uHriUg3KvD5ekyHcHSLgne2AWOuF05H/FkApmtcwwCKMB0Vj+syVzxut+6JUXwyeO7thLSNSvC1M4pGk9A0x8PR7uMXG9jYg/mGCcn/COWRV12dhC8rmowfgY6l+6pqCEdANS41v0XvuFg5W+DB/ReA5aMiteOzD4cVy4CuK8Anwh+8fR2JB3CH+xniD8OdfCUKURZvikDxzhuj5O59S3Lfx9rlvMNKMg03dpblYJHaBKQRvrTHjWmqzhsnz9LZJvm7lQNn93WPZb7mkczKIt3SvhV86WWCa9iWOnkfnmLdHhQEsU1RawcYO7R1UNcY0wEcPrxRYudPqP2vQXk5gCPwFMT8/9h4sMC5gcA0cSwjDU/2WId1nwc937XjYx537A6CaU+Dw6cDpiC9PVTkAcSoiCZMb4k8y7iVeSJoTwW8syS7jBWJisc5kE1Vi8eNNIpGyCseVYe05kBn771a1+lkESW3qRm7JQYsrCCRP5X7ABlmitSrJKve5asUmFKwrVB7jsgPgeAzgG8CfgrgM9FcxASmiWMZaXhOzDqsSx4gS4Q3Q8J3wdEn4D77URB9HDAL0zGB6ZORZxk7xnagTTAQAYVVvP8FPUUjRMX7D+DziAeyZJis8WilLkwWFMGYfehUsbhTpHJYXVWWK6u6S50mQusMYCLejHHmLgOr5tHJYrs8VX2ataL1bD8di2KOxpIc2zNyc4yiaOaNke5+bHW1ugxQzWwzzOfS32K73Ooqudn3YaJKzNFuqWr7vhvXeuka21Okai4DFGG4GdBGRYzpH7FdbTNg6YdR3tF0wtFq1tS5uKFzfRyly59eP56zQn56C2XMABGa2gwQYbApJ9/YejAQr7D+Wma7vgsYVMUJR7vlWmr/Pdv6bZrqi8IGcBXaTC7r0x9YqIVNf2lzLmG5DYyOxjx/P5YPsdMPG4MEvufNWOYmsE1H2AzQ1F7XaK26a7bd02rm/g+liWN0tFdBXezFBa/d21W9e1GwfoPJN6sO0LtTkaOWiqVU9iOZ1dEY1dxdqbwqUmGbnurbezfR+JdONeylm1wHKKt+6Z0SfkUov4H0E2rWtMz3kKyOdhtSpTMRu7Ofe0EmM+itx8uy0X/PpNtECYatAywZh7Pn0fHt42wbaXEcHrVnUqY62l3FKbmWXAoZYN4Bxk0T8tlcoZD+tSg57xBuQRet+WN1+jTDx1KTbFId7ZKP6cBxhH23zGiAFR/cLfcM4Day+V6M+kOdgvpree2D/AQOauYO66SjdEFe6kxHq1PfvlbESWOYbKu8845qTbvxYx0FDZDkvZlglEVOo/6vjfyr6PHGV9ssbIBW56sZU3N/TT/T0eAoMmt/7Ljo1OW7Sxe9PDfF+KW4QgaI8vsHSRv1f+4dq4wdwK7zHPjkGntxsiSXo5VSZekY9VFUx+jGNU9YelzsbYmsKkYDoFJBA6DGZhhemb5jAf3XSMfIk+CTQqbJ5WiaTs3Y51VRDl/dZzYb+qdMljWlVdmE6RQFDJDOaFMtXdW+WAZ35fG2UcKE/so5xfWFkdqOzO1oslCz9ufRa/5Djz+duYT1mgEJA/iNFOrmfp1hjf58RpG3Zq+AD+6pRd5CjnYb2Gokf6EU/vjaxdkuPYcdIEvHzrUVNwO/WXWAZWOfkZ738K2iHKbQc2XSNL6FlIM2SVLY0erkffqxgX489sJfS7IzYO77z9q29Qys6kFtkh3g7rOjH8dIU2+FtJWOU0eo8HQrjdhUVtjRZKI+tf8KKXUcCWd3MZ8K/VMnywvbFt9KTWXauMJh6wB/2+5xGdjXem+uaIg9jLb297o2ryALp2pyNFtRM/f9q4jiG7P9kvX3yDnbY/d7KIusxeWpzTW1A5RlSB47Z7tUAbxC2FYdqz61b/irSA9d/Fqzo9kUDj7miHL4m8r0dwKHdt9Vnt7lMdbZ3KEhHeDJiY/I4MRdM2xRpm1dG2cQ5imuy9FsAKvAP4ioT2ca4Okv7S1dpVw/65fN8C9T/0Cn9W0r5NnzpwZZa6zUmZ5trRSFCup2NFtTZ0y7Gr3vFKQTrxGFBtBbbik3X9gjg+K+U6ZB/M8QQv2p7ID0ys0X9Yve4k0p+g+Io09Us6b9hFUaBQ1xNIVRs/bnO+HHIN0NMIeByXvI70/jK/cSM0CEWkfS/1BJKva7GfNlcJI7ZZv1x8JLOUep0w9I/JCiXls0zNEUBPeT+6XUdijS9mPKN6YfIPdPte6bmw2A9T2YbtbhvmlzZMMH+B8J2NRYLar9XRgwD9oI6sE31NEURM3c7xkpKf6OIvbzT5aFsOD8Q+XF8U+E+RyJzboDLBz/pCw6jz+/t2m6RErOAWrWfu5sZyOqB99wR1MYNXPaQpyVYsGhLf9jiFLywBVvk9f56V/WqB02+Q7wetvLct8Vk0Wgs5j+9C2w1X5q5v5N2y5mq01xNBmrGVPXqTMOmA79ZiBvuG+PGSu3XeZInzL+sgN16gqbRAegbrde1iYCXZPadItWH4eNPqJmTM19riwiSU45ME1zdNC2mjXtenHap+Aum/yU4ODOu8pvLl4h3c4rAX2z45Z1gA3OMrnh4ldlaGfTpwDmQM+91JnT+C0dJJsf/h8AAP//voesIgAAAAZJREFUAwAxHscH8pKu+gAAAABJRU5ErkJggg==",
+    "data:image/png;base64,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"
+   ]
+  },
+  "userAgentData.architecture": {
+   "values": [
+    "x86",
+    "x86",
+    "x86"
+   ]
+  },
+  "userAgentData.platformVersion": {
+   "values": [
+    "",
+    "",
+    ""
+   ]
+  },
+  "AudioContext base latency": {
+   "values": [
+    "0.01",
+    "0.01",
+    "0.01"
+   ]
+  }
+ },
+ "settings_fingerprinting": {
+  "Time zone": {
+   "passed": true,
+   "a": [
+    "UTC",
+    "UTC",
+    "UTC"
+   ],
+   "b": [
+    "UTC",
+    "UTC",
+    "UTC"
+   ]
+  },
+  "Reduced motion preference": {
+   "passed": true,
+   "a": [
+    "no-preference",
+    "no-preference",
+    "no-preference"
+   ],
+   "b": [
+    "no-preference",
+    "no-preference",
+    "no-preference"
+   ]
+  },
+  "Reduced transparency preference": {
+   "passed": true,
+   "a": [
+    "no-preference",
+    "no-preference",
+    "no-preference"
+   ],
+   "b": [
+    "no-preference",
+    "no-preference",
+    "no-preference"
+   ]
+  },
+  "Display contrast preference": {
+   "passed": true,
+   "a": [
+    "no-preference",
+    "no-preference",
+    "no-preference"
+   ],
+   "b": [
+    "no-preference",
+    "no-preference",
+    "no-preference"
+   ]
+  },
+  "Keyboard layout": {
+   "passed": true,
+   "a": [
+    "{\"KeyQ\":\"q\",\"KeyW\":\"w\",\"KeyE\":\"e\",\"KeyR\":\"r\",\"KeyT\":\"t\",\"KeyY\":\"y\",\"KeyZ\":\"z\",\"KeyA\":\"a\",\"KeyM\":\"m\",\"Semicolon\":\";\",\"BracketLeft\":\"[\",\"Slash\":\"/\"}",
+    "{\"KeyQ\":\"q\",\"KeyW\":\"w\",\"KeyE\":\"e\",\"KeyR\":\"r\",\"KeyT\":\"t\",\"KeyY\":\"y\",\"KeyZ\":\"z\",\"KeyA\":\"a\",\"KeyM\":\"m\",\"Semicolon\":\";\",\"BracketLeft\":\"[\",\"Slash\":\"/\"}",
+    "{\"KeyQ\":\"q\",\"KeyW\":\"w\",\"KeyE\":\"e\",\"KeyR\":\"r\",\"KeyT\":\"t\",\"KeyY\":\"y\",\"KeyZ\":\"z\",\"KeyA\":\"a\",\"KeyM\":\"m\",\"Semicolon\":\";\",\"BracketLeft\":\"[\",\"Slash\":\"/\"}"
+   ],
+   "b": [
+    "{\"KeyQ\":\"q\",\"KeyW\":\"w\",\"KeyE\":\"e\",\"KeyR\":\"r\",\"KeyT\":\"t\",\"KeyY\":\"y\",\"KeyZ\":\"z\",\"KeyA\":\"a\",\"KeyM\":\"m\",\"Semicolon\":\";\",\"BracketLeft\":\"[\",\"Slash\":\"/\"}",
+    "{\"KeyQ\":\"q\",\"KeyW\":\"w\",\"KeyE\":\"e\",\"KeyR\":\"r\",\"KeyT\":\"t\",\"KeyY\":\"y\",\"KeyZ\":\"z\",\"KeyA\":\"a\",\"KeyM\":\"m\",\"Semicolon\":\";\",\"BracketLeft\":\"[\",\"Slash\":\"/\"}",
+    "{\"KeyQ\":\"q\",\"KeyW\":\"w\",\"KeyE\":\"e\",\"KeyR\":\"r\",\"KeyT\":\"t\",\"KeyY\":\"y\",\"KeyZ\":\"z\",\"KeyA\":\"a\",\"KeyM\":\"m\",\"Semicolon\":\";\",\"BracketLeft\":\"[\",\"Slash\":\"/\"}"
+   ]
+  },
+  "Available screen width": {
+   "passed": true,
+   "a": [
+    "1282",
+    "1284",
+    "1285"
+   ],
+   "b": [
+    "1280",
+    "1282",
+    "1283"
+   ]
+  },
+  "Available screen height": {
+   "passed": true,
+   "a": [
+    "826",
+    "822",
+    "826"
+   ],
+   "b": [
+    "821",
+    "822",
+    "826"
+   ]
+  },
+  "Available screen left": {
+   "passed": true,
+   "a": [
+    "0",
+    "0",
+    "0"
+   ],
+   "b": [
+    "0",
+    "0",
+    "0"
+   ]
+  },
+  "Available screen top": {
+   "passed": true,
+   "a": [
+    "0",
+    "0",
+    "0"
+   ],
+   "b": [
+    "0",
+    "0",
+    "0"
+   ]
+  },
+  "User-installed font (DOM)": {
+   "passed": false,
+   "a": [
+    "not-detected",
+    "not-detected",
+    "not-detected"
+   ],
+   "b": [
+    "detected",
+    "detected",
+    "detected"
+   ]
+  },
+  "User-installed font (canvas)": {
+   "passed": false,
+   "a": [
+    "not-detected",
+    "not-detected",
+    "not-detected"
+   ],
+   "b": [
+    "detected",
+    "detected",
+    "detected"
+   ]
+  },
+  "Screen width": {
+   "passed": true,
+   "a": [
+    "1282",
+    "1284",
+    "1285"
+   ],
+   "b": [
+    "1280",
+    "1282",
+    "1283"
+   ]
+  },
+  "Screen height": {
+   "passed": true,
+   "a": [
+    "826",
+    "822",
+    "826"
+   ],
+   "b": [
+    "821",
+    "822",
+    "826"
+   ]
+  }
+ }
+}

@@ -1,0 +1,14 @@
+== Cross-session
+   26 s
+== Main: partitioning, navigation, links, trackers, misc
+   17 s
+== Top level
+   0 s
+== HTTPS
+   12 s
+== DNS
+   11 s
+== Device
+   4 s
+== Settings
+   8 s

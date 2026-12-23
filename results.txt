@@ -1,0 +1,164 @@
+
+== session_1p
+ok          cookie (JS)                       
+ok          cookie (HTTP)                     
+ok          localStorage                      
+unsupported indexedDB                         {}
+ok          fetch cache                       
+ok          XMLHttpRequest cache              
+ok          iframe cache                      
+unsupported CacheStorage                      {"same":"Error: Cannot read properties of undefined (reading 'url')","cross":"Error: Cannot read properties of undefined (reading 'url')"}
+ok          favicon cache                     
+ok          CookieStore                       
+ok          CSS cache                         
+ok          image cache                       
+ok          script cache                      
+ok          font cache                        
+ok          prefetch cache                    
+ok          Alt-Svc                           
+
+== session_3p
+unsupported cookie (JS)                       {"same":null,"cross":null}
+unsupported cookie (HTTP)                     {"same":null,"cross":null}
+ok          localStorage                      
+unsupported indexedDB                         {}
+ok          fetch cache                       
+ok          XMLHttpRequest cache              
+ok          iframe cache                      
+unsupported CacheStorage                      {"same":"Error: Cannot read properties of undefined (reading 'url')","cross":"Error: Cannot read properties of undefined (reading 'url')"}
+ok          favicon cache                     
+unsupported CookieStore                       {"same":null,"cross":null}
+ok          CSS cache                         
+ok          image cache                       
+ok          script cache                      
+ok          font cache                        
+ok          prefetch cache                    
+ok          Alt-Svc                           
+
+== misc
+FAIL        Tor enabled                       {"IsTorExit":false}
+ok          GPC enabled third-party           
+ok          ECH enabled                       
+unsupported Stream isolation                  {"readSameFirstParty":"Error: Unsupported","readDifferentFirstParty":"Error: Unsupported"}
+ok          GPC enabled first-party           
+
+== query
+ok          fbclid                            
+ok          gclid                             
+ok          msclkid                           
+ok          mc_eid                            
+ok          dclid                             
+ok          oly_anon_id                       
+ok          oly_enc_id                        
+ok          _openstat                         
+ok          vero_conv                         
+ok          vero_id                           
+ok          wickedid                          
+ok          yclid                             
+ok          __s                               
+ok          rb_clickid                        
+ok          s_cid                             
+ok          ml_subscriber                     
+ok          ml_subscriber_hash                
+ok          _hsenc                            
+ok          __hssc                            
+ok          __hstc                            
+ok          __hsfp                            
+ok          hsCtaTracking                     
+ok          mkt_tok                           
+
+== https
+ok          Upgradable image                  
+ok          Upgradable script                 
+ok          Upgradable hyperlink              
+ok          Upgradable address                
+ok          Insecure website warning          
+
+== navigation
+ok          sessionStorage                    
+ok          window.name                       
+ok          document.referrer                 
+
+== supercookies
+ok          cookie (JS)                       
+ok          cookie (HTTP)                     
+ok          localStorage                      
+ok          indexedDB                         
+ok          SharedWorker                      
+ok          blob                              
+ok          BroadcastChannel                  
+ok          fetch cache                       
+ok          XMLHttpRequest cache              
+ok          iframe cache                      
+?           CacheStorage                      {"readSameFirstParty":"Error: Cannot read properties of undefined (reading 'url')","readDifferentFirstParty":"Error: Cannot read properties of undefined (reading 'url')"}
+ok          favicon cache                     
+ok          locks                             
+ok          TLS Session ID                    
+ok          H1 connection                     
+ok          H2 connection                     
+ok          H3 connection                     
+ok          CookieStore                       
+unsupported getDirectory                      {"readSameFirstParty":"Error: Unsupported","readDifferentFirstParty":"Error: Unsupported"}
+ok          CSS cache                         
+ok          font cache                        
+ok          image cache                       
+ok          script cache                      
+ok          prefetch cache                    
+ok          Alt-Svc                           
+ok          HSTS cache                        
+ok          HSTS cache (fetch)                
+
+== trackers
+ok          Google (third-party ad pixel)     
+ok          Google Tag Manager                
+ok          DoubleClick (Google)              
+ok          Google Analytics                  
+ok          Facebook tracking                 
+ok          Amazon adsystem                   
+ok          Scorecard Research Beacon         
+ok          New Relic                         
+ok          Criteo                            
+ok          Adobe                             
+ok          Adobe Audience Manager            
+ok          AppNexus                          
+ok          Twitter pixel                     
+ok          Bing Ads                          
+ok          Taboola                           
+ok          Index Exchange                    
+ok          Yandex Ads                        
+ok          Quantcast                         
+ok          Chartbeat                         
+
+== dns
+ok          Names are looked up encrypted     
+
+== device_fingerprinting
+?           Logical CPU cores                 {"values":["8","8","8"]}
+?           Device memory                     {"values":["8","8","8"]}
+?           JavaScript heap size limit        {"values":["4294967296","4294967296","4294967296"]}
+?           Math: Infinity - Infinity         {"values":["255","255","255"]}
+?           Math.tan(-1e300)                  {"values":["-1.4214488238747245","-1.4214488238747245","-1.4214488238747245"]}
+?           Math.sin(-1e300)                  {"values":["0.8178819121159085","0.8178819121159085","0.8178819121159085"]}
+?           Math.tanh(0.123)                  {"values":["0.12238344189440875","0.12238344189440875","0.12238344189440875"]}
+ok          AudioContext fingerprint          {"values":["124.04347776696522","124.04347778186639","124.04347776696522"]}
+ok          Canvas2D geometry                 {"values":["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHoAAABuCAYAAADoHgdpAAAQAElEQVR4AeRdCbgdRZU+1fe+l3XCvjjsCSSRRUgiiAICyqKAgdEhyoCjGUPAz29gUEFcgwugMyAq4wKi4IZEEUHhw8gOYUDWhIgSspA9gSQkJHlL3nJr/r/7dt9eqnq5y3sJvq9OV9WpU6fOUlVdXdW3nyOD+KcP1KMAp+gx+uN6tL4c8X
+?           userAgentData.architecture        {"values":["x86","x86","x86"]}
+?           userAgentData.platformVersion     {"values":["","",""]}
+?           AudioContext base latency         {"values":["0.01","0.01","0.01"]}
+
+== settings_fingerprinting
+ok          Time zone                         
+ok          Reduced motion preference         
+ok          Reduced transparency preference   
+ok          Display contrast preference       
+ok          Keyboard layout                   
+ok          Available screen width            
+ok          Available screen height           
+ok          Available screen left             
+ok          Available screen top              
+FAIL        User-installed font (DOM)         {"a":["not-detected","not-detected","not-detected"],"b":["detected","detected","detected"]}
+FAIL        User-installed font (canvas)      {"a":["not-detected","not-detected","not-detected"],"b":["detected","detected","detected"]}
+ok          Screen width                      
+ok          Screen height                     
+
+117 passed, 3 failed

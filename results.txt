@@ -1,0 +1,162 @@
+
+== session_1p
+FAIL        cookie (JS)                       {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p_js","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p_js"}
+FAIL        cookie (HTTP)                     {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p_http","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p_http"}
+FAIL        localStorage                      {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p"}
+FAIL        indexedDB                         {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p"}
+ok          fetch cache                       
+ok          XMLHttpRequest cache              
+ok          iframe cache                      
+FAIL        CacheStorage                      {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p"}
+ok          favicon cache                     
+FAIL        CookieStore                       {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_1p"}
+ok          CSS cache                         
+ok          image cache                       
+ok          script cache                      
+ok          font cache                        
+ok          prefetch cache                    
+unsupported Alt-Svc                           {"same":"h2","cross":"h2"}
+
+== session_3p
+unsupported cookie (JS)                       {"same":null,"cross":null}
+unsupported cookie (HTTP)                     {"same":null,"cross":null}
+FAIL        localStorage                      {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_3p","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_3p"}
+FAIL        indexedDB                         {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_3p","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_3p"}
+ok          fetch cache                       
+ok          XMLHttpRequest cache              
+ok          iframe cache                      
+FAIL        CacheStorage                      {"same":"483b7f31-b03f-4751-8fc1-3080444c3a17_3p","cross":"483b7f31-b03f-4751-8fc1-3080444c3a17_3p"}
+ok          favicon cache                     
+unsupported CookieStore                       {"same":null,"cross":null}
+ok          CSS cache                         
+ok          image cache                       
+ok          script cache                      
+ok          font cache                        
+ok          prefetch cache                    
+unsupported Alt-Svc                           {"same":"h2","cross":"h2"}
+
+== misc
+FAIL        Tor enabled                       {"IsTorExit":false}
+FAIL        GPC enabled third-party           {}
+FAIL        ECH enabled                       {"SNI_status":"plaintext"}
+unsupported Stream isolation                  {"readSameFirstParty":"Error: Unsupported","readDifferentFirstParty":"Error: Unsupported"}
+ok          GPC enabled first-party           
+
+== query
+ok          fbclid                            
+ok          gclid                             
+ok          msclkid                           
+ok          mc_eid                            
+ok          dclid                             
+ok          oly_anon_id                       
+ok          oly_enc_id                        
+ok          _openstat                         
+ok          vero_conv                         
+ok          vero_id                           
+ok          wickedid                          
+ok          yclid                             
+ok          __s                               
+ok          rb_clickid                        
+ok          s_cid                             
+ok          ml_subscriber                     
+ok          ml_subscriber_hash                
+ok          _hsenc                            
+ok          __hssc                            
+ok          __hstc                            
+ok          __hsfp                            
+ok          hsCtaTracking                     
+ok          mkt_tok                           
+
+== https
+ok          Upgradable image                  
+ok          Upgradable script                 
+ok          Upgradable hyperlink              
+ok          Upgradable address                
+ok          Insecure website warning          
+
+== navigation
+ok          sessionStorage                    
+ok          window.name                       
+FAIL        document.referrer                 {"readSameFirstParty":"https://test-pages.privacytests2.org/","readDifferentFirstParty":"https://test-pages.privacytests2.org/"}
+
+== supercookies
+ok          cookie (JS)                       
+ok          cookie (HTTP)                     
+ok          localStorage                      
+ok          indexedDB                         
+unsupported SharedWorker                      {"readSameFirstParty":"Error: window.SharedWorker is not a constructor","readDifferentFirstParty":"Error: window.SharedWorker is not a constructor"}
+FAIL        blob                              {"readSameFirstParty":"483b7f31-b03f-4751-8fc1-3080444c3a17","readDifferentFirstParty":"483b7f31-b03f-4751-8fc1-3080444c3a17"}
+ok          BroadcastChannel                  
+FAIL        fetch cache                       {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        XMLHttpRequest cache              {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        iframe cache                      {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+ok          CacheStorage                      
+FAIL        favicon cache                     {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        locks                             {"readSameFirstParty":"483b7f31-b03f-4751-8fc1-3080444c3a17","readDifferentFirstParty":"483b7f31-b03f-4751-8fc1-3080444c3a17"}
+ok          TLS Session ID                    
+FAIL        H1 connection                     {"readSameFirstParty":"483b7f31-b03f-4751-8fc1-3080444c3a17","readDifferentFirstParty":"483b7f31-b03f-4751-8fc1-3080444c3a17"}
+FAIL        H2 connection                     {"readSameFirstParty":"483b7f31-b03f-4751-8fc1-3080444c3a17","readDifferentFirstParty":"483b7f31-b03f-4751-8fc1-3080444c3a17"}
+unsupported H3 connection                     {"readSameFirstParty":"","readDifferentFirstParty":""}
+ok          CookieStore                       
+ok          getDirectory                      
+FAIL        CSS cache                         {"readSameFirstParty":"fake_5640269395776187","readDifferentFirstParty":"fake_5640269395776187"}
+FAIL        font cache                        {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        image cache                       {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        script cache                      {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        prefetch cache                    {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+unsupported Alt-Svc                           {"readSameFirstParty":"Error: Unsupported","readDifferentFirstParty":"h2"}
+ok          HSTS cache                        
+ok          HSTS cache (fetch)                
+
+== trackers
+ok          Google (third-party ad pixel)     
+ok          Google Tag Manager                
+ok          DoubleClick (Google)              
+ok          Google Analytics                  
+ok          Facebook tracking                 
+ok          Amazon adsystem                   
+ok          Scorecard Research Beacon         
+ok          New Relic                         
+ok          Criteo                            
+ok          Adobe                             
+ok          Adobe Audience Manager            
+ok          AppNexus                          
+ok          Twitter pixel                     
+ok          Bing Ads                          
+ok          Taboola                           
+ok          Index Exchange                    
+ok          Yandex Ads                        
+ok          Quantcast                         
+ok          Chartbeat                         
+
+== dns
+FAIL        Names are looked up encrypted     {"seen":["07:17:22.199807 lo    In  IP 127.0.0.1.47129 > 127.0.0.53.53: 43883+ AAAA? nqy2cm3h69l.privacytests.org. (46)","07:17:22.200084 eth0  Out IP 10.1.0.207.42960 > 168.63.129.16.53: 24484+ [1au] AAAA? nqy2cm3h69l.privacytests.org. (57)","07:17:22.200089 
+
+== device_fingerprinting
+?           Logical CPU cores                 {"values":["8","8","8"]}
+?           Device memory                     {"values":["8","8","8"]}
+?           JavaScript heap size limit        {"values":["4294967296","4294967296","4294967296"]}
+?           Math: Infinity - Infinity         {"values":["255","255","255"]}
+?           Math.tan(-1e300)                  {"values":["-1.4214488238747245","-1.4214488238747245","-1.4214488238747245"]}
+?           Math.sin(-1e300)                  {"values":["0.8178819121159085","0.8178819121159085","0.8178819121159085"]}
+?           Math.tanh(0.123)                  {"values":["0.12238344189440875","0.12238344189440875","0.12238344189440875"]}
+?           AudioContext fingerprint          {"values":["124.08075643483608","124.08075643483608","124.08075643483608"]}
+ok          Canvas2D geometry                 {"values":["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHoAAABuCAYAAADoHgdpAAAAAXNSR0IArs4c6QAAHChJREFUeF7lnQd4XNWVx393ZiTLlolxwWBj3CQDBoONLdMSWugQCL0TbIoEG8ImXwohIVmSwELIZhM2EJAhmBI6SYAEQicYxxTJtogNi0GSG0uxwdhgW3Xm7pw3RVPem3ffmzcjkZzv0zeS5pZz7//cdu455yr6kX
+?           userAgentData.architecture        {"values":["","",""]}
+?           userAgentData.platformVersion     {"values":["10.0.0","10.0.0","10.0.0"]}
+?           AudioContext base latency         {"values":["0.01","0.01","0.01"]}
+
+== settings_fingerprinting
+FAIL        Time zone                         {"a":["Europe/Paris","Europe/Paris","Europe/Paris"],"b":["Europe/Berlin","Europe/Berlin","Europe/Berlin"]}
+ok          Reduced motion preference         
+ok          Reduced transparency preference   
+ok          Display contrast preference       
+ok          Keyboard layout                   
+ok          Available screen width            
+ok          Available screen height           
+ok          Available screen left             
+ok          Available screen top              
+ok          Screen width                      
+ok          Screen height                     
+
+90 passed, 28 failed

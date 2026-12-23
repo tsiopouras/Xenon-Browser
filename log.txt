@@ -1,0 +1,21 @@
+Performing Streamed Install
+Success
+== Cross-session
+   41 s
+== Main: partitioning, navigation, links, trackers, misc
+   26 s
+== Top level
+   0 s
+== HTTPS
+   13 s
+== DNS
+   11 s
+== Device
+   12 s
+== Settings
+   26 s
+Current WebView Update Service state
+  Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)
+settings: <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="tabs">[{&quot;url&quot;:&quot;https:\/\/test-pages.privacytests2.org\/settingsFingerprinting.html?sessionId=483b7f31-b03f-4751-8fc1-3080444c3a17&quot;,&quot;title&quot;:&quot;Settings fingerprinting probes&quot;,&quot;current&quot;:false},{&quot;url&quot;:&quot;https:\/\/test-pages.privacytests2.org\/screenFingerprint

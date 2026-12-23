@@ -20,10 +20,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static VERSION: AtomicU64 = AtomicU64::new(1);
 
 /// A tab keeps its name from site to site, so one could leave a number in it for the next. Runs before the referrer is hidden.
-const NAME_JS: &str = "if(name&&!opener&&performance.getEntriesByType('navigation')[0]?.type==='navigate'){let h='';try{h=new URL(document.referrer).hostname}catch(e){}const s=h=>h.split('.').slice(-2).join('.');if(s(h)!==s(location.hostname))name=''}";
+const NAME_JS: &str = include_str!("../pages/tab-name.js");
 /// Maximum privacy: where a visitor came from is only told within the same site.
-const REFERRER_JS: &str = "const d=Object.getOwnPropertyDescriptor(Document.prototype,'referrer'),s=h=>h.split('.').slice(-2).join('.');\
-Object.defineProperty(Document.prototype,'referrer',{configurable:true,enumerable:true,get(){const r=d.get.call(this);try{return s(new URL(r).hostname)===s(location.hostname)?r:''}catch(e){return ''}}});";
+const REFERRER_JS: &str = include_str!("../pages/referrer.js");
 const FP_JS: &str = include_str!("../pages/inject-fp.js");
 pub const CONFIG_KEY: &str = "xenon";
 pub const MSG_CONFIG: &str = "xenon_cfg";

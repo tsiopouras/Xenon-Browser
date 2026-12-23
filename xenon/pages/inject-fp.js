@@ -72,6 +72,7 @@
     wrap(AnalyserNode.prototype, 'getFloatFrequencyData', orig => function (arr) { orig.call(this, arr); noiseFloats(arr); });
   }
 
+  const phone = /Android/.test(navigator.userAgent);
   // The computer itself: everyone reports the same, most common machine.
   const say = (proto, name, get) => {
     const d = proto && Object.getOwnPropertyDescriptor(proto, name);
@@ -87,7 +88,7 @@
     if (performance.memory !== m) Object.defineProperty(performance, 'memory', {get: () => m, configurable: true});
   }
   if (self.NavigatorUAData) {
-    const usual = {architecture: 'x86', bitness: '64', model: '', wow64: false, platformVersion: navigator.userAgentData.platform === 'Windows' ? '15.0.0' : ''};
+    const usual = {architecture: phone ? '' : 'x86', bitness: phone ? '' : '64', model: '', wow64: false, platformVersion: navigator.userAgentData.platform === 'Windows' ? '15.0.0' : phone ? '10.0.0' : ''};
     wrap(NavigatorUAData.prototype, 'getHighEntropyValues', orig => function (...a) {
       return orig.apply(this, a).then(v => { for (const k in usual) if (k in v) v[k] = usual[k]; return v; });
     });
@@ -102,7 +103,7 @@
   for (const GL of [self.WebGLRenderingContext, self.WebGL2RenderingContext]) {
     if (GL) wrap(GL.prototype, 'getParameter', orig => function (p) {
       const v = orig.call(this, p);
-      return !v ? v : p === 37445 ? 'Google Inc. (Intel)' : p === 37446 ? 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009BC4) Direct3D11 vs_5_0 ps_5_0, D3D11)' : v;
+      return !v ? v : phone && p === 37445 ? 'Qualcomm' : phone && p === 37446 ? 'Adreno (TM) 660' : p === 37445 ? 'Google Inc. (Intel)' : p === 37446 ? 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009BC4) Direct3D11 vs_5_0 ps_5_0, D3D11)' : v;
     });
   }
   // The screen is as large as the window, give or take a few pixels that differ per site. In full screen it is exact:

@@ -83,6 +83,18 @@ await part('Tabs and private tabs', async () => {
   await tap('Private'); await sleep(1200); shot('08-private'); await go(SITE + '/two.html?p', '/two.html?p'); ck('private tab knows no cookies', await ev('/two.html?p', 'c.textContent'), 'none'); shot('09-private-page');
   await tap('Tabs,'); await tap('Close Second'); await sleep(1500); ck('leaves private mode', !!(await find('Search or enter')) || !!(await find('Address:'))); ck('alive', alive());
 });
+const LOOK = "(async()=>JSON.stringify([navigator.hardwareConcurrency,navigator.deviceMemory,/Android 10; K\\)/.test(navigator.userAgent),navigator.globalPrivacyControl,(await navigator.userAgentData?.getHighEntropyValues(['model','platformVersion'])||{}).model??'',Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(2026,6,1).getTimezoneOffset()]))()";
+await part('Hidden phone', async () => {
+  sh('service', 'call', 'alarm', '3', 's16', 'Europe/Paris'); await go(SITE + '/two.html?look', '/two.html?look'); const l = JSON.parse(await ev('/two.html?look', LOOK)); say('   ' + JSON.stringify(l)); ck('same answers for every phone', l.slice(0, 5), [8, 8, true, true, '']);
+  await ev('/two.html?look', "name='secret';1"); await go('example.com'); ck('a tab name stays behind', await ev('example.com', 'name'), '');
+  await go('http://neverssl.com/', 'neverssl'); await sleep(3000); shot('09b-http'); ck('http only: asks first', nodes().some(n => /encryption|did not open/i.test(n.name || '')));
+});
+await part('Maximum privacy', async () => {
+  await go(SITE + '/set.html?m', '/set.html?m'); await go(SITE + '/two.html?m1', '/two.html?m1'); ck('signed in', await ev('/two.html?m1', 'c.textContent'), 'who=me');
+  await tap('Menu'); await tap('Settings'); await tap('Maximum privacy'); shot('09c-settings'); sh('am', 'force-stop', APP); sh('am', 'start', '-n', `${APP}/app.xenon.Browser`); await sleep(3500);
+  await go(SITE + '/two.html?m2', '/two.html?m2'); ck('signed out after a new start', await ev('/two.html?m2', 'c.textContent'), 'none'); const l = JSON.parse(await ev('/two.html?m2', LOOK)); ck('sites see UTC', l.slice(5), ['UTC', 0]);
+  await tap('Menu'); await tap('Settings'); await tap('Maximum privacy'); sh('am', 'force-stop', APP); sh('am', 'start', '-n', `${APP}/app.xenon.Browser`); await sleep(3500); await go(SITE + '/two.html', '/two.html');
+});
 await part('Restart', async () => {
   await tap('Tabs,'); await tap('Second'); await sleep(1500); sh('am', 'force-stop', APP); sh('am', 'start', '-n', `${APP}/app.xenon.Browser`); await sleep(3500); ck('tabs are back', !!(await until(() => ev('/two.html', '1')))); shot('10-after-restart');
 });

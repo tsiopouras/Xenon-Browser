@@ -14,7 +14,7 @@ export const INSTALLER_SIZE = '151 MB'
 export const PORTABLE_SIZE = '210 MB'
 export const LINUX_SIZE = '133 MB'
 export const ANDROID_SIZE = '10 MB'
-export const ANDROID_VERSION = '0.2.0'
+export const ANDROID_VERSION = '0.2.1'
 
 export const C = {
   bg: '#09070F',

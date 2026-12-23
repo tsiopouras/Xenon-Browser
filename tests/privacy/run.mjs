@@ -1,12 +1,14 @@
 // Xenon against the real pages of https://privacytests.org, on Linux. Follows the site's own harness (scripts/test.js in
 // github.com/arthuredelstein/privacytests.org, MIT): same pages, same order, same rules for pass and fail.
+// The Android app on an emulator: PHONE=<app.apk> node run.mjs <folder> [settings as JSON].
 // node run.mjs <folder for results> [settings as JSON]   Needs xenon-browser installed, Xvfb, openbox, setxkbmap, tcpdump.
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const [out, settings = '{}'] = process.argv.slice(2);
+const [out, settings = '{}'] = process.argv.slice(2), PHONE = process.env.PHONE, APP = 'app.xenon.browser';
+const adb = (...a) => spawnSync('adb', a, {maxBuffer: 1e8, timeout: 120000}).stdout?.toString() ?? '', sh = c => adb('shell', c).trim();
 fs.mkdirSync(out, {recursive: true});
 const sleep = ms => new Promise(r => setTimeout(r, ms)), HOME = path.join(os.tmpdir(), 'xenon-privacy'), PROFILE = path.join(HOME, '.config/Xenon/Profiles/Default');
 const SAME = 'https://test-pages.privacytests2.org', OTHER = 'https://test-pages.privacytests.org', THIRD = 'https://test-pages.privacytests3.org';
@@ -15,22 +17,27 @@ const results = {}, log = s => { console.log(s); fs.appendFileSync(path.join(out
 
 // ---- The browser
 const screens = {A: [':71', '1400x900', 'fr'], B: [':72', '1728x1117', 'de']};
-for (const [display, size, keys] of Object.values(screens)) {
+if (!PHONE) for (const [display, size, keys] of Object.values(screens)) {
   spawn('Xvfb', [display, '-screen', '0', size + 'x24', '-ac'], {stdio: 'ignore', detached: true}).unref(); await sleep(1500);
   spawn('openbox', ['--display', display], {stdio: 'ignore', detached: true}).unref(); await sleep(400);
   spawnSync('setxkbmap', ['-display', display, keys]);
 }
 let env = {};
-const use = (screen, tz) => { env = {...process.env, HOME, DISPLAY: screens[screen][0], TZ: tz, XDG_CURRENT_DESKTOP: 'X-Generic'}; delete env.XDG_CONFIG_HOME; };
-const start = (...a) => spawn('xenon-browser', ['--remote-debugging-port=9320', '--remote-allow-origins=*', ...a], {env, stdio: 'ignore', detached: true}).unref();
+const use = (screen, tz) => { if (PHONE) { sh(`service call alarm 3 s16 ${tz}`); sh(`wm size ${screen === 'A' ? '1080x2400' : '1080x2000'}`); return; } env = {...process.env, HOME, DISPLAY: screens[screen][0], TZ: tz, XDG_CURRENT_DESKTOP: 'X-Generic'}; delete env.XDG_CONFIG_HOME; };
+const start = (...a) => PHONE ? sh(`am start ${a[0] ? `-a android.intent.action.VIEW -d '${a[0]}' ` : ''}-n ${APP}/app.xenon.Browser`) : spawn('xenon-browser', ['--remote-debugging-port=9320', '--remote-allow-origins=*', ...a], {env, stdio: 'ignore', detached: true}).unref();
 const running = () => spawnSync('pgrep', ['-f', '^(/opt/xenon-browser/xenon|xenon-browser|/usr/bin/xenon-browser) ']).status === 0;
 const ev = async js => {
   const t = (await (await fetch('http://127.0.0.1:9320/json')).json()).find(t => t.url === 'xenon://ui/'), ws = new WebSocket(t.webSocketDebuggerUrl);
   try { return await new Promise((ok, no) => { setTimeout(() => no(new Error('no answer')), 9000); ws.onopen = () => ws.send(JSON.stringify({id: 1, method: 'Runtime.evaluate', params: {expression: js, returnByValue: true, awaitPromise: true}})); ws.onmessage = m => { const r = JSON.parse(m.data); if (r.id === 1) ok(r.result?.result?.value); }; }); } finally { ws.close(); }
 };
-const launch = async () => { start(); for (let i = 0; i < 60; i++) { await sleep(500); try { if (await ev('1')) break; } catch {} } await sleep(1500); };
-const quit = async () => { await ev(`fetch('/api/ui',{method:'POST',body:'{"cmd":"action","name":"exit"}'}).then(()=>1)`).catch(() => {}); for (let i = 0; i < 40 && running(); i++) await sleep(500); if (running()) { log('had to be killed'); spawnSync('pkill', ['-9', '-f', '^(/opt/xenon-browser/xenon|xenon-browser|/usr/bin/xenon-browser) ']); await sleep(1000); } };
-const fresh = () => { fs.rmSync(HOME, {recursive: true, force: true}); fs.mkdirSync(PROFILE, {recursive: true}); fs.writeFileSync(path.join(PROFILE, 'xenon.json'), JSON.stringify({first_run_done: true, check_updates: false, ...JSON.parse(settings)})); };
+const launch = async () => { start(); if (PHONE) return sleep(5000); for (let i = 0; i < 60; i++) { await sleep(500); try { if (await ev('1')) break; } catch {} } await sleep(1500); };
+const quit = async () => { if (PHONE) { sh(`am force-stop ${APP}`); return sleep(1500); } await ev(`fetch('/api/ui',{method:'POST',body:'{"cmd":"action","name":"exit"}'}).then(()=>1)`).catch(() => {}); for (let i = 0; i < 40 && running(); i++) await sleep(500); if (running()) { log('had to be killed'); spawnSync('pkill', ['-9', '-f', '^(/opt/xenon-browser/xenon|xenon-browser|/usr/bin/xenon-browser) ']); await sleep(1000); } };
+const fresh = () => {
+  if (PHONE) { // the app's settings are written while it is closed; needs an emulator that allows root
+    sh(`pm clear ${APP}`); const own = sh(`stat -c %u /data/data/${APP}`), dir = `/data/data/${APP}/shared_prefs`;
+    const xml = `<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>${Object.entries(JSON.parse(settings)).map(([k, v]) => `<boolean name="${k}" value="${v}" />`).join('')}</map>`; fs.writeFileSync('prefs.xml', xml); adb('push', 'prefs.xml', '/data/local/tmp/prefs.xml');
+    sh(`mkdir -p ${dir} && cp /data/local/tmp/prefs.xml ${dir}/settings.xml && chown -R ${own}:${own} ${dir} && restorecon -R ${dir}`); return;
+  } fs.rmSync(HOME, {recursive: true, force: true}); fs.mkdirSync(PROFILE, {recursive: true}); fs.writeFileSync(path.join(PROFILE, 'xenon.json'), JSON.stringify({first_run_done: true, check_updates: false, ...JSON.parse(settings)})); };
 
 // ---- The site
 const inbox = [], ws = new WebSocket('wss://results.privacytests.org/ws');
@@ -41,6 +48,7 @@ const {sessionId} = await next(20000); setInterval(() => ws.send('{"message":"pi
 const page = async (url, ms) => { const u = new URL(url); u.searchParams.set('sessionId', sessionId); start(u.href); const r = await next(ms); return r.data; };
 const part = async (name, f) => { log(`== ${name}`); const t = Date.now(); try { await f(); } catch (e) { log(`FAILED ${name}: ${e.stack}`); results['error ' + name] = String(e); } log(`   ${Math.round((Date.now() - t) / 1000)} s`); };
 
+if (PHONE) { adb('root'); await sleep(4000); adb('wait-for-device'); log(adb('install', '-r', PHONE).trim()); sh('settings put global hide_error_dialogs 1'); }
 use('A', 'Europe/Paris'); fresh(); await launch(); await sleep(8000);
 
 await part('Cross-session', async () => {
@@ -81,13 +89,14 @@ await part('Device', async () => {
 await part('Settings', async () => {
   const fonts = path.join(HOME, '.fonts'), runs = [];
   for (const [screen, tz] of [['A', 'Europe/Paris'], ['B', 'Europe/Berlin']]) {
-    use(screen, tz); fresh(); if (screen === 'B') { fs.mkdirSync(fonts, {recursive: true}); fs.copyFileSync('Monoton-Regular.ttf', path.join(fonts, 'Monoton-Regular.ttf')); }
+    use(screen, tz); fresh(); if (screen === 'B' && !PHONE) { fs.mkdirSync(fonts, {recursive: true}); fs.copyFileSync('Monoton-Regular.ttf', path.join(fonts, 'Monoton-Regular.ttf')); }
     await launch(); const run = {}; for (const root of [SAME, OTHER, THIRD]) for (const p of ['settingsFingerprinting', 'screenFingerprinting']) for (const [n, d] of Object.entries(await page(`${root}/${p}.html`))) (run[n] ??= []).push(d.error || d.value);
     await quit(); runs.push(run);
   }
   results.settings_fingerprinting = Object.fromEntries(Object.keys(runs[0]).map(n => { const [a, b] = runs.map(r => r[n]); return [n, {passed: [a, b].every(v => new Set(v).size > 1) || JSON.stringify(a) === JSON.stringify(b), a, b}]; }));
 });
 
+if (PHONE) { for (const n of Object.keys(results.settings_fingerprinting || {})) if (/font/.test(n)) delete results.settings_fingerprinting[n]; log(sh('dumpsys webviewupdate | grep Current')); log('settings: ' + sh(`cat /data/data/${APP}/shared_prefs/settings.xml`).slice(0, 400)); } // fonts cannot be installed on Android
 let yes = 0, no = 0; const lines = [];
 for (const [group, tests] of Object.entries(results)) {
   if (typeof tests !== 'object') { lines.push(`\n${group}: ${tests}`); continue; }

@@ -1,0 +1,51 @@
+# The Android app against the real pages of privacytests.org (tests/privacy/run.mjs). Runs when mobile/test/privacy.sh pushes
+# an app to the branch "android-privacy"; results come back on "android-privacy-default" and "android-privacy-strict".
+name: Android privacy test
+on:
+  push:
+    branches: [android-privacy]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: default, settings: '{}'}
+          - {name: strict, settings: '{"max_privacy":true}'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          # avdmanager and the emulator do not agree on where virtual phones live unless told.
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          (yes || true) | sdkmanager --licenses > /dev/null
+          sdkmanager emulator platform-tools 'system-images;android-35;google_apis;x86_64' > /dev/null
+          echo no | avdmanager create avd -n x -k 'system-images;android-35;google_apis;x86_64' -d pixel_6 --force
+          nohup emulator -avd x -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          sleep 15; tail -5 emulator.log; pgrep -f qemu > /dev/null
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+          adb shell input keyevent 82; sleep 40
+      - name: Run the tests
+        run: |
+          sudo apt-get install -yq tcpdump > /dev/null
+          PHONE=app.apk node run.mjs results '${{ matrix.settings }}'
+      - name: Hand back the results
+        if: always()
+        run: |
+          mkdir -p results && cd results
+          adb exec-out screencap -p > last.png || true
+          git init -q -b android-privacy-${{ matrix.name }} && git add -A
+          git -c user.name=android-test -c user.email=noreply@xenonbrowser.pages.dev commit -q -m "Privacy test of ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-privacy-${{ matrix.name }}

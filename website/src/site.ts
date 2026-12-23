@@ -1,6 +1,6 @@
 // Everything the page says about Xenon lives here, so numbers and links are edited in one place.
 
-export const VERSION = '1.7.0'
+export const VERSION = '1.8.0'
 
 // Direct downloads, put there by scripts/publish-downloads.sh.
 export const DOWNLOAD_URL = 'https://xenon-download.pages.dev/Xenon-Setup.exe'
@@ -14,7 +14,7 @@ export const INSTALLER_SIZE = '151 MB'
 export const PORTABLE_SIZE = '210 MB'
 export const LINUX_SIZE = '133 MB'
 export const ANDROID_SIZE = '10 MB'
-export const ANDROID_VERSION = '0.2.1'
+export const ANDROID_VERSION = '0.3.0'
 
 export const C = {
   bg: '#09070F',

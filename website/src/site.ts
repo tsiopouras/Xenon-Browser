@@ -13,7 +13,7 @@ export const GITHUB_URL = 'https://github.com/tsiopouras/xenon-browser'
 export const INSTALLER_SIZE = '151 MB'
 export const PORTABLE_SIZE = '210 MB'
 export const LINUX_SIZE = '133 MB'
-export const ANDROID_SIZE = '10 MB'
+export const ANDROID_SIZE = '15 MB'
 export const ANDROID_VERSION = '0.3.0'
 
 export const C = {

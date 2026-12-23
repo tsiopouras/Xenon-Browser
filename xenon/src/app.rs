@@ -682,6 +682,7 @@ wrap_keyboard_handler! {
 const M_NEW_TAB: i32 = 26501;
 const M_NEW_WINDOW: i32 = 26502;
 const M_INCOGNITO: i32 = 26503;
+const M_ALIAS: i32 = 26531;
 const M_TOR: i32 = 26504;
 const M_COPY_LINK: i32 = 26505;
 const M_PEEK: i32 = 26506;
@@ -697,6 +698,10 @@ const M_SEARCH: i32 = 26520;
 const M_GENERATE: i32 = 26530;
 const M_SHIELDS: i32 = 26540;
 const M_INSPECT: i32 = 26550;
+
+struct SendFrame(Frame);
+// SAFETY: CEF frames are reference counted; this one is only used on the UI thread again.
+unsafe impl Send for SendFrame {}
 
 wrap_context_menu_handler! {
     struct XenonContextMenu;
@@ -755,6 +760,7 @@ wrap_context_menu_handler! {
             }
             if params.is_editable() == 1 {
                 add(M_GENERATE, "Generate strong password");
+                add(M_ALIAS, "New email alias");
             }
             if let Some(label) = crate::shell::translate_label(browser) {
                 add(M_TRANSLATE, label);
@@ -841,6 +847,20 @@ wrap_context_menu_handler! {
                         f.execute_java_script(Some(&cs(&js)), None, 0);
                     }
                 }
+                M_ALIAS => {
+                    let Some(f) = frame.map(|f| SendFrame(f.clone())) else { return 1 };
+                    let (win_id, site) = (shell::window_of(browser), settings::host_of(&us(&f.0.url())).unwrap_or_default());
+                    std::thread::spawn(move || {
+                        let r = crate::alias::new(&site);
+                        on_ui(move || {
+                            let f = f;
+                            match r {
+                                Ok(a) => f.0.execute_java_script(Some(&cs(&format!("document.execCommand('insertText',false,{})", serde_json::Value::from(a)))), None, 0),
+                                Err(e) => shell::set_toast(win_id, serde_json::json!({"text": if e.contains("locked") { "Unlock the password vault first".into() } else { e }, "ok": false})),
+                            }
+                        });
+                    });
+                }
                 M_SHIELDS => toggle_shields(browser),
                 M_INSPECT => {
                     if let Some(h) = browser.host() {
@@ -901,6 +921,8 @@ const PW_CAPTURE_JS: &str = r#"(function(){
   document.addEventListener('keydown', function(e){ if (e.key === 'Enter' && e.target && e.target.type === 'password') grab(e.target.form || document); }, true);
 })();"#;
 
+/// The field sites ask the two-step code in.
+const CODE_FILL_JS: &str = "(c=>{const e=document.querySelector('input[autocomplete=one-time-code]');if(e&&!e.value){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,c);for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}))}})";
 const PW_FILL_JS: &str = r#"(function(user, pass){
   var p = document.querySelector('input[type=password]');
   if (!p || p.value) return;
@@ -996,6 +1018,9 @@ wrap_load_handler! {
                 if let Some(l) = vault::logins_for(&url).into_iter().next() {
                     let js = format!("{PW_FILL_JS}({},{});", serde_json::Value::from(l.username), serde_json::Value::from(l.password));
                     frame.execute_java_script(Some(&cs(&js)), Some(&cs("xenon://passwords")), 0);
+                    if let Some((code, _)) = crate::otp::code(&l.totp, store::now()) {
+                        frame.execute_java_script(Some(&cs(&format!("{CODE_FILL_JS}('{code}');"))), Some(&cs("xenon://passwords")), 0);
+                    }
                 }
             }
         }

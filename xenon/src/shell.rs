@@ -2384,6 +2384,10 @@ pub fn set_popup_target(bg: bool, peek: bool) {
     shell(|s| (s.background_popup, s.peek_popup) = (bg, peek));
 }
 
+pub fn window_of(browser: &Browser) -> u32 {
+    find_browser(browser.identifier()).map_or(0, |x| x.0)
+}
+
 pub fn set_toast(win_id: u32, toast: J) {
     win(win_id, |w| w.toast = Some(toast));
     mark_dirty(win_id);

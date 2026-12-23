@@ -43,6 +43,10 @@ at the cost of regular contact with Google's update servers.
 * `easylist.to`, `malware-filter.gitlab.io` and `raw.githubusercontent.com` (uBlock Origin lists, Brave's scriptlets) every 4 days, for filter-list updates.
 * `xenon-download.pages.dev` (Xenon's download site, hosted by Cloudflare): once a day unless you switched off *Update automatically* (the welcome screens ask, and nothing is sent before that), or when you press *Check now*. It sees your IP address. No cookies are sent.
 * Favicons of open tabs, from the site that declared them.
+* `api.pwnedpasswords.com` (Have I Been Pwned), only when you press *Check for leaks*: the first 5 of 40 characters of each password's
+  SHA-1 fingerprint, never a password, a user name or a site.
+* The alias service you connected (DuckDuckGo, SimpleLogin or addy.io), when you make an address. SimpleLogin and addy.io are told the
+  site it is for, as a note for you.
 * `storage.googleapis.com` (Mozilla's storage for translation language packs), only when you press *Download* for a language
   pack. It learns which language pair you asked for and your IP address, not the page. No cookies are sent.
 * `clients2.google.com` (and Google's download servers it redirects to), only when you install an extension from the Chrome Web Store.

@@ -696,13 +696,13 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         "vault_list" => {
             let list = vault::list(&s("q"))?;
             // Passwords are never sent to the page in lists; only strength and reuse.
-            return Ok(json!(list.into_iter().map(|(l, dup)| json!({"id": l.id, "origin": l.origin, "username": l.username, "note": l.note, "updated": l.updated, "reused": dup, "strength": vault::strength(&l.password)})).collect::<Vec<_>>()));
+            return Ok(json!(list.into_iter().map(|(l, dup)| json!({"id": l.id, "origin": l.origin, "username": l.username, "note": l.note, "totp": !l.totp.is_empty(), "updated": l.updated, "reused": dup, "strength": vault::strength(&l.password)})).collect::<Vec<_>>()));
         }
         "vault_reveal" => {
             // Authentication before revealing: the master password is checked again.
             vault::unlock(&s("master")).map_err(|_| "Wrong master password".to_string())?;
             let l = vault::list("")?.into_iter().find(|(l, _)| l.id == id("id")).ok_or("not found")?.0;
-            return Ok(json!({ "password": l.password }));
+            return Ok(json!({ "password": l.password, "totp": l.totp }));
         }
         "vault_copy" => {
             let l = vault::list("")?.into_iter().find(|(l, _)| l.id == id("id")).ok_or("not found")?.0;
@@ -719,11 +719,32 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
                 return Err("Use a full address, e.g. https://example.com".into());
             }
             if id("id") > 0 {
-                vault::update_login(id("id"), &url, &s("username"), &s("password"), &s("note"))?;
+                vault::update_login(id("id"), &url, &s("username"), &s("password"), &s("note"), arg["totp"].as_str())?;
             } else {
                 vault::save_login(&url, &s("username"), &s("password"))?;
+                if let Some(l) = vault::logins_for(&url).into_iter().find(|l| l.username == s("username")) {
+                    vault::update_login(l.id, &url, &l.username, &l.password, &s("note"), arg["totp"].as_str())?;
+                }
             }
         }
+        "vault_code" => {
+            let l = vault::list("")?.into_iter().find(|(l, _)| l.id == id("id")).ok_or("not found")?.0;
+            let (code, left) = crate::otp::code(&l.totp, store::now()).ok_or("This login has no two-step key.")?;
+            if arg["copy"] == true {
+                winintegration::set_clipboard(&code);
+            }
+            return Ok(json!({ "code": code, "left": left }));
+        }
+        "vault_leaks" => {
+            let all = vault::list("")?;
+            let n = crate::net::leaks(&all.iter().map(|(l, _)| l.password.clone()).collect::<Vec<_>>())?;
+            return Ok(json!(all.iter().zip(n).filter(|(_, n)| *n > 0).map(|((l, _), n)| json!({"id": l.id, "times": n})).collect::<Vec<_>>()));
+        }
+        "alias_service" => return Ok(json!({ "service": crate::alias::service()? })),
+        "alias_duck_ask" => crate::alias::duck_ask(&s("user"))?,
+        "alias_duck_enter" => crate::alias::duck_enter(&s("user"), &s("phrase"))?,
+        "alias_set" => crate::alias::set(&s("service"), &s("key"))?,
+        "alias_new" => return Ok(json!({ "address": crate::alias::new("Xenon")? })),
         "vault_delete" => vault::delete_login(id("id"))?,
         "vault_generate" => {
             let pw = vault::generate(arg["length"].as_u64().unwrap_or(20) as usize, arg["upper"].as_bool().unwrap_or(true), arg["digits"].as_bool().unwrap_or(true), arg["symbols"].as_bool().unwrap_or(true));

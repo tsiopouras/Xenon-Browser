@@ -896,7 +896,7 @@ mod tests {
         fn login(&mut self, user: &str, pw: &str, updated: u64) {
             let id = self.v.2;
             self.v.2 += 1;
-            self.v.0.push(Login { id, origin: "https://a.test".into(), username: user.into(), password: pw.into(), note: String::new(), created: 1, updated });
+            self.v.0.push(Login { id, origin: "https://a.test".into(), username: user.into(), password: pw.into(), totp: String::new(), note: String::new(), created: 1, updated });
         }
         /// Everything the user sees, without local ids.
         fn view(&self) -> String {

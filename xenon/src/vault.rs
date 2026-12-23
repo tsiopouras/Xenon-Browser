@@ -19,6 +19,9 @@ pub struct Login {
     pub password: String,
     #[serde(default)]
     pub note: String,
+    /// Key of the changing codes for two-step sign-in, or its otpauth:// address.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub totp: String,
     pub created: u64,
     pub updated: u64,
 }
@@ -255,7 +258,7 @@ pub fn save_login(url: &str, username: &str, password: &str) -> Result<&'static 
             }
             let id = o.data.next_id.max(1);
             o.data.next_id = id + 1;
-            o.data.logins.push(Login { id, origin, username: username.into(), password: password.into(), note: String::new(), created: now, updated: now });
+            o.data.logins.push(Login { id, origin, username: username.into(), password: password.into(), note: String::new(), totp: String::new(), created: now, updated: now });
             Ok("saved")
         },
         true,
@@ -291,7 +294,10 @@ pub fn never_save(url: &str) -> Result<(), String> {
     )
 }
 
-pub fn update_login(id: u64, origin: &str, username: &str, password: &str, note: &str) -> Result<(), String> {
+pub fn update_login(id: u64, origin: &str, username: &str, password: &str, note: &str, totp: Option<&str>) -> Result<(), String> {
+    if totp.is_some_and(|t| !t.is_empty() && crate::otp::code(t, 0).is_none()) {
+        return Err("That is not a two-step key. Sites show it as text next to the QR code.".into());
+    }
     with(
         |o| {
             let l = o.data.logins.iter_mut().find(|l| l.id == id).ok_or("not found")?;
@@ -299,6 +305,9 @@ pub fn update_login(id: u64, origin: &str, username: &str, password: &str, note:
             l.username = username.into();
             l.password = password.into();
             l.note = note.into();
+            if let Some(t) = totp {
+                l.totp = t.trim().into();
+            }
             l.updated = crate::store::now();
             Ok(())
         },

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0 (not released yet)
+
+* Sign-in codes: a login can hold the key for two-step sign-in. Xenon shows the code, copies it and fills it in on the page.
+* Check for leaks: tells which saved passwords are in known data leaks. Only 5 characters of a fingerprint leave the computer.
+* Email aliases: a new address for every site with DuckDuckGo, SimpleLogin or addy.io, from the password page or by right-clicking a field.
+
 ## 1.7.0 (2026-12-23)
 
 Stricter from the start, for new installs (existing settings stay as they are):

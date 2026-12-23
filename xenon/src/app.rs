@@ -430,6 +430,7 @@ wrap_client! {
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.request.clone()) }
         fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(self.keyboard.clone()) }
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> { Some(self.menu.clone()) }
+        fn jsdialog_handler(&self) -> Option<JsdialogHandler> { Some(XenonDialogs::new()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.load.clone()) }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
         fn display_handler(&self) -> Option<DisplayHandler> { Some(self.display.clone()) }
@@ -916,6 +917,18 @@ fn inject_cosmetics(frame: &Frame, url: &str) {
         let scriptlets = if script.is_empty() { String::new() } else { format!("if(!window.__xenonScriptlets){{window.__xenonScriptlets=1;try{{\n{script}\n}}catch(e){{}}}}\n") };
         let js = format!("{scriptlets}{COSMETIC_JS}({},'',{});", serde_json::Value::from(css), generic && frame.is_main() == 1);
         frame.execute_java_script(Some(&cs(&js)), Some(&cs("xenon://shields")), 0);
+    }
+}
+
+// Only for "Leave this page?": without this, pages that ask before closing are closed without a question.
+wrap_jsdialog_handler! {
+    struct XenonDialogs;
+
+    impl JsdialogHandler {
+        fn on_before_unload_dialog(&self, browser: Option<&mut Browser>, _message_text: Option<&CefString>, _is_reload: ::std::os::raw::c_int, callback: Option<&mut JsdialogCallback>) -> ::std::os::raw::c_int {
+            let (Some(b), Some(cb)) = (browser, callback) else { return 0 };
+            shell::ask_leave(b, cb.clone()) as i32
+        }
     }
 }
 

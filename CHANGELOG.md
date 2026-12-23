@@ -23,6 +23,9 @@ Fixes:
   shortcuts work right after using a menu.
 * The master password was readable while typing it to view a login or change it. A password kept with Save before the vault
   existed is now saved once it does. Dialogs close with Escape and confirm with Enter.
+* Turning compact mode off could make tabs and window buttons disappear.
+* Hidden tabs at the top come out only at the very edge, and no longer push the close button under the pointer.
+* The question before leaving a page with unsaved changes is a bar in the window. History, downloads and settings open once.
 * Save page as asks where to. The search field on the start page understands addresses like the address bar.
 * Icons only: the tabs and the + are in the middle, without a stray scroll bar.
 

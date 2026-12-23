@@ -50,6 +50,9 @@ body.menu .drag{-webkit-app-region:no-drag}
 @keyframes r{to{transform:rotate(360deg)}}
 .grp{position:relative}
 .tab.drop-before::before,.grp.drop-before::before{content:"";position:absolute;inset:5px auto 5px -3px!important;width:2px!important;height:auto!important;border-radius:1px;background:var(--accent)!important}
+#tabs.more-l{mask-image:linear-gradient(90deg,transparent,#000 28px)}
+#tabs.more-r{mask-image:linear-gradient(270deg,transparent,#000 28px)}
+#tabs.more-l.more-r{mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
 .tight .tab{justify-content:center;padding:0}
 .tight .tab .t,.tight .tab:not(.active) .x{display:none}
 .tight .tab.active{min-width:64px;padding:0 6px 0 10px;justify-content:space-between}
@@ -197,6 +200,8 @@ body.compact #top{display:none}
 body.compact #toolbar{height:48px;padding:0 0 0 10px}
 body.compact .tabs-slot{display:flex!important;flex:1;min-width:0;height:100%;align-items:center;gap:4px}
 body.compact #addr{flex:0 1 400px;margin:0}
+body.compact #addr .site{inset:0 132px 0 32px;justify-content:flex-start}
+body.compact #addr.has-site:not(.focused) .chip{display:none}
 body.compact .caption-slot{display:flex!important;height:100%}
 .reduced *{transition:none!important;animation:none!important}
 </style>
@@ -272,8 +277,15 @@ const send = (cmd, o = {}) => fetch('/api/ui', {method: 'POST', body: JSON.strin
 document.addEventListener('mousedown', () => send('menu_close', {press: true}), true);
 // Auto-hide tabs: tell Xenon when the mouse arrives and leaves (it ignores this when the setting is off).
 const typing = el => el?.id === 'url' || el?.id === 'rename';
-document.documentElement.addEventListener('mouseenter', () => send('reveal', {on: true}));
-document.documentElement.addEventListener('mouseleave', () => { if (!typing(document.activeElement)) send('reveal', {on: false}); });
+// Tabs at the top come out only at the very edge: over the toolbar they would push its buttons away from under the pointer.
+const strip8 = () => vertical() || document.body.classList.contains('compact');
+document.documentElement.addEventListener('mouseenter', e => { if (strip8() || e.clientY <= 10 || !document.body.classList.contains('peek')) send('reveal', {on: true}); });
+document.documentElement.addEventListener('mousemove', e => { if (e.clientY <= 10 && !strip8() && document.body.classList.contains('peek')) send('reveal', {on: true}); });
+document.documentElement.addEventListener('mouseleave', e => {
+  // Pushed on past the edge of the screen, or onto the border that resizes the window: still there.
+  const out = vertical() ? (document.body.classList.contains('right') ? e.clientX >= innerWidth - 12 : e.clientX <= 12) : e.clientY <= 12;
+  if (out) send('reveal', {on: true}); else if (!typing(document.activeElement)) send('reveal', {on: false});
+});
 document.addEventListener('focusout', e => { if (typing(e.target) && !document.documentElement.matches(':hover')) send('reveal', {on: false}); });
 const act = name => send('action', {name});
 const ICON = {
@@ -342,13 +354,14 @@ document.addEventListener('scroll', () => requestAnimationFrame(placeGlass), tru
 
 function placeStrip() {
   const compact = document.body.classList.contains('compact');
+  // The caption moves first: the tabs are placed in front of it.
+  const capSlot = compact ? document.querySelector('.caption-slot') : $('top');
+  if ($('caption').parentElement !== capSlot) capSlot.append($('caption'));
   const tabsSlot = compact ? document.querySelector('.tabs-slot') : $('top');
   if ($('tabs').parentElement !== tabsSlot) {
     if (compact) tabsSlot.append($('tabs'), $('newtab'));
     else { $('top').insertBefore($('tabs'), $('caption')); $('top').insertBefore($('newtab'), $('caption')); }
   }
-  const capSlot = compact ? document.querySelector('.caption-slot') : $('top');
-  if ($('caption').parentElement !== capSlot) capSlot.append($('caption'));
 }
 
 // Change only what is different: a tab that is being dragged or has the keyboard must stay the same element.
@@ -377,13 +390,15 @@ function renderTabs() {
   patch($('tabs'), v ? '' : strip(() => true));
   patch($('pins'), v ? strip(t => t.pinned) : '');
   patch($('vtabs'), v ? strip(t => !t.pinned) : '');
-  fit();
+  fit(); more();
   // The current tab is always in sight, but scrolling away from it is allowed until another one is chosen.
   const now = S.tabs.find(t => t.active)?.id + '/' + S.tabs.length + v;
   if (now !== inSight) { inSight = now; document.querySelector('.tab.active')?.scrollIntoView({block: 'nearest', inline: 'nearest'}); }
 }
 let inSight = '';
 // Tabs too narrow for a title show their icon; only the current one keeps its close button.
+const more = () => { const t = $('tabs'); t.classList.toggle('more-l', t.scrollLeft > 4); t.classList.toggle('more-r', t.scrollLeft + t.clientWidth < t.scrollWidth - 4); };
+$('tabs').addEventListener('scroll', () => more());
 const fit = () => $('tabs').classList.toggle('tight', (document.querySelector('#tabs .tab:not(.active)')?.offsetWidth || 99) < 84);
 // A mouse wheel only turns up and down; the strip lies sideways.
 $('tabs').addEventListener('wheel', e => { if (!e.deltaX && $('tabs').scrollWidth > $('tabs').clientWidth) { e.preventDefault(); $('tabs').scrollLeft += e.deltaY; } }, {passive: false});
@@ -460,7 +475,7 @@ function renderBars() {
   $('find').hidden = !S.find_open;
   $('findq').placeholder = S.find_panel ? 'Find in side panel' : 'Find in page';
   const f = S.page.find;
-  $('findcount').textContent = $('findq').value ? (f && f.count ? `${f.index} of ${f.count}` : 'No matches') : '';
+  $('findcount').textContent = $('findq').value ? (f && f.count ? `${f.index || 1} of ${f.count}` : 'No matches') : '';
   const d = S.downloads;
   $('dl').hidden = !d.any;
   $('ring').hidden = !(d.active && d.progress >= 0);

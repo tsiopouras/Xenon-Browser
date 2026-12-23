@@ -133,6 +133,8 @@ pub enum InfobarData {
     Session(Vec<Saved>),
     /// "open" shows this offline copy in the tab.
     Copy(u64),
+    /// The page asks before it is left; "leave" lets it go.
+    Leave(JsdialogCallback),
     /// "dns" looks names up like other programs do until Xenon restarts, then loads this address again.
     PlainDns(String),
     /// "open" opens the URL: in a new Tor window for Kind::Tor (onion sites), else in a new tab.
@@ -1369,6 +1371,17 @@ pub fn navigate(win_id: u32, url: &str) {
     hide_suggestions(win_id);
 }
 
+/// One of Xenon's own pages: the tab that has it already, or a new one.
+fn open_page(win_id: u32, url: &str) {
+    let open = win(win_id, |w| w.tabs.iter().find(|t| t.ws == w.spaces.cur && t.url.trim_end_matches('/').split('#').next().is_some_and(|u| u.trim_end_matches('/') == url.trim_end_matches('/'))).map(|t| t.id)).flatten();
+    match open {
+        Some(id) => select_tab(win_id, id),
+        None => {
+            new_tab(win_id, url, true);
+        }
+    }
+}
+
 pub fn open_url(url: &str) {
     match focused_window() {
         Some(w) => {
@@ -1823,6 +1836,24 @@ pub fn offer_tor(win_id: u32, tab: u32, url: &str) {
     }
 }
 
+/// A page with unsaved changes is about to be left or closed. The page waits for the answer.
+pub fn ask_leave(browser: &Browser, cb: JsdialogCallback) -> bool {
+    let Some((win_id, role)) = find_browser(browser.identifier()) else { return false };
+    let tab = match role {
+        Role::Tab(t) => {
+            if win(win_id, |w| w.active) != Some(t) {
+                select_tab(win_id, t);
+            }
+            t
+        }
+        Role::Peek(t) => t,
+        _ => return false,
+    };
+    win(win_id, |w| w.infobars.retain(|b| !(b.tab == tab && matches!(b.data, InfobarData::Leave(_)))));
+    add_infobar(win_id, tab, "Leave this page? What you entered may be lost.".into(), vec![("stay", "Stay".into()), ("leave", "Leave".into())], InfobarData::Leave(cb));
+    true
+}
+
 /// Passwords for which "Save" was pressed while the vault was locked or did not exist.
 static WAITING: Mutex<Vec<(u32, u32)>> = Mutex::new(vec![]);
 
@@ -1854,6 +1885,13 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
         return;
     }
     match &bar.data {
+        InfobarData::Leave(cb) => {
+            cb.cont((action == "leave") as i32, None);
+            if action != "leave" {
+                win(win_id, |w| w.closing = false);
+                shell(|s| s.exit_at = None);
+            }
+        }
         InfobarData::PlainDns(url) => {
             if action == "dns" {
                 crate::app::apply_dns(true);
@@ -2602,25 +2640,25 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
             refresh_all();
         }
         "history" => {
-            new_tab(win_id, "xenon://history", true);
+            open_page(win_id, "xenon://history");
         }
         "tab_usage" => {
-            new_tab(win_id, "xenon://usage", true);
+            open_page(win_id, "xenon://usage");
         }
         "downloads" => {
-            new_tab(win_id, "xenon://downloads", true);
+            open_page(win_id, "xenon://downloads");
         }
         "bookmarks" => {
-            new_tab(win_id, "xenon://bookmarks", true);
+            open_page(win_id, "xenon://bookmarks");
         }
         "passwords" => {
-            new_tab(win_id, "xenon://passwords", true);
+            open_page(win_id, "xenon://passwords");
         }
         "extensions" => {
-            new_tab(win_id, "xenon://extensions", true);
+            open_page(win_id, "xenon://extensions");
         }
         "xenon_settings" => {
-            new_tab(win_id, "xenon://settings", true);
+            open_page(win_id, "xenon://settings");
         }
         "privacy_dashboard" => {
             new_tab(win_id, "xenon://settings/#shields", true);

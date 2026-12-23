@@ -65,7 +65,7 @@ article{box-sizing:border-box;max-width:calc(var(--width) + 120px);margin:0 auto
 header{margin-bottom:1.8em;padding-bottom:1.2em;border-bottom:1px solid var(--line)}
 h1,h2,h3,h4,h5,h6{line-height:1.25;letter-spacing:-.01em;margin:1.7em 0 .6em;text-wrap:balance}
 h2{font-size:1.35em}h3{font-size:1.15em}h4,h5,h6{font-size:1em}
-header h1{font-size:1.9em;margin:0 0 .4em}article h1{font-size:1.6em}
+article a+a{margin-inline-start:.5em}header h1{font-size:1.9em;margin:0 0 .4em}article h1{font-size:1.6em}
 header p{margin:0;font:.78em/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 p,ul,ol,dl,blockquote,pre,table,figure{margin:0 0 1.1em}
 ul,ol{padding-inline-start:1.5em}li{margin:.3em 0}

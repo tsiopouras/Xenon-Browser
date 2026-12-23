@@ -236,7 +236,7 @@ api('state').then(st => {
     const c = document.createElement('input'); c.type = 'checkbox'; c.value = b;
     l.append(c, document.createTextNode(b)); $('impb').append(l);
   });
-  if (!st.browsers.length) res('No other browsers found on this PC. You can import an exported bookmarks file.');
+  if (!st.browsers.length) $('impgo').hidden = true, res('No other browsers found on this PC. You can import an exported bookmarks file.');
   if (!st.default_browser.supported) { $('def').hidden = true; $('defl').textContent = 'Enjoy the lighter web.'; }
   else if (st.default_browser.is_default) { $('def').textContent = 'Xenon is your default'; $('def').disabled = true; }
   paint(); go(0);

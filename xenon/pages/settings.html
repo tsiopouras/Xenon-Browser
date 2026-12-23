@@ -608,13 +608,17 @@ function render() {
 }
 function filter() {
   const q = document.getElementById('search').value.trim().toLowerCase();
+  let found = false;
   document.querySelectorAll('section').forEach(sec => {
     let any = false;
     const head = sec.querySelector('h2').textContent.toLowerCase().includes(q);
     sec.querySelectorAll('.card > .row, .card > details').forEach(r => { const hit = !q || head || r.textContent.toLowerCase().includes(q); r.hidden = !hit; any ||= hit; });
-    sec.hidden = !any;
+    sec.hidden = !any; found ||= any;
     document.getElementById('nav-' + sec.id).hidden = !any;
   });
+  let none = document.getElementById('none');
+  if (!none) { none = el('p', {id: 'none', className: 'muted', textContent: 'No setting has that word.'}); document.querySelector('section').parentElement.prepend(none); }
+  none.hidden = found;
 }
 // Highlight the section in view. Only classes change: nothing is scrolled or measured during scrolling.
 let observer;

@@ -1,0 +1,37 @@
+# Xenon against the real pages of privacytests.org (tests/privacy/run.mjs). Runs when scripts/test-privacy.sh pushes a
+# Linux package, in pieces, to the branch "privacy-test"; the results come back on "privacy-test-results".
+name: Privacy test
+on:
+  push:
+    branches: [privacy-test]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: default, settings: '{}'}
+          - {name: strict, settings: '{"max_privacy":true}'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Xenon
+        run: |
+          cat package/xenon.deb.* > xenon.deb && sha256sum -c package/SHA256SUMS.txt
+          sudo apt-get update -q; sudo apt-get install -yq ./xenon.deb xvfb openbox x11-xkb-utils tcpdump > /dev/null
+          curl -sfLo Monoton-Regular.ttf https://raw.githubusercontent.com/arthuredelstein/privacytests.org/master/assets/fonts/Monoton-Regular.ttf || curl -sfLo Monoton-Regular.ttf https://raw.githubusercontent.com/arthuredelstein/privacytests.org/main/assets/fonts/Monoton-Regular.ttf
+      - name: Run the tests
+        run: node tests/privacy/run.mjs results '${{ matrix.settings }}'
+      - name: Hand back the results
+        if: always()
+        run: |
+          mkdir -p results && cd results
+          git init -q -b privacy-test-${{ matrix.name }} && git add -A
+          git -c user.name=privacy-test -c user.email=noreply@xenonbrowser.pages.dev commit -q -m "Privacy test of ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" privacy-test-${{ matrix.name }}

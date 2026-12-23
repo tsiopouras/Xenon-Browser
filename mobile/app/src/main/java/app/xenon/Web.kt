@@ -66,12 +66,18 @@ fun mustUpgrade(u: Uri): Boolean {
     return u.scheme == "http" && !own && h !in unencrypted
 }
 
+/** Links from other apps and typed addresses, too. */
+fun encrypted(url: String) = if (mustUpgrade(Uri.parse(url))) "https" + url.removePrefix("http") else url
+/** Global Privacy Control. Android lets an app add it only to pages it opens itself, not to links followed in a page. */
+val noSale = mapOf("Sec-GPC" to "1")
+
 /** What pages can find out about the phone and where they were opened from. The desktop's own scripts. */
 private fun Browser.guard(): String {
+    val apart = "try {\n${assets.open("partition.js").bufferedReader().use { it.readText() }}\n} catch (e) {}\n"
     val max = Store.on("max_privacy", false)
-    if (!max && !Store.on("fingerprint", true)) return ""
+    if (!max && !Store.on("fingerprint", true)) return apart
     val once = { js: String -> "try {\n$js\n} catch (e) {}\n" }
-    return once("(${shared("inject-fp.js").trim().lines().dropWhile { it.startsWith("//") }.joinToString("\n")})($noise);") +
+    return apart + once("(${shared("inject-fp.js").trim().lines().dropWhile { it.startsWith("//") }.joinToString("\n")})($noise);") +
         once("Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {get: () => true, configurable: true});") +
         "if (window === top) " + once(shared("tab-name.js")).let { "{ $it }\n" } +
         if (max) once(shared("referrer.js")) + once(assets.open("utc.js").bufferedReader().use { it.readText() }) else ""
@@ -101,6 +107,8 @@ fun Browser.newWeb(tab: Tab): WebView {
     web.settings.apply {
         javaScriptEnabled = true; domStorageEnabled = true
         useWideViewPort = true; loadWithOverviewMode = true
+        // The cache is shared by all sites, and one embedded in two others can tell by it. Costs mobile data.
+        if (Store.on("max_privacy", false)) cacheMode = WebSettings.LOAD_NO_CACHE
         builtInZoomControls = true; displayZoomControls = false
         setSupportMultipleWindows(true)
         allowFileAccess = false; allowContentAccess = false

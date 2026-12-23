@@ -19,5 +19,9 @@ Not in the app yet: Tor, the password vault, highlights, focus mode, page restor
 
 Privacy: every phone looks the same to sites (`xenon/pages/inject-fp.js`, shared with the desktop), links open encrypted or ask,
 and saved files go at every fresh start. Maximum privacy also deletes cookies and storage then, hides the time zone (`utc.js`) and
-where a link was opened. Not possible in Android's web view: encrypted lookups (use the phone's Private DNS), sending the Global
-Privacy Control header (pages can read it from script), hiding fonts, and keeping apart the caches of sites that are both open.
+where a link was opened. 
+
+Against the pages of privacytests.org (`mobile/test/privacy.sh`, 2026-12-23, emulator with WebView 124; not an official result of
+that site; its two checks for installed fonts left out): 90 passed and 28 failed as installed, 111 and 8 with Maximum privacy.
+Those 8: the IP address, encrypted lookups and ECH (use the phone's Private DNS), the Global Privacy Control header on requests
+inside a page, shared connections (two), blob addresses and the list of locks.

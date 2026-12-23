@@ -122,7 +122,7 @@ class Browser : Activity() {
         pages.removeAllViews()
         Tabs.all.forEach { if (it !== t) it.web?.onPause() }
         if (t.isStart) pages.addView(start()) else {
-            val web = t.web ?: newWeb(t).also { w -> t.web = w; val s = t.state; t.state = null; prepare(t, w, t.url); if (s == null || w.restoreState(s) == null) w.loadUrl(t.url) }
+            val web = t.web ?: newWeb(t).also { w -> t.web = w; val s = t.state; t.state = null; prepare(t, w, t.url); if (s == null || w.restoreState(s) == null) w.loadUrl(t.url, noSale) }
             web.onResume(); pages.addView(web)
         }
         changed(t); Tabs.save()
@@ -138,7 +138,7 @@ class Browser : Activity() {
 
     /** `blank`: a page's new window, which the page fills itself. */
     fun open(url: String, private: Boolean, after: Tab? = null, blank: Boolean = false, front: Boolean = true): Tab {
-        val t = Tab(url, "", private)
+        val t = Tab(encrypted(url), "", private)
         Tabs.all.add(after?.let { Tabs.all.indexOf(it) + 1 } ?: Tabs.all.size, t)
         if (blank) { t.url = "about:blank"; t.web = newWeb(t) }
         if (front) show(t) else { changed(tab); say("Opened in a new tab") }
@@ -160,8 +160,8 @@ class Browser : Activity() {
     }
 
     fun go(url: String) {
-        val t = tab; val clean = (Core.clean(url) ?: url).let { if (mustUpgrade(Uri.parse(it))) "https" + it.removePrefix("http") else it }
-        if (t.isStart || t.web == null) { t.url = clean; t.page = clean; show(t) } else { prepare(t, t.web!!, clean); t.web!!.loadUrl(clean) }
+        val t = tab; val clean = encrypted(Core.clean(url) ?: url)
+        if (t.isStart || t.web == null) { t.url = clean; t.page = clean; show(t) } else { prepare(t, t.web!!, clean); t.web!!.loadUrl(clean, noSale) }
     }
 
     fun crashed(t: Tab) {

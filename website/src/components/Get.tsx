@@ -25,7 +25,7 @@ export default function Get() {
         </div>
         <p style={{ margin: '22px auto 0', maxWidth: '420px', fontFamily: body, fontSize: '11.5px', lineHeight: 1.6, color: C.faint }}>
           Version {VERSION}. Not code-signed yet: if SmartScreen warns, choose More info › Run anyway. <a href={CHECKSUMS_URL} className="toplink" style={{ color: C.muted }}>Checksums</a>.
-          <br />Android is a first version ({ANDROID_VERSION}) with ad blocking, private tabs, reader mode and Listen. Your phone asks once whether it may install apps from your browser.
+          <br />Android is an early version ({ANDROID_VERSION}) with ad blocking, private tabs, Maximum privacy, reader mode and Listen. Your phone asks once whether it may install apps from your browser.
         </p>
       </Reveal>
     </section>

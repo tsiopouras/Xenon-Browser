@@ -13,4 +13,15 @@ object Core {
     @JvmStatic external fun clean(url: String): String?
     @JvmStatic external fun blocked(tab: Int): Int
     @JvmStatic external fun newPage(tab: Int)
+    /** One question to the paired PC; waits for the network. {"answer", "at"} or {"error"}. */
+    @JvmStatic external fun exchange(at: String, key: String, question: String): String
+    /** What a pairing code opened -> {"at", "key"}. */
+    @JvmStatic external fun pairing(link: String): String?
+    /** The port of Tor's proxy, or 0. */
+    @JvmStatic external fun torStart(exe: String, data: String): Int
+    /** Empty when connected. */
+    @JvmStatic external fun torStatus(): String
+    @JvmStatic external fun torStop()
+    /** The sign-in code for a two-step key, now. */
+    @JvmStatic external fun code(key: String): String?
 }

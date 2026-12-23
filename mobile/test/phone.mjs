@@ -1,6 +1,6 @@
 // Uses the app on an emulator like a person would: finds things by the names a screen reader reads and taps them; looks
 // into pages through WebView's DevTools socket (test builds only). node phone.mjs <app-debug.apk> <folder for results>
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -26,7 +26,7 @@ const nodes = () => {
 const find = name => until(() => {
   const all = nodes(), wait = all.some(n => n.name === 'Close app') && all.find(n => n.name === 'Wait'); // the emulator's home screen is slow to start
   if (wait) sh('input', 'tap', String((wait.l + wait.r) >> 1), String((wait.t + wait.b) >> 1));
-  return all.find(n => n.name?.startsWith(name));
+  return all.find(n => name.endsWith('$') ? n.name === name.slice(0, -1) : n.name?.startsWith(name)); // $: nothing after it
 }, 15000);
 const tap = async name => { let n = await find(name); for (let i = 0, m; n && i < 5 && (m = await find(name)) && m.t !== n.t; i++) n = m; // a sheet may still be sliding in
   if (!n) throw new Error(`nothing called "${name}" on the screen: ${nodes().map(n => n.name).filter(Boolean).slice(0, 30).join(' | ')}`); sh('input', 'tap', String((n.l + n.r) >> 1), String((n.t + n.b) >> 1)); await sleep(900); return n; };
@@ -95,6 +95,39 @@ await part('Maximum privacy', async () => {
   await go(SITE + '/two.html?m2', '/two.html?m2'); ck('signed out after a new start', await ev('/two.html?m2', 'c.textContent'), 'none'); const l = JSON.parse(await ev('/two.html?m2', LOOK)); ck('sites see UTC', l.slice(5), ['UTC', 0]);
   await tap('Menu'); await tap('Settings'); await tap('Maximum privacy'); sh('am', 'force-stop', APP); sh('am', 'start', '-n', `${APP}/app.xenon.Browser`); await sleep(3500); await go(SITE + '/two.html', '/two.html');
 });
+await part('With the PC', async () => {
+  const code = 'ab'.repeat(32), pc = spawn('./pc', [code]); let heard = ''; pc.stdout.on('data', d => { heard += d; }); await sleep(800); const asked = () => heard.trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); const view = u => sh('am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'${u}'`, '-n', `${APP}/app.xenon.Browser`);
+  try {
+    sh('locksettings', 'set-pin', '1234'); await sleep(1500);
+    view(`https://xenonbrowser.pages.dev/pair#10.0.2.2:47911:${code}`); await sleep(1500); shot('11a-pair'); ck('nothing before the question is answered', heard, '');
+    await tap('PAIR'); await sleep(3500); const q = asked()[0]; ck('PC hears the tabs', (q?.tabs || []).some(t => t.u.includes(SITE))); ck('no private tabs', !/two.html\?p/.test(heard));
+    await tap('Menu'); await tap('Bookmarks'); await sleep(500); shot('11b-bookmarks'); ck('bookmarks of the PC are here', nodes().some(n => /from-pc.test/.test(n.name || ''))); await key(4);
+    await tap('Tabs,'); await tap('Tabs on TestPC'); await sleep(500); ck('tabs of the PC are here', nodes().some(n => n.name === 'Open on the PC')); await key(4);
+    P['/login.html'] = '<!doctype html><meta name=viewport content="width=device-width"><title>Sign in</title><form><input name=u autocomplete=username><br><input name=p type=password></form>';
+    await go(SITE + '/login.html', '/login.html'); await tap('Menu'); await tap('Bookmark$'); await sleep(3500); ck('a new bookmark goes to the PC', asked().at(-1)?.bookmarks.some(b => b.u.includes('/login.html')));
+    await tap('Menu'); await tap('Passwords'); await sleep(1500); shot('11c-pin'); ck('asks for the PIN first', !nodes().some(n => /other.test/.test(n.name || ''))); type('1234'); await key(66); await sleep(2000); shot('11d-passwords');
+    await tap('10.0.2.2:8903'); await sleep(1200); ck('fills in the login', await ev('/login.html', "document.querySelector('[name=u]').value+'/'+document.querySelector('[name=p]').value"), 'ann/sesame');
+    const raw = sh('su', '0', 'cat', `/data/data/${APP}/files/passwords`); ck('encrypted on disk', raw.includes('"k"') && !/sesame/.test(raw));
+    pc.kill(); await sleep(500); await tap('Menu'); await tap('Settings'); shot('11e-settings'); await tap('Sync with TestPC'); await sleep(6500); ck('PC off: the app goes on', alive());
+  } finally { pc.kill(); sh('locksettings', 'clear', '--old', '1234'); }
+  await go(SITE + '/two.html', '/two.html');
+});
+await part('Tor', async () => {
+  let hits = []; const spy = http.createServer((q, r) => { hits.push(q.url); r.writeHead(200, {'content-type': 'text/plain', 'access-control-allow-origin': '*'}); r.end('x'); }).listen(8904, '127.0.0.1');
+  const state = () => nodes().map(n => n.name || '').find(n => /^(Connected\.|Connecting|Tor failed|Tor is off)/.test(n)) || '';
+  const reach = () => ev('check.torproject.org', `(async()=>{const u='http://10.0.2.2:8904/';const v=document.createElement('video');v.src=u+'a.m3u8';document.body.append(v);v.play().catch(()=>0);const w=document.createElement('video');w.src=u+'b.mp4';document.body.append(w);w.play().catch(()=>0);new Image().src=u+'img';try{new WebSocket('ws://10.0.2.2:8904/ws')}catch{}navigator.sendBeacon(u+'beacon');await fetch(u+'fetch',{mode:'no-cors'}).catch(()=>0);return typeof RTCPeerConnection})()`);
+  await tap('Menu'); await tap('Tor$'); await sleep(1500); shot('12a-tor-start');
+  const t0 = Date.now(); const ok = await until(() => state().startsWith('Connected.'), 180000); ck('connects', !!ok || state()); say(`   after ${Math.round((Date.now() - t0) / 1000)} s`); shot('12b-tor-ready');
+  await go('https://check.torproject.org/', 'check.torproject.org'); const says = await until(async () => { const s = await ev('check.torproject.org', 'document.body.innerText'); return /Congratulations|not using Tor/.test(s) && s; }, 60000); shot('12c-tor-check'); ck('the Tor Project agrees', /Congratulations/.test(says || ''));
+  ck('no calls between browsers', await reach(), 'undefined'); await sleep(5000); ck('nothing goes past Tor', hits, []);
+  await go('https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/', '.onion'); ck('an onion site opens', /DuckDuckGo/i.test(await until(() => ev('.onion', 'document.title'), 90000) || '')); shot('12d-onion');
+  sh('am', 'start', '-a', 'android.intent.action.VIEW', '-d', SITE + '/two.html?fromapp', '-n', `${APP}/app.xenon.Browser`); await sleep(6000); ck('a link from another app stays inside too', !(await pages()).some(t => t.title === 'Second'));
+  await go('https://check.torproject.org/', 'check.torproject.org'); await until(async () => /Congratulations/.test(await ev('check.torproject.org', 'document.body.innerText')), 60000);
+  sh('su', '0', 'pkill', '-9', 'libarti'); await sleep(1500); ck('Arti is gone', sh('su', '0', 'pidof', 'libarti.so'), ''); hits = [];
+  await reach(); await sleep(5000); ck('Tor dead: still nothing goes past it', hits, []); await tap('Menu'); await tap('Reload'); await sleep(4000); shot('12e-tor-dead'); ck('Tor dead: no way around is offered', nodes().some(n => /without encryption/i.test(n.name || '')), false); ck('Tor dead: the page does not load', !/Congratulations|not using Tor/.test(await ev('', 'document.body.innerText').catch(() => '')));
+  await tap('Menu'); await tap('Leave Tor'); await sleep(2500); await go(SITE + '/two.html?after', '/two.html?after'); ck('normal tabs work again', await ev('/two.html?after', 'document.title'), 'Second'); shot('12f-after');
+  await ev('/two.html?after', "fetch('http://10.0.2.2:8904/proof',{mode:'no-cors'}).then(()=>1)"); ck('the spy does hear direct connections', hits.includes('/proof')); spy.close();
+});
 await part('Restart', async () => {
   await tap('Tabs,'); await tap('Second'); await sleep(1500); sh('am', 'force-stop', APP); sh('am', 'start', '-n', `${APP}/app.xenon.Browser`); await sleep(3500); ck('tabs are back', !!(await until(() => ev('/two.html', '1')))); shot('10-after-restart');
 });
@@ -108,5 +141,5 @@ await part('Screens for everyone', async () => {
   sh('settings', 'put', 'system', 'font_scale', '2.0'); sh('cmd', 'uimode', 'night', 'yes'); await sleep(2500); await tap('Menu'); shot('15-large-dark-menu'); await key(4); await tap('Menu'); await tap('Settings'); shot('16-large-dark-settings');
   const d = +sh('wm', 'density').match(/\d+/)[0] / 160, small = nodes().filter(n => n.tap && n.cls !== 'android.webkit.WebView' && n.b > n.t && Math.min(n.r - n.l, n.b - n.t) / d < 47).map(n => `${n.name} ${Math.round((n.r - n.l) / d)}x${Math.round((n.b - n.t) / d)}`); ck('everything to tap is large enough', small, []);
 });
-const crash = adb('logcat', '-d', '-b', 'crash').toString().split('\n').filter(l => /FATAL EXCEPTION|xenon|Fatal signal/.test(l)).filter(l => !l.includes('EXCEPTION: UiAutomation')).slice(-6); ck('no crashes in the log', crash, []);
+const crash = adb('logcat', '-d', '-b', 'crash').toString().split('\n').filter(l => /FATAL EXCEPTION|xenon|Fatal signal|Exception:|Error:/.test(l)).filter(l => !l.includes('EXCEPTION: UiAutomation')).slice(-6); ck('no crashes in the log', crash, []);
 say(`\n${bad ? bad + ' FAILED' : 'ALL PASSED'}`); process.exit(bad ? 1 : 0);

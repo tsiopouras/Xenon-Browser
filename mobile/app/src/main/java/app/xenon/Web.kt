@@ -20,6 +20,7 @@ import java.util.UUID
 /** Under this name pages reach `Reader`; new for every start of the app. */
 val KEY = "x" + UUID.randomUUID().toString().replace("-", "")
 private const val PRIVATE = "private"
+private const val TOR = "tor"
 
 /**
  * Runs before anything on a page. It asks for the page's hiding rules, then reports the classes and ids that turn up,
@@ -74,10 +75,10 @@ val noSale = mapOf("Sec-GPC" to "1")
 /** What pages can find out about the phone and where they were opened from. The desktop's own scripts. */
 private fun Browser.guard(): String {
     val apart = "try {\n${assets.open("partition.js").bufferedReader().use { it.readText() }}\n} catch (e) {}\n"
-    val max = Store.on("max_privacy", false)
+    val max = Tor.on || Store.on("max_privacy", false)
     if (!max && !Store.on("fingerprint", true)) return apart
     val once = { js: String -> "try {\n$js\n} catch (e) {}\n" }
-    return apart + once("(${shared("inject-fp.js").trim().lines().dropWhile { it.startsWith("//") }.joinToString("\n")})($noise);") +
+    return (if (Tor.on) once(TOR_JS) else "") + apart + once("(${shared("inject-fp.js").trim().lines().dropWhile { it.startsWith("//") }.joinToString("\n")})($noise);") +
         once("Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {get: () => true, configurable: true});") +
         "if (window === top) " + once(shared("tab-name.js")).let { "{ $it }\n" } +
         if (max) once(shared("referrer.js")) + once(assets.open("utc.js").bufferedReader().use { it.readText() }) else ""
@@ -94,21 +95,22 @@ val canPrivate get() = isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 fun forgetPrivate() {
     if (!Store.on("private_used", false)) return
     val store = ProfileStore.getInstance()
-    if (runCatching { store.deleteProfile(PRIVATE) }.isSuccess) return Store.set("private_used", false)
+    val made = store.allProfileNames.filter { it == PRIVATE || it == TOR } // asking for one that does not exist crashes
+    if (made.map { n -> runCatching { store.deleteProfile(n) }.isSuccess }.all { it }) return Store.set("private_used", false)
     // In use since the app started, so it can only be emptied now and deleted next time.
-    store.getProfile(PRIVATE)?.run { cookieManager.removeAllCookies(null); webStorage.deleteAllData(); geolocationPermissions.clearAll() }
+    for (n in made) store.getProfile(n)?.run { cookieManager.removeAllCookies(null); webStorage.deleteAllData(); geolocationPermissions.clearAll() }
 }
 
 @SuppressLint("SetJavaScriptEnabled", "RequiresFeature", "RestrictedApi") // RestrictedApi: hiding the app's name from sites is only offered this way
 fun Browser.newWeb(tab: Tab): WebView {
     val dark = Store.on("dark_pages", false) || ui.dark
     val web = WebView(ContextThemeWrapper(this, if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar))
-    if (tab.private) { Store.set("private_used", true); WebViewCompat.setProfile(web, PRIVATE) }
+    if (tab.private) { Store.set("private_used", true); WebViewCompat.setProfile(web, if (Tor.on) TOR else PRIVATE) }
     web.settings.apply {
         javaScriptEnabled = true; domStorageEnabled = true
         useWideViewPort = true; loadWithOverviewMode = true
         // The cache is shared by all sites, and one embedded in two others can tell by it. Costs mobile data.
-        if (Store.on("max_privacy", false)) cacheMode = WebSettings.LOAD_NO_CACHE
+        if (Tor.on || Store.on("max_privacy", false)) cacheMode = WebSettings.LOAD_NO_CACHE
         builtInZoomControls = true; displayZoomControls = false
         setSupportMultipleWindows(true)
         allowFileAccess = false; allowContentAccess = false
@@ -174,6 +176,8 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
         val url = r.url.toString()
         if (r.url.scheme != "http" && r.url.scheme != "https") { if (r.isForMainFrame && r.hasGesture()) b.openOutside(url); return true }
         if (!r.isForMainFrame) return false
+        if (Sync.isLink(url)) { Sync.pair(b, url); return true }
+        if (b.needsTor(url)) return true
         if (url == tab.plain) r.url.host?.let { unencrypted += it }
         tab.plain = ""
         var to = Core.clean(url) ?: url
@@ -206,14 +210,14 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
     override fun onReceivedError(web: WebView, r: WebResourceRequest, e: WebResourceError) {
         if (!r.isForMainFrame) return
         val url = r.url.toString()
-        val text = when (e.errorCode) {
+        val text = if (Tor.on) Core.torStatus().ifEmpty { "${host(url)} did not answer over Tor. Try again in a moment." } else when (e.errorCode) {
             ERROR_HOST_LOOKUP -> "There is no site called ${host(url)}, or your phone is offline."
             ERROR_CONNECT, ERROR_TIMEOUT, ERROR_IO -> "${host(url)} did not answer."
             ERROR_FAILED_SSL_HANDSHAKE -> "${host(url)} could not make a secure connection."
             else -> if ("SSL" in "${e.description}") "${host(url)} could not make a secure connection." else "${host(url)} could not be opened (${e.description.toString().removePrefix("net::")})."
         }
         // Typed addresses open over https. A few old sites only have http: going there is the user's decision.
-        val plain = if (url.startsWith("https://") && e.errorCode != ERROR_HOST_LOOKUP) "http://" + url.removePrefix("https://") else null
+        val plain = if (url.startsWith("https://") && !(Tor.on && Core.torStatus().isNotEmpty()) && e.errorCode != ERROR_HOST_LOOKUP) "http://" + url.removePrefix("https://") else null
         if (plain != null) return onlyHttp(web, url, text)
         tab.refused = url // no page, so nothing to call secure
         web.loadDataWithBaseURL(url, b.message("This page did not open", text), "text/html", "utf-8", url)
@@ -251,6 +255,7 @@ private class Chrome(val b: Browser, val tab: Tab) : WebChromeClient() {
 }
 
 fun Browser.download(tab: Tab, url: String, agent: String, disposition: String?, mime: String?) {
+    if (Tor.on) return say("Downloads would not go through Tor, so they are off here")
     if (!url.startsWith("http")) return say("This kind of file cannot be downloaded yet")
     val name = URLUtil.guessFileName(url, disposition, mime)
     val r = DownloadManager.Request(Uri.parse(url)).setMimeType(mime).setTitle(name).addRequestHeader("User-Agent", agent)
@@ -263,7 +268,7 @@ fun Browser.download(tab: Tab, url: String, agent: String, disposition: String?,
 fun Browser.openOutside(url: String) {
     val i = runCatching { Intent.parseUri(url, Intent.URI_INTENT_SCHEME) }.getOrNull() ?: return
     i.addCategory(Intent.CATEGORY_BROWSABLE); i.component = null; i.selector = null; i.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-    ask("Open this link in another app?", "Open") {
+    ask(if (Tor.on) "Open this link in another app? It does not go through Tor there." else "Open this link in another app?", "Open") {
         runCatching { startActivity(i) }.onFailure { i.getStringExtra("browser_fallback_url")?.takeIf { it.startsWith("http") }?.let { go(it) } ?: say("No app can open this link") }
     }
 }

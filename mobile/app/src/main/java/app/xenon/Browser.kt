@@ -38,6 +38,7 @@ class Browser : Activity() {
     private var files: ValueCallback<Array<Uri>>? = null
     private var granted: ((Boolean) -> Unit)? = null
     private val tab get() = Tabs.current
+    var opened: ((List<Login>) -> Unit)? = null
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -130,7 +131,7 @@ class Browser : Activity() {
         Tabs.all.filter { it.web != null && it !== t }.sortedByDescending { it.used }.drop(4).forEach(::unload)
     }
 
-    private fun unload(t: Tab) {
+    fun unload(t: Tab) {
         val w = t.web ?: return
         t.state = Bundle().also { w.saveState(it) }; t.web = null; t.startScript = null
         (w.parent as? ViewGroup)?.removeView(w); w.destroy()
@@ -138,7 +139,9 @@ class Browser : Activity() {
 
     /** `blank`: a page's new window, which the page fills itself. */
     fun open(url: String, private: Boolean, after: Tab? = null, blank: Boolean = false, front: Boolean = true): Tab {
-        val t = Tab(encrypted(url), "", private)
+        if (Sync.isLink(url)) { Sync.pair(this, url); return tab }
+        if (needsTor(url)) return tab
+        val t = Tab(encrypted(url), "", private || Tor.on) // links from other apps too: a normal tab would bring its cookies along
         Tabs.all.add(after?.let { Tabs.all.indexOf(it) + 1 } ?: Tabs.all.size, t)
         if (blank) { t.url = "about:blank"; t.web = newWeb(t) }
         if (front) show(t) else { changed(tab); say("Opened in a new tab") }
@@ -150,16 +153,28 @@ class Browser : Activity() {
         Tabs.all.removeAt(i)
         t.web?.let { (it.parent as? ViewGroup)?.removeView(it); if (t.private) it.clearCache(true); it.destroy() }
         if (t.private && Tabs.all.none { it.private }) forgetPrivate()
+        if (Tor.on && Tabs.all.none { it.private }) return Tor.leave(this)
         if (Tabs.all.isEmpty()) Tabs.all.add(Tab("", "", false))
         if (t === tab) show(Tabs.all.getOrNull(i)?.takeIf { it.private == t.private } ?: Tabs.all.lastOrNull { it.private == t.private } ?: Tabs.all[minOf(i, Tabs.all.size - 1)]) else { changed(tab); Tabs.save() }
     }
 
+    /** Onion addresses exist only inside Tor. */
+    fun needsTor(url: String): Boolean {
+        if (Tor.on || !host(url).endsWith(".onion")) return false
+        ask("${host(url).takeLast(20)} is an onion site. Turn on Tor to open it? Your other tabs wait until you leave.", "Turn on") { Tor.enter(this, url) }
+        return true
+    }
+    fun closeTor() { val t = Tabs.all.filter { it.private }; t.forEach { it.web?.run { (parent as? ViewGroup)?.removeView(this); clearCache(true); destroy() }; it.web = null }; Tabs.all.removeAll(t); forgetPrivate() }
+    fun home() { show(Tabs.all.lastOrNull() ?: Tab("", "", false).also { Tabs.all.add(it) }) }
+
     private fun step(by: Int) {
-        val t = Tabs.all.getOrNull(Tabs.all.indexOf(tab) + by) ?: return
+        val t = Tabs.all.filter { it.private == tab.private }.run { getOrNull(indexOf(tab) + by) } ?: return
         show(t); root.announceForAccessibility(t.name)
     }
 
     fun go(url: String) {
+        if (Sync.isLink(url)) return Sync.pair(this, url)
+        if (needsTor(url)) return
         val t = tab; val clean = encrypted(Core.clean(url) ?: url)
         if (t.isStart || t.web == null) { t.url = clean; t.page = clean; show(t) } else { prepare(t, t.web!!, clean); t.web!!.loadUrl(clean, noSale) }
     }
@@ -190,7 +205,17 @@ class Browser : Activity() {
         isFillViewport = true; defaultFocusHighlightEnabled = false
         addView(LinearLayout(this@Browser).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(ui.dp(8), ui.dp(48), ui.dp(8), ui.dp(16))
-            if (ui.private) {
+            if (Tor.on) {
+                addView(ui.heading("Tor"))
+                val line = ui.text("", 15, ui.muted).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24)) }
+                addView(line)
+                // What Arti itself says, for as long as this page is on screen.
+                line.post(object : Runnable { override fun run() {
+                    val s = Core.torStatus()
+                    line.text = s.ifEmpty { "Connected. Sites do not see where you are, and your network does not see which sites you open. Nothing is kept once you leave." }
+                    if (s.isNotEmpty() && line.isAttachedToWindow) line.postDelayed(this, 700)
+                } })
+            } else if (ui.private) {
                 addView(ui.heading("Private tabs"))
                 addView(ui.text("Xenon keeps no history, cookies or searches from these tabs once you close them. Sites and your network can still see you.", 15, ui.muted).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24)) })
             } else {
@@ -250,10 +275,12 @@ class Browser : Activity() {
                 isSelected = t === tab; if (t === tab) background = ui.touch(ui.round(ui.card, 14), 14)
             })
         }
+        if (!private && Sync.tabs.isNotEmpty()) list.addView(ui.row("Tabs on ${Sync.name}", null, Icon.PC) { close(); showPages("Tabs on ${Sync.name}", Sync.tabs, "", null) })
         foot.addView(LinearLayout(this@Browser).apply {
             fun big(text: String, icon: String, action: () -> Unit) = addView(ui.row(text, path = icon) { close(); action() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             big("New tab", if (private) Icon.PRIVATE else Icon.PLUS) { open("", private) }
-            if (private) big("Leave private", Icon.GLOBE) { show(Tabs.all.lastOrNull { !it.private } ?: Tab("", "", false).also { Tabs.all.add(it) }) }
+            if (Tor.on) big("Leave Tor", Icon.GLOBE) { Tor.leave(this@Browser) }
+            else if (private) big("Leave private", Icon.GLOBE) { show(Tabs.all.lastOrNull { !it.private } ?: Tab("", "", false).also { Tabs.all.add(it) }) }
             else if (canPrivate) big("Private", Icon.PRIVATE) { Tabs.all.lastOrNull { it.private }?.let(::show) ?: open("", true) }
         })
     }
@@ -269,7 +296,7 @@ class Browser : Activity() {
                 quick(Icon.BACK, "Back", web?.canGoBack() == true) { web?.goBack() }
                 quick(Icon.FORWARD, "Forward", web?.canGoForward() == true) { web?.goForward() }
                 if (t.progress < 100) quick(Icon.CLOSE, "Stop") { web?.stopLoading() } else quick(Icon.RELOAD, "Reload") { t.refused = ""; web?.reload() }
-                quick(Icon.STAR, if (marked) "Remove bookmark" else "Bookmark", filled = marked) { say(if (Store.toggleBookmark(t.url, t.title)) "Bookmarked" else "Bookmark removed") }
+                quick(Icon.STAR, if (marked) "Remove bookmark" else "Bookmark", filled = marked) { say(if (Store.toggleBookmark(t.url, t.title)) "Bookmarked" else "Bookmark removed"); Sync.now(this@Browser, true) }
                 quick(Icon.SHARE, "Share") { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t.url), null)) }
             })
             val h = host(t.url); val on = Store.shieldsOn(h); val n = Core.blocked(t.id)
@@ -280,21 +307,38 @@ class Browser : Activity() {
         }
         val dark = Store.on("dark_pages", false)
         item("Dark pages", null, Icon.DARK, dark) { Store.set("dark_pages", !dark); restyle() }
+        if (Vault.exists(this@Browser)) item("Passwords", null, Icon.KEY) { showPasswords() }
         item("Bookmarks", null, Icon.STAR) { showPages("Bookmarks", Store.bookmarks(), "Nothing here yet. Tap the star in the menu to keep a page.") { Store.toggleBookmark(it.url, "") } }
         item("History", null, Icon.HISTORY) { showPages("History", Store.history(), "Nothing here yet.") { Store.forget(it.url) } }
         item("Downloads", null, Icon.DOWNLOAD) { runCatching { startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } }
+        if (Tor.on) item("Leave Tor", "Closes the Tor tabs. Your other tabs come back", Icon.SHIELD, true) { Tor.leave(this@Browser) }
+        else if (Tor.possible) item("Tor", "Hides where you are, and opens onion sites", Icon.SHIELD, false) { Tor.enter(this@Browser) }
         item("Settings", null, Icon.SETTINGS) { showSettings() }
     }
 
-    private fun showPages(name: String, all: List<Page>, none: String, remove: (Page) -> Unit): Unit = sheet(name) {
+    private fun showPages(name: String, all: List<Page>, none: String, remove: ((Page) -> Unit)?): Unit = sheet(name) {
         list.addView(ui.heading(name))
         if (all.isEmpty()) list.addView(ui.text(none, 15, ui.muted).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24)) })
         all.take(200).forEach { p ->
             lateinit var row: View
-            row = ui.row(p.title.ifEmpty { host(p.url) }, host(p.url), end = ui.button(Icon.CLOSE, "Remove ${p.title.ifEmpty { host(p.url) }}") { remove(p); list.removeView(row) }) { close(); go(p.url) }
+            row = ui.row(p.title.ifEmpty { host(p.url) }, host(p.url), end = remove?.let { ui.button(Icon.CLOSE, "Remove ${p.title.ifEmpty { host(p.url) }}") { it(p); list.removeView(row) } }) { close(); go(p.url) }
             list.addView(row)
         }
     }
+
+    private fun showPasswords() = unlock { all -> sheet("Passwords") {
+        val t = tab; val here = "${Uri.parse(t.url).scheme}://${Uri.parse(t.url).authority}"
+        list.addView(ui.heading("Passwords"))
+        all.sortedBy { if (it.site == here) 0 else 1 }.forEach { l ->
+            list.addView(ui.row(l.site.substringAfter("://"), l.name.ifEmpty { "No user name" }, Icon.KEY, end = if (l.key.isEmpty()) null else ui.button(Icon.HISTORY, "Copy the sign-in code for ${l.site.substringAfter("://")}") { Core.code(l.key)?.let { copySecret(it); say("Code copied") } }) {
+                close()
+                // Only ever into the site it belongs to.
+                if (l.site == here && !t.isStart) t.web?.evaluateJavascript(fillScript(l, Core.code(l.key).takeIf { l.key.isNotEmpty() })) { r -> if (r == "\"\"") { copySecret(l.password); say("No sign-in field here. Password copied") } }
+                else { copySecret(l.password); say("Password copied") }
+            })
+        }
+        if (all.isEmpty()) list.addView(ui.text("No passwords on ${Sync.name} yet.", 15, ui.muted).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24)) })
+    } }
 
     private fun showSettings(): Unit = sheet("Settings") {
         list.addView(ui.heading("Settings"))
@@ -315,6 +359,10 @@ class Browser : Activity() {
             getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", "dns.quad9.net"))
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) }
         }
+        if (Sync.paired) {
+            item("Sync with ${Sync.name}", if (Sync.at == 0L) "Not in touch yet" else "Last ${android.text.format.DateUtils.getRelativeTimeSpanString(Sync.at)}. Tap to sync now", Icon.PC) { say("Syncing"); Sync.now(this@Browser, false) }
+            item("Unpair ${Sync.name}", "Bookmarks stay, its passwords are deleted from this phone") { ask("Stop syncing with ${Sync.name}?", "Unpair") { Sync.forget(this@Browser) } }
+        } else item("Sync with your PC", "On your PC, open Xenon's Settings, Phone, and point your phone's camera at the code", Icon.PC) { say("Scan the code on your PC with the camera app") }
         item("Delete history and cookies", "Signs you out of websites") {
             ask("Delete history, cookies and everything websites saved?", "Delete") {
                 Store.clearHistory(); CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData()
@@ -379,6 +427,7 @@ class Browser : Activity() {
     }
 
     @Deprecated("") override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (request == UNLOCK) return unlocked(result)
         if (request == 1) { files?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); files = null }
     }
 
@@ -390,13 +439,14 @@ class Browser : Activity() {
     override fun onRequestPermissionsResult(request: Int, names: Array<out String>, r: IntArray) { granted?.invoke(r.isNotEmpty() && r.all { it == PackageManager.PERMISSION_GRANTED }); granted = null }
 
     fun askFor(r: PermissionRequest) {
+        if (Tor.on) return r.deny()
         val names = r.resources.mapNotNull { when (it) { PermissionRequest.RESOURCE_VIDEO_CAPTURE -> "camera" to android.Manifest.permission.CAMERA; PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "microphone" to android.Manifest.permission.RECORD_AUDIO; else -> null } }
         if (names.size != r.resources.size) return r.deny()
         ask("${host(r.origin.toString())} wants to use your ${names.joinToString(" and ") { it.first }}", "Allow", { r.deny() }) { allow(*names.map { it.second }.toTypedArray()) { if (it) r.grant(r.resources) else r.deny() } }
     }
 
     fun askForPlace(origin: String, c: GeolocationPermissions.Callback) =
-        ask("${host(origin)} wants to know where you are", "Allow", { c.invoke(origin, false, false) }) { allow(android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.ACCESS_FINE_LOCATION) { c.invoke(origin, it, false) } }
+        if (Tor.on) c.invoke(origin, false, false) else ask("${host(origin)} wants to know where you are", "Allow", { c.invoke(origin, false, false) }) { allow(android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.ACCESS_FINE_LOCATION) { c.invoke(origin, it, false) } }
 
     fun fullScreen(v: View, c: WebChromeClient.CustomViewCallback) {
         leaveFullScreen(); full = v to c
@@ -443,7 +493,7 @@ class Browser : Activity() {
 
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); if (Ui(this, tab.private).dark != ui.dark) { Tabs.all.forEach(::unload); build() } }
     override fun onPause() { super.onPause(); tab.web?.onPause(); CookieManager.getInstance().flush(); Tabs.save() }
-    override fun onResume() { super.onResume(); tab.web?.onResume() }
+    override fun onResume() { super.onResume(); tab.web?.onResume(); Sync.soon(this) }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) Tabs.all.filter { it !== tab }.forEach(::unload) }
     override fun onDestroy() { super.onDestroy(); listen.end(); Tabs.all.forEach(::unload) }
 

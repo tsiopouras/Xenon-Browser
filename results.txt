@@ -1,0 +1,115 @@
+Android 15, WebView com.google.android.webview, 124.0.6367.219
+
+== Start
+ok   installs
+   TotalTime: 2541
+ok   runs
+
+== A web page
+ok   keyboard is gone, bar is there
+ok   opens
+ok   ad script blocked, own script runs
+ok   ad box hidden
+ok   the page cannot see Xenon
+ok   not known as an embedded view
+ok   menu counts what was blocked
+ok   link opens, tracking cut off
+ok   back
+
+== Reader mode, find, dark pages
+ok   reader opens
+ok   back leaves the reader, not the page
+ok   counts
+ok   still on the page
+
+== Listen
+ok   reads and marks the sentence
+ok   the bar is on the screen
+   [412,780,[10,1,1],true]
+   Harbour story
+ok   goes on to the next one
+ok   same button ends it
+
+== Tabs and private tabs
+ok   keyboard is gone, bar is there
+ok   keyboard is gone, bar is there
+ok   cookies work
+ok   two tabs
+ok   keyboard is gone, bar is there
+ok   private tab knows no cookies
+ok   leaves private mode
+ok   alive
+
+== Hidden phone
+ok   keyboard is gone, bar is there
+   [8,null,true,true,"","Europe/Paris",-120]
+ok   same answers for every phone
+ok   keyboard is gone, bar is there
+ok   a tab name stays behind
+ok   memory too, where sites may ask
+ok   keyboard is gone, bar is there
+ok   not called secure
+ok   http only: asks first
+
+== Maximum privacy
+ok   keyboard is gone, bar is there
+ok   keyboard is gone, bar is there
+ok   signed in
+ok   keyboard is gone, bar is there
+ok   signed out after a new start
+ok   sites see UTC
+ok   keyboard is gone, bar is there
+
+== With the PC
+ok   nothing before the question is answered
+ok   PC hears the tabs
+ok   no private tabs
+ok   bookmarks of the PC are here
+ok   tabs of the PC are here
+ok   keyboard is gone, bar is there
+ok   a new bookmark goes to the PC
+ok   asks for the PIN first
+ok   fills in the login
+ok   encrypted on disk
+ok   PC off: the app goes on
+ok   keyboard is gone, bar is there
+
+== Tor
+ok   connects
+   after 3 s
+ok   keyboard is gone, bar is there
+ok   the Tor Project agrees
+ok   no calls between browsers
+ok   nothing goes past Tor
+ok   keyboard is gone, bar is there
+ok   an onion site opens
+ok   a link from another app stays inside too
+ok   keyboard is gone, bar is there
+ok   Arti is gone
+ok   Tor dead: still nothing goes past it
+ok   Tor dead: no way around is offered
+ok   Tor dead: the page does not load
+ok   keyboard is gone, bar is there
+ok   normal tabs work again
+ok   the spy does hear direct connections
+
+== Restart
+ok   tabs are back
+
+== Real websites
+ok   keyboard is gone, bar is there
+ok   https page
+ok   shown as secure
+ok   keyboard is gone, bar is there
+ok   Wikipedia
+ok   keyboard is gone, bar is there
+ok   alive
+ok   keyboard is gone, bar is there
+ok   and not shown as secure
+ok   a wrong certificate is refused
+
+== Screens for everyone
+ok   everything to tap is large enough
+ok   no crashes in the log
+
+ALL PASSED

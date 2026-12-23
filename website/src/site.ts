@@ -1,6 +1,6 @@
 // Everything the page says about Xenon lives here, so numbers and links are edited in one place.
 
-export const VERSION = '1.6.0'
+export const VERSION = '1.7.0'
 
 // Direct downloads, put there by scripts/publish-downloads.sh.
 export const DOWNLOAD_URL = 'https://xenon-download.pages.dev/Xenon-Setup.exe'

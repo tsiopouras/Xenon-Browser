@@ -3,6 +3,8 @@ import Reveal from './Reveal'
 
 const FEATURES = [
   ['Shields', 'Ads, trackers and cookie pop-ups, gone.'],
+  ['Maximum privacy', 'One switch. Sites never know you were there before.'],
+  ['Encrypted lookups', 'Your provider can’t read which sites you look up.'],
   ['Page restoration', 'Your place and your text come back.'],
   ['Send to phone', 'Point your camera, and the page is there.'],
   ['Listen', 'Any article, read aloud by your PC.'],

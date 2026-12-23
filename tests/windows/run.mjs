@@ -95,7 +95,7 @@ await part('Install', async () => {
   const t = Date.now(), r = spawnSync(setup, ['/S'], {timeout: 600000});
   say(`   took ${Math.round((Date.now() - t) / 1000)} s`);
   ck('setup ends well', r.status, 0); ck('program is there', fs.existsSync(EXE));
-  const v = ps(`(Get-Item '${EXE}').VersionInfo | % { "$($_.ProductName)|$($_.ProductVersion)" }`); say('   ' + v); ck('version on the program', /^Xenon\|1\.6\.0/.test(v));
+  const v = ps(`(Get-Item '${EXE}').VersionInfo | % { "$($_.ProductName)|$($_.ProductVersion)" }`); say('   ' + v); ck('version on the program', /^Xenon\|1\.7\.0/.test(v));
   ck('start menu and desktop', [fs.existsSync(path.join(APPDATA, 'Microsoft/Windows/Start Menu/Programs/Xenon.lnk')), fs.existsSync(path.join(USERPROFILE, 'Desktop/Xenon.lnk'))], [true, true]);
   ck('listed in installed apps', ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Xenon').DisplayVersion"), '1.7.0');
   ck('registered as a browser', !!ps("(Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications').Xenon"));

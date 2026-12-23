@@ -100,7 +100,7 @@ await part('With the PC', async () => {
   try {
     sh('locksettings', 'set-pin', '1234'); await sleep(1500);
     view(`https://xenonbrowser.pages.dev/pair#10.0.2.2:47911:${code}`); await sleep(1500); shot('11a-pair'); ck('nothing before the question is answered', heard, '');
-    await tap('Pair').catch(() => tap('PAIR')); await sleep(3500); const q = asked()[0]; ck('PC hears the tabs', (q?.tabs || []).some(t => t.u.includes(SITE))); ck('no private tabs', !/two.html\?p/.test(heard));
+    await tap('PAIR'); await sleep(3500); const q = asked()[0]; ck('PC hears the tabs', (q?.tabs || []).some(t => t.u.includes(SITE))); ck('no private tabs', !/two.html\?p/.test(heard));
     await tap('Menu'); await tap('Bookmarks'); await sleep(500); shot('11b-bookmarks'); ck('bookmarks of the PC are here', nodes().some(n => /from-pc.test/.test(n.name || ''))); await key(4);
     await tap('Tabs,'); await tap('Tabs on TestPC'); await sleep(500); ck('tabs of the PC are here', nodes().some(n => n.name === 'Open on the PC')); await key(4);
     P['/login.html'] = '<!doctype html><meta name=viewport content="width=device-width"><title>Sign in</title><form><input name=u autocomplete=username><br><input name=p type=password></form>';

@@ -20,7 +20,7 @@ Made by Gvnx and Claude.
 * **Portable:** unzip `Xenon-Windows.zip` anywhere and run `Xenon\Xenon.exe`.
 * Requires Windows 10 or 11 (64-bit). No other runtime is needed (the C runtime is linked statically).
 
-* **Linux:** `sudo apt install ./xenon-browser_1.7.0_amd64.deb` on Debian, Ubuntu, Mint and the like (64-bit). Pages run in
+* **Linux:** `sudo apt install ./xenon-browser_1.8.0_amd64.deb` on Debian, Ubuntu, Mint and the like (64-bit). Pages run in
   Chromium's sandbox. There is no VPN control on Linux, and Xenon tells you about updates but does not install them.
 
 * **Android:** open `Xenon-Android.apk` on a phone with Android 8 or newer (64-bit). A first, smaller version, around the

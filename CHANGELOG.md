@@ -7,6 +7,8 @@
 * Music in the side panel (main menu, or Alt+Shift+B): free songs from Audius, and YouTube through Rustify on the same PC, with
   the code of its “Stream to my phone”. Keeps playing while the panel is closed.
 * Email aliases: a new address for every site with DuckDuckGo, SimpleLogin or addy.io, from the password page or by right-clicking a field.
+* Your phone: pair Xenon on Android with a QR code (Settings, Phone). Bookmarks and open tabs are the same on both, and passwords
+  go to the phone if you allow it. Directly over your own Wi-Fi, encrypted, without an account or a server.
 
 ## 1.7.0 (2026-12-23)
 

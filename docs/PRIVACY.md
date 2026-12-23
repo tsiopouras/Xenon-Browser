@@ -88,6 +88,9 @@ Tracking cookies were judged by the blocked trackers and third-party cookies, no
 * **Page translation**. The text is translated by a program on your PC, in a process of its own that has no way to the
   internet, and is never sent, stored or logged. In Tor windows Xenon does not download language packs, because its own
   downloads do not go through Tor; packs you already have work there.
+* **Phone**. Only while a phone is paired, Xenon listens on port 47911 of this computer. Whoever does not have the key from the QR code
+  gets 22 bytes and no answer. Bookmarks, addresses and titles of open tabs, and (only if you allow it) passwords go to your phone
+  directly over your network, encrypted with XChaCha20-Poly1305. The key is protected by your Windows account.
 * **Sync**. Xenon only writes one file to the folder you chose; whoever stores that folder sees its size and when it
   changes, not what is in it. It is encrypted with XChaCha20-Poly1305, with a key made from your passphrase by Argon2id
   (64 MB, 3 passes). On Windows the key is kept encrypted for your Windows account, so anyone who can use your account can

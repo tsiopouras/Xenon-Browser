@@ -2,6 +2,7 @@
 // port, and takes pictures of the screen. node run.mjs <Xenon-Setup.exe> <folder for results>
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import http from 'node:http';
 import path from 'node:path';
 
@@ -95,9 +96,9 @@ await part('Install', async () => {
   const t = Date.now(), r = spawnSync(setup, ['/S'], {timeout: 600000});
   say(`   took ${Math.round((Date.now() - t) / 1000)} s`);
   ck('setup ends well', r.status, 0); ck('program is there', fs.existsSync(EXE));
-  const v = ps(`(Get-Item '${EXE}').VersionInfo | % { "$($_.ProductName)|$($_.ProductVersion)" }`); say('   ' + v); ck('version on the program', /^Xenon\|1\.7\.0/.test(v));
+  const v = ps(`(Get-Item '${EXE}').VersionInfo | % { "$($_.ProductName)|$($_.ProductVersion)" }`); say('   ' + v); ck('version on the program', /^Xenon\|1\.8\.0/.test(v));
   ck('start menu and desktop', [fs.existsSync(path.join(APPDATA, 'Microsoft/Windows/Start Menu/Programs/Xenon.lnk')), fs.existsSync(path.join(USERPROFILE, 'Desktop/Xenon.lnk'))], [true, true]);
-  ck('listed in installed apps', ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Xenon').DisplayVersion"), '1.7.0');
+  ck('listed in installed apps', ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Xenon').DisplayVersion"), '1.8.0');
   ck('registered as a browser', !!ps("(Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications').Xenon"));
 });
 
@@ -154,6 +155,17 @@ await part('Look', async () => {
   await api('settings', {tint: '#2b7fb8', accent: '#0a84ff'}); await go('xenon://settings#appearance'); await sleep(1200); await shot('14-theme');
   await api('settings', {theme: 'dark', vertical_tabs: true}); await sleep(1500); await shot('15-dark-side-tabs'); await go(W + '/long'); await sleep(800); ck('plain page is readable in dark mode', await ev(W + '/long', 'getComputedStyle(document.documentElement).backgroundColor'), 'rgb(255, 255, 255)'); await shot('15b-plain-page-dark'); await api('settings', {theme: 'system', vertical_tabs: false, tint: '', accent: ''});
   await act('new_incognito_window'); await sleep(2500); await shot('16-private-window');
+});
+
+await part('Phone, leaks, music: the real services', async () => {
+  await go('xenon://settings'); const on = (n, o = {}) => ev('xenon://settings', `fetch('/api/action/${n}',{method:'POST',body:JSON.stringify(${JSON.stringify(o)})}).then(r=>r.json())`);
+  const listens = () => ps('(Get-NetTCPConnection -LocalPort 47911 -State Listen -EA SilentlyContinue | measure).Count');
+  ck('nothing listens before pairing', listens(), '0'); ck('a code to pair', (await on('phone_pair')).size > 30); ck('then it listens', listens(), '1');
+  const hi = await new Promise(ok => { const c = net.connect(47911, '127.0.0.1'); c.once('data', d => { ok(d); c.destroy(); }); c.once('error', () => ok('')); }); ck('says hello', [hi.length, hi.toString('latin1', 0, 6)], [22, 'XENON1']);
+  ck('the key is locked by Windows', JSON.parse(fs.readFileSync(path.join(DATA, 'phone.json'))).sealed); await on('phone_forget'); await sleep(2500); ck('unpaired: it stops', listens(), '0');
+  await on('vault_create', {master: 'correct horse 9'}); await sleep(3000); await on('vault_save', {id: 0, origin: 'https://a.test/', username: 'a', password: 'password', note: ''}); await on('vault_save', {id: 0, origin: 'https://b.test/', username: 'b', password: 'xT9$kqLm2!vRz7#pWd4', note: ''});
+  const l = await on('vault_leaks'); say('   ' + JSON.stringify(l)); ck('Have I Been Pwned knows "password", not the random one', [l.length, l[0]?.times > 1000000], [1, true]);
+  const m = await on('music_search', {q: ''}), n = await on('music_search', {q: 'lofi'}); say('   ' + JSON.stringify(n).slice(0, 300)); ck('Audius: popular and search', [JSON.stringify(m).length > 500, JSON.stringify(n).length > 500], [true, true]);
 });
 
 await part('Tor', async () => {

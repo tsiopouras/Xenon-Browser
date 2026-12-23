@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Music</title>
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+body{display:flex;flex-direction:column;height:100vh;margin:0;overflow:hidden}
+header{padding:14px 14px 8px;display:flex;flex-direction:column;gap:10px}
+#q{width:100%;box-sizing:border-box}
+.seg{display:flex;gap:4px}.seg button{flex:1;border:0;background:none;color:var(--muted);height:30px;border-radius:8px}.seg button[aria-selected=true]{background:var(--hover);color:var(--fg);font-weight:600}
+#list{flex:1;overflow:auto;padding:4px 8px 12px}
+.s{display:grid;grid-template-columns:42px 1fr auto auto;gap:10px;align-items:center;width:100%;padding:6px;border-radius:10px;box-sizing:border-box}
+.s:hover,.s.on{background:var(--hover)}.s.on .n{color:var(--accent)}
+.s .play{display:contents;all:unset;grid-column:1/3;display:grid;grid-template-columns:42px 1fr;gap:10px;align-items:center;cursor:pointer;min-width:0}
+.s .play:focus-visible{outline:2px solid var(--accent);border-radius:8px}
+.s img,.s .no{width:42px;height:42px;border-radius:7px;object-fit:cover;background:var(--hover)}
+.n,.a{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.n{font-size:13.5px;font-weight:500}.a,.t{font-size:12px;color:var(--muted)}
+.like{border:0;background:none;color:var(--muted);width:30px;height:30px;padding:0}.like[aria-pressed=true]{color:var(--accent)}
+#info{padding:22px 16px;color:var(--muted);font-size:13px;line-height:1.55}#info input{margin:10px 0;width:100%;box-sizing:border-box}#info .r{display:flex;gap:8px;flex-wrap:wrap}
+footer{border-top:1px solid var(--line);padding:10px 14px 12px}
+#bar{width:100%;margin:8px 0 2px;accent-color:var(--accent)}
+.ctl{display:flex;align-items:center;justify-content:center;gap:10px}.ctl button{border:0;background:none;width:38px;height:38px;border-radius:19px;padding:0;color:var(--fg);display:grid;place-items:center}.ctl button:hover{background:var(--hover)}
+#pp{background:var(--accent);color:#fff}#pp:hover{background:var(--accent)}svg{width:18px;height:18px;fill:currentColor}.time{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+#vol{width:70px;accent-color:var(--accent)}
+</style></head><body>
+<header><input id="q" type="search" placeholder="Search songs" aria-label="Search songs">
+<div class="seg" role="tablist"><button role="tab" data-t="audius">Free</button><button role="tab" data-t="youtube">YouTube</button><button role="tab" data-t="liked">Liked</button></div></header>
+<div id="list" role="tabpanel"></div>
+<footer id="now" hidden><div class="n" id="nt"></div><div class="a" id="na"></div>
+<input id="bar" type="range" min="0" max="1000" value="0" aria-label="Position"><div class="time"><span id="t0">0:00</span><span id="t1">0:00</span></div>
+<div class="ctl"><button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2.500v14H6zM20 5v14L9.500 12z"/></svg></button><button id="pp" aria-label="Play"></button><button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M15.500 5H18v14h-2.500zM4 5l10.500 7L4 19z"/></svg></button><input id="vol" type="range" min="0" max="100" value="80" aria-label="Volume"></div></footer>
+<audio id="au"></audio>
+<script>
+const $ = id => document.getElementById(id), api = (p, b) => fetch('/api/' + p, b === undefined ? {} : {method: 'POST', body: JSON.stringify(b)}).then(r => r.json());
+const el = (t, p, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; }, au = $('au');
+const PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4.500v15l12.500-7.500z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24"><path d="M6.500 5h4v14h-4zM13.500 5h4v14h-4z"/></svg>';
+let tab = localStorage.tab || 'audius', liked = JSON.parse(localStorage.liked || '[]'), shown = [], queue = [], at = -1, turn = 0, blob = '', misses = 0;
+const same = (a, b) => a && b && a.from === b.from && a.id === b.id, clock = s => isFinite(s) ? `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}` : '0:00';
+api('state').then(s => { document.documentElement.dataset.theme = s.settings.force_dark_pages ? 'dark' : s.settings.theme; if (s.settings.accent) document.documentElement.style.setProperty('--accent', s.settings.accent); });
+const say = (...k) => $('list').replaceChildren(el('div', {id: 'info'}, ...k));
+function draw() {
+  if (!shown.length) return say(tab === 'liked' ? 'Songs you like appear here.' : 'Nothing found.');
+  $('list').replaceChildren(...shown.map((s, i) => {
+    const art = s.image ? el('img', {src: s.image, alt: '', loading: 'lazy', onerror() { this.replaceWith(el('span', {className: 'no'})); }}) : el('span', {className: 'no'}), on = liked.some(l => same(l, s));
+    const like = el('button', {className: 'like', textContent: on ? '♥' : '♡', ariaLabel: `Like ${s.title}`, ariaPressed: String(on), onclick() { liked = on ? liked.filter(l => !same(l, s)) : [s, ...liked]; localStorage.liked = JSON.stringify(liked); if (tab === 'liked') shown = liked; draw(); }});
+    return el('div', {className: 's' + (same(s, queue[at]) ? ' on' : '')}, el('button', {className: 'play', ariaLabel: `Play ${s.title} by ${s.artist}`, onclick: () => { queue = [...shown]; play(i); }}, art, el('span', {style: 'min-width:0'}, el('span', {className: 'n', textContent: s.title}), el('span', {className: 'a', textContent: s.artist || ''}))), el('span', {className: 't', textContent: clock(s.seconds)}), like);
+  }));
+}
+function pair(why) {
+  const code = el('input', {type: 'text', placeholder: 'Code from Rustify, like 7KQ2-M9XD-4RTB', ariaLabel: 'Code from Rustify', spellcheck: false}), out = el('div', {role: 'alert', textContent: why || ''});
+  const go = el('button', {className: 'primary', textContent: 'Connect', onclick: async () => { go.disabled = true; const r = await api('action/music_connect', {code: code.value}); go.disabled = false; r.error ? out.textContent = r.error : load(); }});
+  code.onkeydown = e => { if (e.key === 'Enter') go.click(); };
+  say('YouTube plays through Rustify on this PC. In Rustify, open Settings › Music source, turn on “Stream to my phone”, and enter its code here once.', code, el('div', {className: 'r'}, go, el('button', {textContent: 'Get Rustify', onclick: () => api('action/open', {url: 'https://getrustify.pages.dev', new_tab: true})})), out);
+}
+async function load() {
+  const my = ++turn, q = $('q').value.trim(); localStorage.tab = tab;
+  document.querySelectorAll('.seg button').forEach(b => b.ariaSelected = String(b.dataset.t === tab));
+  if (tab === 'liked') { shown = liked.filter(s => !q || (s.title + s.artist).toLowerCase().includes(q.toLowerCase())); return draw(); }
+  say('Loading…');
+  if (tab === 'youtube') { const c = await api('action/music_connect', {}); if (my !== turn) return; if (c.error) return pair(/12-char/.test(c.error) ? '' : c.error); if (!c.ready) return say('Rustify still needs its YouTube bridge: turn it on in Rustify under Settings › Music source.'); if (!q) return say('Connected to Rustify. Search for a song.'); }
+  const r = await api('action/music_search', {from: tab, q}); if (my !== turn) return;
+  if (r.error) return say(r.error, el('div', {className: 'r', style: 'margin-top:12px'}, el('button', {textContent: 'Try again', onclick: load})));
+  shown = r; draw();
+}
+async function play(i) {
+  const s = queue[i]; if (!s) return; at = i; const my = ++play.n;
+  $('now').hidden = false; $('nt').textContent = s.title; $('na').textContent = 'Loading…'; au.pause(); draw();
+  if (blob) { URL.revokeObjectURL(blob); blob = ''; }
+  try {
+    let src = s.url;
+    if (s.from === 'youtube') { const r = await fetch('/api/music/audio', {method: 'POST', body: JSON.stringify({id: s.id})}); if (!(r.headers.get('content-type') || '').startsWith('audio')) throw new Error((await r.json()).error); src = blob = URL.createObjectURL(await r.blob()); }
+    if (my !== play.n) return;
+    au.src = src; await au.play(); misses = 0; $('na').textContent = s.artist || '';
+    if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({title: s.title, artist: s.artist || '', artwork: s.image ? [{src: s.image}] : []});
+  } catch (e) { if (my === play.n && e.name !== 'AbortError') { $('na').textContent = 'This song did not play. ' + (e.message || ''); if (++misses < 4 && queue[i + 1]) setTimeout(() => my === play.n && play(i + 1), 1500); } }
+}
+play.n = 0;
+const go = by => play((at + by + queue.length) % queue.length), toggle = () => au.paused ? au.play() : au.pause();
+au.onplay = au.onpause = () => { $('pp').innerHTML = au.paused ? PLAY : PAUSE; $('pp').ariaLabel = au.paused ? 'Play' : 'Pause'; }; au.onpause();
+au.onended = () => at + 1 < queue.length && play(at + 1);
+au.ontimeupdate = () => { if (!$('bar').matches(':active')) $('bar').value = au.duration ? au.currentTime / au.duration * 1000 : 0; $('t0').textContent = clock(au.currentTime); $('t1').textContent = clock(au.duration); };
+$('bar').onchange = () => { if (au.duration) au.currentTime = $('bar').value / 1000 * au.duration; };
+$('vol').value = localStorage.vol ?? 80; ($('vol').oninput = () => { au.volume = $('vol').value / 100; localStorage.vol = $('vol').value; })();
+$('pp').onclick = toggle; $('next').onclick = () => go(1); $('prev').onclick = () => au.currentTime > 4 ? au.currentTime = 0 : go(-1);
+if (navigator.mediaSession) for (const [k, f] of [['play', toggle], ['pause', toggle], ['nexttrack', () => go(1)], ['previoustrack', () => go(-1)]]) navigator.mediaSession.setActionHandler(k, f);
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { tab = b.dataset.t; if (tab === 'liked') $('q').value = ''; load(); });
+let wait; $('q').oninput = () => { clearTimeout(wait); wait = setTimeout(load, 350); };
+load();
+</script></body></html>

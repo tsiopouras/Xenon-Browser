@@ -2543,6 +2543,7 @@ pub fn run_action(win_id: u32, action: &str) -> bool {
             }
         }
         "toggle_panel" => sidepanel::toggle(win_id),
+        "music" => sidepanel::open(win_id, sidepanel::MUSIC, sidepanel::MUSIC_ICON),
         "open_in_panel" => {
             if let Some(t) = win(win_id, |w| w.page().map(|t| t.id)).flatten() {
                 sidepanel::open_tab(win_id, t);
@@ -3257,6 +3258,7 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     workspaces::main_menu_items(&mut b, &m, win_id);
     m.add_separator();
     act!("Command bar", "command_bar");
+    act!("Music", "music");
     if let Some(bm) = b.sub(&m, "Bookmarks") {
         let k = keys_for("bookmark_page");
         b.item(&bm, "Bookmark this page", k.as_deref(), move || toggle_bookmark(win_id));

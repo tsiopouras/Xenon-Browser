@@ -76,7 +76,7 @@ struct Saved {
 
 impl Default for Saved {
     fn default() -> Self {
-        Saved { width: 420, sites: vec![] }
+        Saved { width: 420, sites: vec![Site { id: 1, url: MUSIC.into(), icon: MUSIC_ICON.into(), keep: true }] }
     }
 }
 
@@ -118,9 +118,13 @@ fn site(id: u32) -> Option<Site> {
     saved(|s| s.sites.iter().find(|x| x.id == id).cloned())
 }
 
-/// Websites only: never Xenon's own pages.
+/// The one page of Xenon's own that can be a panel. It is there from the start.
+pub const MUSIC: &str = "xenon://music";
+pub const MUSIC_ICON: &str = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%231e6be5'/><path d='M10 16.5V7.5l7-1.5v8.5' fill='none' stroke='white' stroke-width='1.8'/><circle cx='8.2' cy='16.5' r='2' fill='white'/><circle cx='15.2' cy='14.5' r='2' fill='white'/></svg>";
+
+/// Websites, and otherwise never Xenon's own pages.
 pub fn can_open(url: &str) -> bool {
-    (url.starts_with("https://") || url.starts_with("http://")) && !authority(url).is_empty()
+    url == MUSIC || (url.starts_with("https://") || url.starts_with("http://")) && !authority(url).is_empty()
 }
 
 /// Host and port, which is what makes two addresses the same panel.
@@ -603,13 +607,13 @@ pub(super) fn push(win_id: u32) {
             .map(|x| {
                 let live = loaded.iter().find(|(id, _)| *id == x.id);
                 let icon = live.map(|l| &l.1).filter(|i| !i.is_empty()).unwrap_or(&x.icon);
-                json!({"id": x.id, "name": authority(&x.url), "icon": icon, "open": Some(x.id) == open, "loaded": live.is_some(), "keep": x.keep})
+                json!({"id": x.id, "name": if x.url == MUSIC { "Music" } else { authority(&x.url) }, "icon": icon, "open": Some(x.id) == open, "loaded": live.is_some(), "keep": x.keep})
             })
             .collect()
     });
     let p = json!({
         "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent, "tint": s.tint, "reduced": s.reduced_motion, "left": left,
-        "width": width_in(win_id), "name": authority(&url), "secure": url.starts_with("https://"), "title": title, "loading": loading, "back": back,
+        "width": width_in(win_id), "name": if url.starts_with(MUSIC) { "" } else { authority(&url) }, "secure": url.starts_with("https://"), "title": title, "loading": loading, "back": back,
         "sites": sites, "key": keys_for("toggle_panel"), "minutes": UNLOAD_MS / 60_000,
     });
     if let Some(f) = rail.browser().and_then(|b| b.main_frame()) {

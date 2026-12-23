@@ -4,6 +4,8 @@
 
 * Sign-in codes: a login can hold the key for two-step sign-in. Xenon shows the code, copies it and fills it in on the page.
 * Check for leaks: tells which saved passwords are in known data leaks. Only 5 characters of a fingerprint leave the computer.
+* Music in the side panel (main menu, or Alt+Shift+B): free songs from Audius, and YouTube through Rustify on the same PC, with
+  the code of its “Stream to my phone”. Keeps playing while the panel is closed.
 * Email aliases: a new address for every site with DuckDuckGo, SimpleLogin or addy.io, from the password page or by right-clicking a field.
 
 ## 1.7.0 (2026-12-23)

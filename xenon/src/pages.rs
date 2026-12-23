@@ -28,6 +28,7 @@ const MARKS: &str = include_str!("../pages/marks.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
+const MUSIC: &str = include_str!("../pages/music.html");
 const WELCOME: &str = include_str!("../pages/welcome.html");
 const TOR: &str = include_str!("../pages/tor.html");
 const USAGE: &str = include_str!("../pages/usage.html");
@@ -110,6 +111,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
         ("start" | "newtab", "") => Reply { favicons: true, ..page(START) },
         ("settings", "") => page(SETTINGS),
         ("welcome", "") => page(WELCOME),
+        ("music", "") => Reply { favicons: true, ..page(MUSIC) },
         ("tor", "") => page(TOR),
         ("translate", "") => page("<!doctype html><title>Translator</title>"),
         ("translate", "engine.wasm") => Reply { status: 200, mime: "application/wasm", body: crate::translate::ENGINE_WASM.to_vec(), favicons: false, ext: false },
@@ -740,6 +742,8 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             let n = crate::net::leaks(&all.iter().map(|(l, _)| l.password.clone()).collect::<Vec<_>>())?;
             return Ok(json!(all.iter().zip(n).filter(|(_, n)| *n > 0).map(|((l, _), n)| json!({"id": l.id, "times": n})).collect::<Vec<_>>()));
         }
+        "music_connect" => return crate::music::connect(arg["code"].as_str()),
+        "music_search" => return if s("from") == "youtube" { crate::music::youtube(&s("q")) } else { crate::music::audius(&s("q")) },
         "alias_service" => return Ok(json!({ "service": crate::alias::service()? })),
         "alias_duck_ask" => crate::alias::duck_ask(&s("user"))?,
         "alias_duck_enter" => crate::alias::duck_enter(&s("user"), &s("phrase"))?,
@@ -829,6 +833,10 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
     }
     match path {
         "state" => json_reply(state(browser_id)),
+        "music/audio" => match crate::music::audio(arg["id"].as_str().unwrap_or("")) {
+            Ok((mime, body)) => Reply { status: 200, mime, body, favicons: false, ext: false },
+            Err(e) => json_reply(json!({ "error": e })),
+        },
         "shot_about" => json_reply(crate::capture::about()),
         "ui" => {
             // Only the window UI pages may drive windows.
@@ -1030,10 +1038,11 @@ wrap_resource_handler! {
                 } else if reply.mime == "text/html" {
                     // Only the translator's page runs WebAssembly.
                     let wasm = if reply.body.ends_with(b"<title>Translator</title>") { " 'wasm-unsafe-eval'" } else { "" };
+                    let media = if reply.favicons { "media-src blob: https:; " } else { "" }; // the Music panel
                     let img = if reply.favicons { "img-src 'self' data: https: http: xenon:" } else { "img-src 'self' data:" };
                     r.set_header_by_name(
                         Some(&cs("Content-Security-Policy")),
-                        Some(&cs(&format!("default-src 'self'; script-src 'self' 'unsafe-inline'{wasm}; style-src 'self' 'unsafe-inline'; {img}; connect-src 'self'; frame-ancestors 'none'"))),
+                        Some(&cs(&format!("default-src 'self'; script-src 'self' 'unsafe-inline'{wasm}; style-src 'self' 'unsafe-inline'; {img}; connect-src 'self'; {media}frame-ancestors 'none'"))),
                         1,
                     );
                 }

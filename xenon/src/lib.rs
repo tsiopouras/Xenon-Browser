@@ -19,6 +19,7 @@ pub mod cdp;
 pub mod focus;
 pub mod listen;
 pub mod marks;
+pub mod music;
 pub mod net;
 pub mod otp;
 pub mod alias;

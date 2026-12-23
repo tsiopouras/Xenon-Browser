@@ -78,6 +78,8 @@ pub struct Settings {
     pub dns: String,
     /// Everything against tracking, also what is noticeable: signed out at every close, websites see UTC as the time zone.
     pub max_privacy: bool,
+    /// The code of Rustify's bridge on this computer, for the Music panel.
+    pub rustify_code: String,
     /// Ctrl+Tab jumps to the most recently used tab instead of the next one.
     pub ctrl_tab_recent: bool,
     pub vertical_tabs: bool,
@@ -193,6 +195,7 @@ impl Default for Settings {
             clear_cache_on_exit: true,
             dns: "quad9".into(),
             max_privacy: false,
+            rustify_code: String::new(),
             ctrl_tab_recent: false,
             vertical_tabs: false,
             tabs_right: false,

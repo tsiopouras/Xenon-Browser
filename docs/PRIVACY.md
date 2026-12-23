@@ -45,6 +45,7 @@ at the cost of regular contact with Google's update servers.
 * Favicons of open tabs, from the site that declared them.
 * `api.pwnedpasswords.com` (Have I Been Pwned), only when you press *Check for leaks*: the first 5 of 40 characters of each password's
   SHA-1 fingerprint, never a password, a user name or a site.
+* `api.audius.co`, the Audius servers it sends songs from, and `i.ytimg.com` for pictures: only while the Music panel is used.
 * The alias service you connected (DuckDuckGo, SimpleLogin or addy.io), when you make an address. SimpleLogin and addy.io are told the
   site it is for, as a note for you.
 * `storage.googleapis.com` (Mozilla's storage for translation language packs), only when you press *Download* for a language

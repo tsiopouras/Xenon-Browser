@@ -107,9 +107,14 @@ pub fn start() -> Result<u16, String> {
     // SAFETY: geteuid has no arguments and cannot fail.
     #[cfg(unix)]
     let config = if unsafe { libc::geteuid() } == 0 { config + "\n[application]\nallow_running_as_root = true\n" } else { config };
+    // An app's folder belongs to it alone, but not in the way Arti expects from its parents.
+    #[cfg(target_os = "android")]
+    let config = config + "\n[storage.permissions]\ndangerously_trust_everyone = true\n";
     let cfg = data.join("arti.toml");
     std::fs::write(&cfg, config).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(exe);
+    #[cfg(target_os = "android")]
+    cmd.env("HOME", data);
     cmd.arg("proxy").arg("-c").arg(&cfg).stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
     #[cfg(windows)]
     {

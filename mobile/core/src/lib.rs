@@ -5,6 +5,8 @@ pub mod settings;
 pub mod pair;
 #[path = "../../../xenon/src/otp.rs"]
 pub mod otp;
+#[path = "../../../xenon/src/tor.rs"]
+pub mod tor;
 #[path = "../../../xenon/src/shields.rs"]
 pub mod shields;
 
@@ -151,4 +153,27 @@ pub extern "system" fn Java_app_xenon_Core_code<'a>(mut env: JNIEnv<'a>, _: JCla
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let r = otp::code(&text(&mut env, &key), now).map(|c| c.0);
     give(&env, r)
+}
+
+/// Starts Arti; the port for pages, or 0.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_xenon_Core_torStart<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, exe: JString<'a>, data: JString<'a>) -> jint {
+    tor::init(text(&mut env, &exe).into(), text(&mut env, &data).into());
+    tor::start().map_or(0, |p| p as jint)
+}
+
+/// "" when connected, else what to tell the user.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_xenon_Core_torStatus<'a>(env: JNIEnv<'a>, _: JClass<'a>) -> jstring {
+    give(&env, Some(match tor::status() {
+        tor::Status::Ready => String::new(),
+        tor::Status::Off => "Tor is off.".into(),
+        tor::Status::Starting(s) => s,
+        tor::Status::Failed(s) => format!("Tor failed: {s}"),
+    }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_xenon_Core_torStop<'a>(_: JNIEnv<'a>, _: JClass<'a>) {
+    tor::stop();
 }

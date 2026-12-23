@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 (not released yet)
+## 1.8.0 (2026-12-23)
 
 * Sign-in codes: a login can hold the key for two-step sign-in. Xenon shows the code, copies it and fills it in on the page.
 * Check for leaks: tells which saved passwords are in known data leaks. Only 5 characters of a fingerprint leave the computer.
@@ -9,6 +9,10 @@
 * Email aliases: a new address for every site with DuckDuckGo, SimpleLogin or addy.io, from the password page or by right-clicking a field.
 * Your phone: pair Xenon on Android with a QR code (Settings, Phone). Bookmarks and open tabs are the same on both, and passwords
   go to the phone if you allow it. Directly over your own Wi-Fi, encrypted, without an account or a server.
+
+Android 0.3.0:
+* Sync with your PC, its open tabs, and its passwords behind your fingerprint or PIN.
+* Tor (menu): onion sites, and pages that connect through Tor or not at all. Your other tabs wait until you leave.
 
 ## 1.7.0 (2026-12-23)
 

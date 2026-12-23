@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 
 const MAX: usize = 1 << 20;
 
-type Answer = Result<(i32, String), String>;
+type Answer<T> = Result<(i32, T), String>;
 
 struct State {
     body: Vec<u8>,
-    tx: Option<Sender<Answer>>,
+    tx: Option<Sender<Answer<Vec<u8>>>>,
 }
 
 wrap_urlrequest_client! {
@@ -31,7 +31,7 @@ wrap_urlrequest_client! {
         fn on_request_complete(&self, request: Option<&mut Urlrequest>) {
             let code = request.and_then(|r| r.response()).map_or(0, |r| r.status());
             let mut s = self.state.lock().unwrap();
-            let body = String::from_utf8_lossy(&s.body).into_owned();
+            let body = std::mem::take(&mut s.body);
             if let Some(tx) = s.tx.take() {
                 let _ = tx.send(if code == 0 { Err("Could not reach the service.".into()) } else { Ok((code, body)) });
             }
@@ -40,7 +40,12 @@ wrap_urlrequest_client! {
 }
 
 /// Status and text of the answer. Waits, so never call it on the UI thread.
-pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>) -> Answer {
+pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>) -> Answer<String> {
+    bytes(method, url, headers, body).map(|(code, b)| (code, String::from_utf8_lossy(&b).into_owned()))
+}
+
+/// The same for pictures.
+pub fn bytes(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>) -> Answer<Vec<u8>> {
     // Tests answer in place of the real services.
     let url = match std::env::var("XENON_API_TEST") {
         Ok(base) if cfg!(debug_assertions) => format!("{base}/{}", url.trim_start_matches("https://")),

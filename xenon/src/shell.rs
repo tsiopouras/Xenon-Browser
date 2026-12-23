@@ -843,9 +843,8 @@ fn build_window(win_id: u32, window: &mut Window) {
 }
 
 fn set_icon(window: &Window) {
-    static ICON: &[u8] = include_bytes!("../pages/icon-64.png");
     if let Some(img) = image_create() {
-        img.add_png(1.0, Some(ICON));
+        img.add_png(1.0, Some(crate::icons::current()));
         window.set_window_icon(Some(&mut img.clone()));
         window.set_window_app_icon(Some(&mut img.clone()));
     }
@@ -1495,7 +1494,7 @@ fn display_url(url: &str) -> String {
 }
 
 fn state_json(w: &Win) -> J {
-    let s = settings::get();
+    let s = crate::themes::now();
     let active = w.page();
     let url = active.map(|t| t.url.clone()).unwrap_or_default();
     let host = settings::host_of(&url).unwrap_or_default();
@@ -1686,7 +1685,7 @@ fn push_popup(win_id: u32) {
     }) else {
         return;
     };
-    let s = settings::get();
+    let s = crate::themes::now();
     let p = json!({"items": items, "selected": sel, "theme": if s.force_dark_pages { "dark" } else { s.theme.as_str() }, "accent": s.accent});
     if let Some(f) = view.and_then(|v| v.browser()).and_then(|b| b.main_frame()) {
         call_page(&f, "popup", p);
@@ -2427,6 +2426,24 @@ pub fn theme_changed() {
     }
 }
 
+/// A living theme moved on. An open menu stays open; it has the new colour the next time.
+pub fn recolour() {
+    for id in window_ids() {
+        if !menu_open(id) && !crate::cmdbar::is_open(id) && !ext_popup_open(id) {
+            drop_overlays(id);
+            on_ui_delayed(1000, move || warm_overlays(id));
+        }
+        mark_dirty(id);
+    }
+}
+
+pub fn icon_changed() {
+    for w in window_ids().into_iter().filter_map(|id| win(id, |w| w.window.clone()).flatten()) {
+        set_icon(&w);
+    }
+    crate::icons::apply_to_shortcuts();
+}
+
 pub fn close_window(win_id: u32) {
     if let Some(w) = win(win_id, |w| w.window.clone()).flatten() {
         w.close();
@@ -3102,7 +3119,7 @@ fn show_menu(win_id: u32, b: MenuBuilder, x: i32, y: i32, anchor: MenuAnchorPosi
 fn push_menu(win_id: u32) {
     let Some((items, view, kind)) = win(win_id, |w| (w.menu_json.clone(), w.menu.as_ref().map(|m| m.0.clone()), w.kind)) else { return };
     let (Some(items), Some(view)) = (items, view) else { return };
-    let s = settings::get();
+    let s = crate::themes::now();
     let kind = match kind { Kind::Normal => "normal", Kind::Incognito => "incognito", Kind::Tor => "tor" };
     let mut p = items;
     p["theme"] = json!(if s.force_dark_pages { "dark" } else { s.theme.as_str() });

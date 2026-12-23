@@ -599,7 +599,7 @@ pub(super) fn push(win_id: u32) {
     if new_icon {
         save();
     }
-    let s = settings::get();
+    let s = crate::themes::now();
     let (url, title, loading, back) = page.unwrap_or_default();
     let sites: Vec<J> = saved(|s| {
         s.sites

@@ -24,6 +24,8 @@ pub mod net;
 pub mod otp;
 pub mod pair;
 pub mod phone;
+pub mod supporter;
+pub mod icons;
 pub mod alias;
 pub mod offline;
 pub mod restore;

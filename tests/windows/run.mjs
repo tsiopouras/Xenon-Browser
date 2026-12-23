@@ -96,7 +96,7 @@ await part('Install', async () => {
   const t = Date.now(), r = spawnSync(setup, ['/S'], {timeout: 600000});
   say(`   took ${Math.round((Date.now() - t) / 1000)} s`);
   ck('setup ends well', r.status, 0); ck('program is there', fs.existsSync(EXE));
-  const v = ps(`(Get-Item '${EXE}').VersionInfo | % { "$($_.ProductName)|$($_.ProductVersion)" }`); say('   ' + v); ck('version on the program', /^Xenon\|1\.8\.0/.test(v));
+  const v = ps(`(Get-Item '${EXE}').VersionInfo | % { "$($_.ProductName)|$($_.ProductVersion)" }`); say('   ' + v); ck('version on the program', /^Xenon\|1\.9\.0/.test(v));
   ck('start menu and desktop', [fs.existsSync(path.join(APPDATA, 'Microsoft/Windows/Start Menu/Programs/Xenon.lnk')), fs.existsSync(path.join(USERPROFILE, 'Desktop/Xenon.lnk'))], [true, true]);
   ck('listed in installed apps', ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Xenon').DisplayVersion"), '1.8.0');
   ck('registered as a browser', !!ps("(Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications').Xenon"));
@@ -166,6 +166,19 @@ await part('Phone, leaks, music: the real services', async () => {
   await on('vault_create', {master: 'correct horse 9'}); await sleep(3000); await on('vault_save', {id: 0, origin: 'https://a.test/', username: 'a', password: 'password', note: ''}); await on('vault_save', {id: 0, origin: 'https://b.test/', username: 'b', password: 'xT9$kqLm2!vRz7#pWd4', note: ''});
   const l = await on('vault_leaks'); say('   ' + JSON.stringify(l)); ck('Have I Been Pwned knows "password", not the random one', [l.length, l[0]?.times > 1000000], [1, true]);
   const m = await on('music_search', {q: ''}), n = await on('music_search', {q: 'lofi'}); say('   ' + JSON.stringify(n).slice(0, 300)); ck('Audius: popular and search', [JSON.stringify(m).length > 500, JSON.stringify(n).length > 500], [true, true]);
+});
+
+await part('Supporter pack', async () => {
+  // This key is for builds with the feature "test-key" only: in one that people get, it must open nothing.
+  await go('xenon://settings'); const on = (n, o = {}) => ev('xenon://settings', `fetch('/api/${n}',{method:'POST',body:JSON.stringify(${JSON.stringify(o)})}).then(r=>r.json())`);
+  const r = await on('action/supporter_key', {key: 'XENON-AAAAAKQ7TZVAKI3LYKR6QQEGJRWCXBOT4SL5B2EK4DZBGJ4ADXCPKCGBUXEPSQKEUS4UTEYTR25GTW5HYM6ADBDO5BWLVLTZNBAKTZP6AZDQ4'}); say('   ' + JSON.stringify(r));
+  const icon = () => ps(`$s=New-Object -ComObject WScript.Shell; (@('${path.join(USERPROFILE, 'Desktop/Xenon.lnk')}','${path.join(APPDATA, 'Microsoft/Windows/Start Menu/Programs/Xenon.lnk')}') | % { $l=$s.CreateShortcut($_); "$($l.IconLocation)|$($l.TargetPath)" }) -join ';'`);
+  if (r.error) { say('   a build for people'); ck('the test key opens nothing', [/not valid/.test(r.error), !!(await on('settings', {app_icon: 'neon'})).error], [true, true]); return; }
+  say('   a TEST build, not for people'); const before = icon(); say('   ' + before);
+  await on('settings', {app_icon: 'neon', living: 'day', start_scene: 'aurora', clock_style: 'thin', start_clock: true}); await sleep(4000);
+  const now = icon(); say('   ' + now); ck('both shortcuts have the icon', (now.match(/icon-neon\.ico,0/g) || []).length, 2); ck('and still start Xenon', (now.match(/Xenon\.exe/gi) || []).length, 2); ck('the icon file is there', fs.existsSync(path.join(DATA, 'icon-neon.ico')));
+  await go('xenon://start'); await sleep(1500); await shot('17a-pack'); ps('(New-Object -ComObject Shell.Application).MinimizeAll()'); await sleep(2000); await shot('17b-desktop'); ps('(New-Object -ComObject Shell.Application).UndoMinimizeAll()'); await sleep(1500);
+  await go('xenon://settings'); await on('settings', {app_icon: '', living: '', start_scene: '', clock_style: ''}); await sleep(3000); ck('back to its own', /neon/.test(icon()), false);
 });
 
 await part('Tor', async () => {

@@ -283,6 +283,7 @@ wrap_browser_process_handler! {
             on_ui_delayed(20_000, || crate::pages::update_filter_lists(false));
             on_ui_delayed(60_000, shell::unload_idle_tabs);
             crate::focus::watch();
+            crate::themes::living();
             std::thread::spawn(crate::phone::start);
             on_ui_delayed(60_000, shell::usage::watch_limit);
             on_ui_delayed(30_000, crate::update::auto);

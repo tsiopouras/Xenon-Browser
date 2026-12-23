@@ -24,6 +24,13 @@ pub struct Settings {
     /// The window's colour ("#rrggbb" or empty), and a number that changes with the start page's picture (0 = none).
     pub tint: String,
     pub start_picture: u64,
+    /// The supporter pack (supporter.rs): a living theme ("day", "music"), the start page's scene, clock and layout, the icon.
+    pub supporter_key: String,
+    pub living: String,
+    pub start_scene: String,
+    pub clock_style: String,
+    pub start_layout: String,
+    pub app_icon: String,
     pub start_top_sites: bool,
     pub start_bookmarks: bool,
     /// "system" | "light" | "dark"
@@ -157,6 +164,12 @@ impl Default for Settings {
             start_clock: true,
             tint: String::new(),
             start_picture: 0,
+            supporter_key: String::new(),
+            living: String::new(),
+            start_scene: String::new(),
+            clock_style: String::new(),
+            start_layout: String::new(),
+            app_icon: String::new(),
             start_top_sites: true,
             start_bookmarks: false,
             theme: "system".into(),
@@ -302,10 +315,8 @@ static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 
 pub fn init(profile_root: &Path) {
     let path = profile_root.join("xenon.json");
-    let settings = std::fs::read(&path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let mut settings = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    crate::supporter::check(&mut settings);
     let _ = STORE.set(Mutex::new(Store { path, settings }));
 }
 
@@ -363,7 +374,7 @@ pub fn patch(json: &serde_json::Value) -> Result<Settings, String> {
     let mut current = serde_json::to_value(get()).map_err(|e| e.to_string())?;
     let obj = json.as_object().ok_or("expected object")?;
     for (k, v) in obj {
-        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites" | "accounts" | "accounts_removed" | "restyle") {
+        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites" | "accounts" | "accounts_removed" | "restyle" | "supporter_key") {
             continue;
         }
         let slot = current.get_mut(k).ok_or(format!("unknown setting {k}"))?;
@@ -372,7 +383,10 @@ pub fn patch(json: &serde_json::Value) -> Result<Settings, String> {
         }
         *slot = v.clone();
     }
-    let new: Settings = serde_json::from_value(current).map_err(|e| e.to_string())?;
+    let mut new: Settings = serde_json::from_value(current).map_err(|e| e.to_string())?;
+    if crate::supporter::check(&mut new) {
+        return Err("This is part of the supporter pack.".into());
+    }
     Ok(update(|s| *s = new))
 }
 

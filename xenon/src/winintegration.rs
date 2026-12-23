@@ -252,6 +252,93 @@ pub fn show_in_folder(p: &Path) -> Result<(), String> {
     imp::shell("open", "explorer.exe", &format!("/select,\"{}\"", p.display()))
 }
 
+/// Minutes since midnight, here.
+pub fn minute_of_day() -> u32 {
+    #[cfg(windows)]
+    {
+        // SAFETY: fills a plain struct.
+        let t = unsafe {
+            let mut t = std::mem::zeroed();
+            windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+            t
+        };
+        u32::from(t.wHour) * 60 + u32::from(t.wMinute)
+    }
+    #[cfg(not(windows))]
+    {
+        // SAFETY: both fill or read plain values that outlive the calls.
+        let t = unsafe {
+            let (now, mut t) = (libc::time(std::ptr::null_mut()), std::mem::zeroed());
+            libc::localtime_r(&now, &mut t);
+            t
+        };
+        (t.tm_hour * 60 + t.tm_min) as u32
+    }
+}
+
+/// Give Xenon's own shortcuts this icon, or the program's with None. Only shortcuts that are there and start this program.
+#[cfg(windows)]
+pub fn shortcut_icons(icon: Option<&Path>) {
+    use std::ffi::c_void;
+    use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHGetKnownFolderPath};
+    use windows_sys::core::{GUID, HRESULT};
+    const SHELL_LINK: GUID = GUID::from_u128(0x00021401_0000_0000_c000_000000000046);
+    const I_SHELL_LINK_W: GUID = GUID::from_u128(0x000214f9_0000_0000_c000_000000000046);
+    const I_PERSIST_FILE: GUID = GUID::from_u128(0x0000010b_0000_0000_c000_000000000046);
+    type Object = *mut c_void;
+    // windows-sys has no COM interfaces: the methods used here, by their place in the documented tables.
+    unsafe fn method(o: Object, i: usize) -> *const c_void {
+        unsafe { *(*(o as *const *const *const c_void)).add(i) }
+    }
+    let wide = |p: &Path| p.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut files = vec![];
+    if let Some(roaming) = std::env::var_os("APPDATA").map(std::path::PathBuf::from) {
+        files.push(roaming.join("Microsoft\\Windows\\Start Menu\\Programs\\Xenon.lnk"));
+        files.push(roaming.join("Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\\Xenon.lnk"));
+    }
+    // SAFETY: COM calls as documented, on objects released right after; every string ends with 0 and outlives its call.
+    unsafe {
+        // OneDrive can have moved the desktop.
+        let mut desktop = std::ptr::null_mut();
+        if SHGetKnownFolderPath(&FOLDERID_Desktop, 0, std::ptr::null_mut(), &mut desktop) >= 0 {
+            let n = (0..).take_while(|&i| *desktop.add(i) != 0).count();
+            files.push(Path::new(&String::from_utf16_lossy(std::slice::from_raw_parts(desktop, n))).join("Xenon.lnk"));
+        }
+        CoTaskMemFree(desktop as _);
+        let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) >= 0;
+        for f in files.iter().filter(|f| f.exists()) {
+            let (mut link, mut file): (Object, Object) = (std::ptr::null_mut(), std::ptr::null_mut());
+            if CoCreateInstance(&SHELL_LINK, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &I_SHELL_LINK_W, &mut link) < 0 {
+                continue;
+            }
+            let release = |o: Object| std::mem::transmute::<_, unsafe extern "system" fn(Object) -> u32>(method(o, 2))(o);
+            let query: unsafe extern "system" fn(Object, *const GUID, *mut Object) -> HRESULT = std::mem::transmute(method(link, 0));
+            if query(link, &I_PERSIST_FILE, &mut file) >= 0 {
+                let load: unsafe extern "system" fn(Object, *const u16, u32) -> HRESULT = std::mem::transmute(method(file, 5));
+                let save: unsafe extern "system" fn(Object, *const u16, i32) -> HRESULT = std::mem::transmute(method(file, 6));
+                let path: unsafe extern "system" fn(Object, *mut u16, i32, *mut c_void, u32) -> HRESULT = std::mem::transmute(method(link, 3));
+                let set_icon: unsafe extern "system" fn(Object, *const u16, i32) -> HRESULT = std::mem::transmute(method(link, 17));
+                let mut target = [0u16; 1024];
+                if load(file, wide(f).as_ptr(), 2 /* STGM_READWRITE */) >= 0 && path(link, target.as_mut_ptr(), target.len() as i32, std::ptr::null_mut(), 0) >= 0 {
+                    let target = String::from_utf16_lossy(target.split(|c| *c == 0).next().unwrap_or(&[]));
+                    if target.eq_ignore_ascii_case(&exe.to_string_lossy()) {
+                        set_icon(link, wide(icon.unwrap_or(&exe)).as_ptr(), 0);
+                        save(file, std::ptr::null(), 1);
+                    }
+                }
+                release(file);
+            }
+            release(link);
+        }
+        if com {
+            CoUninitialize();
+        }
+        SHChangeNotify(SHCNE_ASSOCCHANGED as _, SHCNF_IDLIST, std::ptr::null(), std::ptr::null());
+    }
+}
+
 /// Windows' "app mode" is dark (Settings › Personalization › Colors).
 pub fn system_dark() -> bool {
     #[cfg(windows)]

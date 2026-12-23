@@ -5,6 +5,7 @@
 <title>New tab</title>
 <link rel="icon" href="/assets/logo.svg">
 <link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/scenes.css">
 <style>
 body{display:flex;flex-direction:column;align-items:center}
 main{width:min(620px,92vw);margin-top:22vh;display:flex;flex-direction:column;align-items:center;gap:22px}
@@ -30,10 +31,23 @@ form{width:100%}
 .focus b{color:var(--accent);font-weight:650;min-width:3.2em;text-align:right}
 .corner{position:fixed;top:14px;right:18px;font-size:13px;color:var(--muted)}
 /* With a picture behind: light text, and a veil so that it can be read on any picture. */
-.pic{background:linear-gradient(#0005,#0003 40%,#0005),var(--pic) center/cover fixed!important;color:#fff;--fg:#fff;--muted:#fffc;--hover:#fff3;color-scheme:dark}
+.pic:not(.moving){background:linear-gradient(#0005,#0003 40%,#0005),var(--pic) center/cover fixed!important}
+.moving{background:none!important}.moving .scene{position:fixed}
+.pic{color:#fff;--fg:#fff;--muted:#fffc;--hover:#fff3;color-scheme:dark}
 .pic .clock,.pic .brand,.pic .tile span,.pic .marks a,.pic .corner,.pic .focus{text-shadow:0 1px 10px #0009}
 .pic #q{background:#ffffffeb;color:#16171c;border-color:transparent}.pic #q::placeholder{color:#5e6170}
 .pic .focus b{color:#fff}.pic .mono{color:#fff;backdrop-filter:blur(8px)}
+/* The supporter pack's clocks and layouts. */
+.c-thin{font-weight:200;font-size:84px;letter-spacing:-.05em}
+.c-outline{font-size:96px;font-weight:800;color:transparent!important;-webkit-text-stroke:1.5px var(--fg);text-shadow:none!important}
+.c-serif{font:400 84px/1 Georgia,"Times New Roman",serif;letter-spacing:-.03em}
+.c-stacked{font-size:120px;font-weight:800;line-height:.82;white-space:pre;text-align:center}
+.c-words{font-size:40px;font-weight:600;letter-spacing:-.03em;line-height:1.15;text-align:center}
+.l-left main{align-items:flex-start;margin-left:8vw;margin-right:auto}
+.l-left .marks{justify-content:flex-start}.l-left .clock{text-align:left}
+.l-corner #clock{position:fixed;left:40px;bottom:36px;text-align:left}
+.l-giant main{margin-top:14vh}
+.l-giant #clock{font-size:min(23vw,34vh);white-space:nowrap}.l-giant .c-stacked{white-space:pre!important}.l-giant .c-words{font-size:min(8vw,12vh)}.l-giant .c-stacked{font-size:min(20vw,24vh)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -58,9 +72,17 @@ document.getElementById('f').onsubmit = e => {
   if (looksLikeUrl(q)) return api('action/go', {text: q}); // as in the address bar
   location.href = looksLikeUrl(q) ? (/^[a-z][a-z0-9+.-]*:\/\//i.test(q) ? q : 'https://' + q) : searchUrl.replace('%s', encodeURIComponent(q));
 };
+let clockStyle = '', startLayout = '';
+function inWords(h, m) {
+  const N = 'twelve one two three four five six seven eight nine ten eleven'.split(' '), M = {5: 'five', 10: 'ten', 15: 'quarter', 20: 'twenty', 25: 'twenty-five', 30: 'half'};
+  m = Math.round(m / 5) * 5; if (m === 60) { m = 0; h++; }
+  if (!m) return h % 24 === 0 ? 'midnight' : h === 12 ? 'noon' : N[h % 12] + ' o’clock';
+  return m <= 30 ? `${M[m]} past ${N[h % 12]}` : `${M[60 - m]} to ${N[(h + 1) % 12]}`;
+}
 function tickClock() {
   const el = document.getElementById('clock'), d = new Date();
-  el.textContent = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  const time = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  el.textContent = clockStyle === 'words' ? inWords(d.getHours(), d.getMinutes()) : clockStyle === 'stacked' ? time.replace(/\D*(\d+)\D+(\d+).*/, '$1\n$2') : startLayout === 'giant' ? time.replace(/\s*[ap]\.?m\.?$/i, '') : time;
   setTimeout(tickClock, 60000 - d.getSeconds() * 1000 - d.getMilliseconds() + 20);
 }
 // Focus mode: one quiet button that turns into a choice of lengths, then into the time that is left.
@@ -87,8 +109,17 @@ api('state').then(st => {
   if (s.accent) document.documentElement.style.setProperty('--accent', s.accent);
   searchUrl = st.search_url;
   if (st.private) { document.querySelector('.brand').insertAdjacentHTML('beforeend', '<span style="font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--hover);color:var(--muted);margin-left:6px">Private</span>'); }
+  if (s.clock_style) document.getElementById('clock').classList.add('c-' + (clockStyle = s.clock_style));
+  if (s.start_layout) document.body.classList.add('l-' + (startLayout = s.start_layout));
   if (s.start_clock) { document.getElementById('clock').hidden = false; tickClock(); }
-  if (s.start_picture) { document.body.style.setProperty('--pic', `url(/assets/start-picture?${s.start_picture})`); document.body.classList.add('pic'); }
+  if (s.start_scene) {
+    document.body.prepend(el('div', {className: 'scene ' + s.start_scene, ariaHidden: 'true'}, el('i'), el('i'), el('i')));
+    document.body.classList.add('pic', 'moving');
+    // A tab left open does not keep the graphics card busy.
+    let rest; const wake = () => { document.body.classList.remove('still'); clearTimeout(rest); rest = setTimeout(() => document.body.classList.add('still'), 60000); };
+    for (const e of ['pointermove', 'keydown', 'visibilitychange']) addEventListener(e, wake, {passive: true}); wake();
+    if (s.reduced_motion) document.documentElement.classList.add('reduced');
+  } else if (s.start_picture) { document.body.style.setProperty('--pic', `url(/assets/start-picture?${s.start_picture})`); document.body.classList.add('pic'); }
   focusRow(s.focus_until, s.focus_minutes);
   // The site's own icon (only sites you have visited), the letter until it loads or if it has none.
   const siteIcon = t => {

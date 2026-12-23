@@ -28,6 +28,7 @@ const MARKS: &str = include_str!("../pages/marks.html");
 const EXTENSIONS: &str = include_str!("../pages/extensions.html");
 const START: &str = include_str!("../pages/start.html");
 const SETTINGS: &str = include_str!("../pages/settings.html");
+const SCENES: &str = include_str!("../pages/scenes.css");
 const MUSIC: &str = include_str!("../pages/music.html");
 const WELCOME: &str = include_str!("../pages/welcome.html");
 const TOR: &str = include_str!("../pages/tor.html");
@@ -92,15 +93,19 @@ fn error(status: i32, msg: &str) -> Reply {
 /// Assets and the API live under every page's own host (same origin, so no CORS needed).
 fn static_route(host: &str, path: &str) -> Option<Reply> {
     Some(match (host, path) {
-        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: format!("{STYLE}\n{}", crate::themes::css(&settings::get())).into_bytes(), favicons: false, ext: false },
+        (_, "assets/style.css") => Reply { status: 200, mime: "text/css", body: format!("{STYLE}\n{}", crate::themes::css(&crate::themes::now())).into_bytes(), favicons: false, ext: false },
         // For the pages of the window, which have their styles inside.
-        (_, "assets/theme.css") => Reply { status: 200, mime: "text/css", body: crate::themes::css(&settings::get()).into_bytes(), favicons: false, ext: false },
+        (_, "assets/theme.css") => Reply { status: 200, mime: "text/css", body: crate::themes::css(&crate::themes::now()).into_bytes(), favicons: false, ext: false },
         (_, "assets/start-picture") => {
             let (mime, body) = crate::themes::picture()?;
             Reply { status: 200, mime, body, favicons: false, ext: false }
         }
         (_, "assets/dialogs.js") => Reply { status: 200, mime: "text/javascript", body: DIALOGS.as_bytes().to_vec(), favicons: false, ext: false },
         (_, "assets/live.js") => Reply { status: 200, mime: "text/javascript", body: LIVE.as_bytes().to_vec(), favicons: false, ext: false },
+        (_, "assets/scenes.css") => Reply { status: 200, mime: "text/css", body: SCENES.as_bytes().to_vec(), favicons: false, ext: false },
+        (_, p) if p.starts_with("assets/icon/") => Reply { status: 200, mime: "image/png", body: crate::icons::png(&p[12..])?.to_vec(), favicons: false, ext: false },
+        (_, "assets/xenon.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false, ext: false },
+        (_, "assets/logo.svg") if !settings::get().app_icon.is_empty() => Reply { status: 200, mime: "image/png", body: crate::icons::current().to_vec(), favicons: false, ext: false },
         (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false, ext: false },
         ("ui", "") => Reply { favicons: true, ..page(UI) },
         ("ui", "popup") => Reply { favicons: true, ..page(POPUP) },
@@ -298,7 +303,9 @@ fn state(browser_id: i32) -> J {
     let shortcut_rows: Vec<J> = shortcuts::effective(&s.shortcuts).into_iter().map(|(k, a)| json!({ "keys": k, "action": a, "label": shortcuts::label(&a) })).collect();
     let actions: Vec<J> = shortcuts::ACTIONS.iter().map(|(id, l)| json!({ "id": id, "label": l })).collect();
     let bar: Vec<J> = if private { vec![] } else { store::bookmarks_read(|b| b.roots[0].children.iter().filter(|c| c.url.is_some()).take(12).map(|c| json!({"name": c.title, "url": c.url})).collect()) };
+    let number = crate::supporter::number(&std::mem::take(&mut s.supporter_key)); // pages need not know the key
     json!({
+        "supporter": { "number": number, "shop": crate::supporter::SHOP, "scenes": crate::supporter::SCENES, "clocks": crate::supporter::CLOCKS, "layouts": crate::supporter::LAYOUTS, "icons": crate::icons::NAMES },
         "private": private,
         "translate": crate::translate::settings_json(),
         "settings": s,
@@ -333,6 +340,7 @@ pub fn after_settings_change(old: &settings::Settings, new: &settings::Settings)
     }
     crate::gestures::changed(old, new);
     let tint = old.tint != new.tint;
+    let (living, icon) = (old.living != new.living, old.app_icon != new.app_icon);
     let _ = on_ui_sync(move || {
         for (ctx, kind) in shell::contexts() {
             if kind == shell::Kind::Normal {
@@ -342,6 +350,12 @@ pub fn after_settings_change(old: &settings::Settings, new: &settings::Settings)
         }
         if tint {
             shell::theme_changed();
+        }
+        if living {
+            crate::themes::living();
+        }
+        if icon {
+            shell::icon_changed();
         }
         shell::refresh_all();
         shell::usage::watch_limit();
@@ -745,6 +759,19 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         }
         "music_connect" => return crate::music::connect(arg["code"].as_str()),
         "music_search" => return if s("from") == "youtube" { crate::music::youtube(&s("q")) } else { crate::music::audius(&s("q")) },
+        "supporter_key" => {
+            let key = s("key");
+            if !key.trim().is_empty() && crate::supporter::number(&key).is_none() {
+                return Err("This key is not valid. Copy all of it, from XENON- to the end.".into());
+            }
+            let old = settings::get();
+            let new = settings::update(|s| {
+                s.supporter_key = key.split_whitespace().collect();
+                crate::supporter::check(s);
+            });
+            after_settings_change(&old, &new);
+        }
+        "song_colour" => crate::themes::song(arg["colour"].as_str()),
         "phone_pair" => {
             let link = crate::phone::pair()?;
             let (size, path) = shell::qr_path(&link).ok_or("The code could not be drawn.")?;
@@ -844,6 +871,11 @@ fn api(path: &str, method: &str, body: &[u8], browser_id: i32) -> Reply {
         "music/audio" => match crate::music::audio(arg["id"].as_str().unwrap_or("")) {
             Ok((mime, body)) => Reply { status: 200, mime, body, favicons: false, ext: false },
             Err(e) => json_reply(json!({ "error": e })),
+        },
+        // The picture of a song, for its colour: a page may not look into pictures of other sites.
+        "music/cover" => match arg["url"].as_str().filter(|u| u.starts_with("https://")).map(|u| crate::net::bytes("GET", u, &[], None)) {
+            Some(Ok((200, body))) => Reply { status: 200, mime: "application/octet-stream", body, favicons: false, ext: false },
+            _ => error(404, "no picture"),
         },
         "shot_about" => json_reply(crate::capture::about()),
         "ui" => {

@@ -75,6 +75,19 @@ async function play(i) {
 play.n = 0;
 const go = by => play((at + by + queue.length) % queue.length), toggle = () => au.paused ? au.play() : au.pause();
 au.onplay = au.onpause = () => { $('pp').innerHTML = au.paused ? PLAY : PAUSE; $('pp').ariaLabel = au.paused ? 'Play' : 'Pause'; }; au.onpause();
+// For the living theme: the strongest colour of the song's picture, while it plays.
+async function colour() {
+  const s = queue[at], my = ++colour.n; let c = '';
+  if (s?.image && !au.paused) try {
+    const r = await fetch('/api/music/cover', {method: 'POST', body: JSON.stringify({url: s.image})}), g = new OffscreenCanvas(24, 24).getContext('2d');
+    g.drawImage(await createImageBitmap(await r.blob()), 0, 0, 24, 24);
+    const d = g.getImageData(0, 0, 24, 24).data, sum = [0, 0, 0]; let all = 0;
+    for (let i = 0; i < d.length; i += 4) { const p = [d[i], d[i + 1], d[i + 2]], w = (Math.max(...p) - Math.min(...p)) ** 2 + 1; p.forEach((v, k) => sum[k] += v * w); all += w; }
+    c = '#' + sum.map(v => Math.round(v / all).toString(16).padStart(2, '0')).join('');
+  } catch {}
+  if (my === colour.n) api('action/song_colour', {colour: c});
+}
+colour.n = 0; au.addEventListener('playing', colour); au.addEventListener('pause', () => setTimeout(() => au.paused && colour(), 1500));
 au.onended = () => at + 1 < queue.length && play(at + 1);
 au.ontimeupdate = () => { if (!$('bar').matches(':active')) $('bar').value = au.duration ? au.currentTime / au.duration * 1000 : 0; $('t0').textContent = clock(au.currentTime); $('t1').textContent = clock(au.duration); };
 $('bar').onchange = () => { if (au.duration) au.currentTime = $('bar').value / 1000 * au.duration; };

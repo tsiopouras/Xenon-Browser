@@ -1,0 +1,37 @@
+/* The supporter pack's moving start pages. Only whole layers move (transform, opacity), which the graphics card does alone.
+   Each is <div class="scene name"><i></i><i></i><i></i></div>, on the start page and small in Settings. */
+.scene{position:absolute;inset:0;overflow:hidden;contain:strict;z-index:-1}
+.scene i{position:absolute;display:block;will-change:transform}
+.still .scene i{animation-play-state:paused}
+.aurora{background:linear-gradient(#070b1d,#0c1a2e 60%,#0a2030)}
+.aurora i{width:90%;height:75%;border-radius:50%;opacity:.75;mix-blend-mode:screen}
+.aurora i:nth-child(1){left:-15%;top:-25%;background:radial-gradient(closest-side,#1fd6a0a6,transparent);animation:aurora 26s ease-in-out infinite alternate}
+.aurora i:nth-child(2){left:25%;top:-35%;background:radial-gradient(closest-side,#7b5cf5b3,transparent);animation:aurora 34s ease-in-out -9s infinite alternate-reverse}
+.aurora i:nth-child(3){left:5%;top:35%;background:radial-gradient(closest-side,#1a7fd699,transparent);animation:aurora 42s ease-in-out -20s infinite alternate}
+@keyframes aurora{from{transform:translate(-8%,-4%) rotate(-8deg) scale(1)}to{transform:translate(28%,12%) rotate(10deg) scale(1.25)}}
+.waves{background:linear-gradient(#123a63,#1c5d8a 55%,#2a86a8)}
+.waves i{left:0;bottom:0;width:200%;height:46%;background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1200 200%22 preserveAspectRatio=%22none%22%3E%3Cpath fill=%22%230f4a73%22 d=%22M0 70c200-90 400 90 600 0s400-90 600 0v130H0z%22/%3E%3C/svg%3E") 0 0/50% 100%;animation:wave 38s linear infinite}
+.waves i:nth-child(2){height:34%;background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1200 200%22 preserveAspectRatio=%22none%22%3E%3Cpath fill=%22%230c3a5e%22 d=%22M0 70c200-90 400 90 600 0s400-90 600 0v130H0z%22/%3E%3C/svg%3E");animation-duration:27s;animation-direction:reverse}
+.waves i:nth-child(3){height:22%;background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1200 200%22 preserveAspectRatio=%22none%22%3E%3Cpath fill=%22%23082a47%22 d=%22M0 70c200-90 400 90 600 0s400-90 600 0v130H0z%22/%3E%3C/svg%3E");animation-duration:19s}
+@keyframes wave{to{transform:translateX(-50%)}}
+.stars{background:radial-gradient(120% 90% at 50% 110%,#2b2259,#0d0b1f 60%,#070611)}
+.stars i{inset:-300px 0 0 0;background:radial-gradient(circle at 171px 83px,#cfd6ff 0 1.3px,transparent 1.6px),radial-gradient(circle at 43px 280px,#fff 0 1px,transparent 2.4px),radial-gradient(circle at 35px 265px,#fff 0 0.7px,transparent 1.6px),radial-gradient(circle at 228px 220px,#fff 0 0.7px,transparent 1.6px),radial-gradient(circle at 288px 223px,#fff 0 1.3px,transparent 1.6px),radial-gradient(circle at 120px 37px,#ffe9cf 0 1.3px,transparent 2px),radial-gradient(circle at 31px 119px,#fff 0 1.3px,transparent 1.6px),radial-gradient(circle at 154px 220px,#fff 0 1.3px,transparent 1.6px),radial-gradient(circle at 298px 163px,#ffe9cf 0 1.3px,transparent 1.6px),radial-gradient(circle at 58px 102px,#cfd6ff 0 0.7px,transparent 2.4px),radial-gradient(circle at 370px 38px,#ffe9cf 0 0.7px,transparent 2.4px),radial-gradient(circle at 111px 260px,#ffe9cf 0 1.3px,transparent 2px),radial-gradient(circle at 166px 244px,#ffe9cf 0 1px,transparent 2px),radial-gradient(circle at 159px 133px,#fff 0 1.3px,transparent 1.6px),radial-gradient(circle at 47px 159px,#ffe9cf 0 1px,transparent 2px),radial-gradient(circle at 379px 235px,#cfd6ff 0 1.3px,transparent 1.6px) 0 0/400px 300px;animation:drift 160s linear infinite}
+.stars i:nth-child(2){opacity:.6;background-size:270px 300px;animation-duration:260s}
+.stars i:nth-child(3){background:radial-gradient(circle at 126px 268px,#fff 0 1.4px,transparent 2px),radial-gradient(circle at 161px 256px,#fff 0 1.4px,transparent 2.4px),radial-gradient(circle at 85px 291px,#fff 0 1.8px,transparent 2.4px),radial-gradient(circle at 364px 260px,#fff 0 1.4px,transparent 1.6px),radial-gradient(circle at 282px 248px,#fff 0 1.4px,transparent 2.4px) 0 0/700px 300px;animation:drift 110s linear infinite,twinkle 5s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translateY(300px)}}
+@keyframes twinkle{from{opacity:.25}}
+.dawn{background:linear-gradient(#2c2a5a,#b0587f 48%,#f2a266 72%,#f7cf8d)}
+.dawn i:nth-child(1){left:50%;top:48%;width:46vmin;height:46vmin;margin-left:-23vmin;border-radius:50%;background:radial-gradient(closest-side,#fff3cf 0 38%,#ffd98a66 42%,transparent);animation:sun 24s ease-in-out infinite alternate}
+.dawn i:nth-child(2){left:-10%;right:-10%;bottom:0;height:30%;background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1200 200%22 preserveAspectRatio=%22none%22%3E%3Cpath fill=%22%235c3560%22 d=%22M0 70c200-90 400 90 600 0s400-90 600 0v130H0z%22/%3E%3C/svg%3E") 0 0/70% 100%}
+.dawn i:nth-child(3){left:-10%;right:-10%;bottom:0;height:19%;background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1200 200%22 preserveAspectRatio=%22none%22%3E%3Cpath fill=%22%2333203f%22 d=%22M0 70c200-90 400 90 600 0s400-90 600 0v130H0z%22/%3E%3C/svg%3E") 40% 0/95% 100%}
+@keyframes sun{from{transform:translateY(9%) scale(.96)}to{transform:translateY(-7%) scale(1.05)}}
+.embers{background:radial-gradient(110% 80% at 50% 112%,#8a2f12,#34110d 55%,#130808)}
+.embers i{inset:0 0 -400px 0;background:radial-gradient(circle at 365px 164px,#ffd99a 0 2px,transparent 2.4px),radial-gradient(circle at 426px 234px,#ff7a3d 0 2px,transparent 2px),radial-gradient(circle at 460px 348px,#ff7a3d 0 1px,transparent 2px),radial-gradient(circle at 187px 92px,#ffd99a 0 1px,transparent 2px),radial-gradient(circle at 36px 117px,#ff7a3d 0 1px,transparent 2.4px),radial-gradient(circle at 132px 209px,#ff7a3d 0 1.5px,transparent 1.6px),radial-gradient(circle at 91px 235px,#ff7a3d 0 2px,transparent 2px) 0 0/520px 400px;animation:rise 30s linear infinite}
+.embers i:nth-child(2){opacity:.65;background-size:380px 400px;animation-duration:46s}
+.embers i:nth-child(3){opacity:.4;background-size:260px 400px;animation-duration:70s}
+@keyframes rise{to{transform:translateY(-400px)}}
+.snow{background:linear-gradient(#34455f,#5d7390 60%,#8fa3ba)}
+.snow i{inset:-400px 0 0 0;background:radial-gradient(circle at 76px 226px,#eef4ff 0 2.4px,transparent 2px),radial-gradient(circle at 189px 355px,#eef4ff 0 1.2px,transparent 1.6px),radial-gradient(circle at 48px 96px,#fff 0 1.2px,transparent 2.4px),radial-gradient(circle at 125px 12px,#eef4ff 0 2.4px,transparent 1.6px),radial-gradient(circle at 140px 150px,#fff 0 1.2px,transparent 2px),radial-gradient(circle at 279px 195px,#eef4ff 0 1.2px,transparent 2.4px),radial-gradient(circle at 269px 322px,#fff 0 1.8px,transparent 2.4px),radial-gradient(circle at 414px 292px,#eef4ff 0 1.8px,transparent 2px),radial-gradient(circle at 207px 59px,#eef4ff 0 2.4px,transparent 2px),radial-gradient(circle at 37px 103px,#fff 0 1.2px,transparent 2px),radial-gradient(circle at 89px 62px,#eef4ff 0 2.4px,transparent 1.6px),radial-gradient(circle at 58px 6px,#fff 0 2.4px,transparent 1.6px) 0 0/440px 400px;animation:fall 34s linear infinite}
+.snow i:nth-child(2){opacity:.7;background-size:300px 400px;animation-duration:52s}
+.snow i:nth-child(3){opacity:.45;background-size:210px 400px;animation-duration:80s}
+@keyframes fall{to{transform:translate(0,400px)}}

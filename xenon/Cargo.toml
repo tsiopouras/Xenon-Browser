@@ -1,6 +1,6 @@
 [package]
 name = "xenon"
-version = "1.8.0"
+version = "1.9.0"
 edition = "2024"
 description = "Xenon - Everything you need in a browser. Nothing you don't."
 license = "MIT"
@@ -13,6 +13,10 @@ crate-type = ["cdylib", "rlib"]
 name = "xenon"
 path = "src/main.rs"
 
+[features]
+# Accepts the key in the tests instead of real ones. For trying an installer on Windows, never for one that people get.
+test-key = []
+
 [dependencies]
 cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
 serde = { version = "1", features = ["derive"] }
@@ -23,6 +27,7 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = ["al
 zeroize = "1"
 sha1 = "0.10"
 hmac = "0.12"
+ed25519-dalek = { version = "2", default-features = false }
 sha2 = "0.10"
 getrandom = "0.3"
 miniz_oxide = "0.8"
@@ -32,4 +37,4 @@ adblock = { version = "=0.13.9", default-features = false, features = ["embedded
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_JobObjects", "Win32_Security"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_JobObjects", "Win32_System_Com", "Win32_System_SystemInformation", "Win32_Security"] }

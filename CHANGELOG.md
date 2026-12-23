@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0 (not released yet)
+
+* The supporter pack: looks for people who pay for Xenon's development. A window colour that follows the time of day or the song in the
+  Music panel, six moving start pages, five clocks, three layouts, twelve icons, and your number on the About page. Its key is checked on
+  your PC; nothing is sent. Privacy, safety and every other feature stay free.
+
 ## 1.8.0 (2026-12-23)
 
 * Sign-in codes: a login can hold the key for two-step sign-in. Xenon shows the code, copies it and fills it in on the page.

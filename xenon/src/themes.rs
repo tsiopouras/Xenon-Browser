@@ -2,11 +2,13 @@
 //! worked out here from the colour's hue alone, so that text stays readable whatever is chosen. A theme travels as one
 //! small file.
 
-use crate::app::{on_ui_sync, unique_path};
+use crate::app::{on_ui_delayed, on_ui_sync, unique_path};
 use crate::settings::{self, Settings};
 use crate::{shell, store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as J, json};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 const PICTURE: &str = "start-picture";
 /// What a picture may weigh; the settings page makes it fit.
@@ -35,6 +37,93 @@ pub fn css(s: &Settings) -> String {
         mix(0.38, 26, "#17181c"), mix(0.5, 22, "#26282e"), mix(0.42, 22, "#212329"), mix(0.32, 14, "#141518"), mix(0.38, 16, "#1b1c20"), mix(0.48, 20, "#23252a"), mix(0.5, 20, "#2a2c32")
     );
     format!("{root}{{{day}}}\n@media (prefers-color-scheme:dark){{{root}:not([data-theme=light]){{{night}}}}}\n{root}[data-theme=dark]{{{night}}}\n")
+}
+
+/// What a living theme shows right now (window colour), instead of the user's own colours. Never written down.
+static LIVING: Mutex<Option<String>> = Mutex::new(None);
+
+/// The settings, in the colours of this moment.
+pub fn now() -> Settings {
+    let mut s = settings::get();
+    if let Some(c) = LIVING.lock().unwrap().clone() {
+        (s.accent, s.tint) = (readable(&c), c);
+    }
+    s
+}
+
+fn rgb(c: &str) -> [f32; 3] {
+    [1, 3, 5].map(|i| f32::from(u8::from_str_radix(&c[i..i + 2], 16).unwrap_or(0)))
+}
+
+fn mix(a: [f32; 3], b: [f32; 3], part: f32) -> [f32; 3] {
+    [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * part)
+}
+
+fn hex(c: [f32; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0].round() as u8, c[1].round() as u8, c[2].round() as u8)
+}
+
+fn brightness(c: [f32; 3]) -> f32 {
+    let [r, g, b] = c.map(|v| if v <= 10.0 { v / 3294.6 } else { ((v / 255.0 + 0.055) / 1.055).powf(2.4) });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// The same colour, as dark or light as an accent must be: white can be read on it, and it on a dark and a light page.
+fn readable(c: &str) -> String {
+    let c = rgb(c);
+    let to = if brightness(c) > 0.19 { [0.0; 3] } else { [255.0; 3] };
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..12 {
+        let mid = (lo + hi) / 2.0;
+        let far = if to[0] == 0.0 { brightness(mix(c, to, mid)) > 0.19 } else { brightness(mix(c, to, mid)) < 0.19 };
+        if far { lo = mid } else { hi = mid }
+    }
+    hex(mix(c, to, hi))
+}
+
+/// The day in colours: minute, colour. In between, the two are mixed.
+const DAY: [(u32, &str); 10] = [
+    (0, "#3b3f8f"), (330, "#6a4fa8"), (420, "#d9778f"), (540, "#d99a4a"), (720, "#2b8fd0"),
+    (900, "#2fa8a0"), (1080, "#e0793f"), (1200, "#b2559c"), (1320, "#5a4bb5"), (1440, "#3b3f8f"),
+];
+
+fn colour_at(minute: u32) -> String {
+    let i = DAY.iter().rposition(|d| d.0 <= minute).unwrap_or(0).min(DAY.len() - 2);
+    let (a, b) = (DAY[i], DAY[i + 1]);
+    hex(mix(rgb(a.1), rgb(b.1), (minute.min(1440) - a.0) as f32 / (b.0 - a.0) as f32))
+}
+
+fn show_living(c: Option<String>) {
+    let new = c != *LIVING.lock().unwrap();
+    if new {
+        *LIVING.lock().unwrap() = c;
+        shell::recolour();
+    }
+}
+
+/// Which of the clocks below is the current one: changing the setting starts a new one.
+static ROUND: AtomicU32 = AtomicU32::new(0);
+
+/// On the UI thread: at start, and when the setting changes. Goes on by itself while the theme follows the day.
+pub fn living() {
+    let round = ROUND.fetch_add(1, Relaxed) + 1;
+    fn day(round: u32) {
+        if ROUND.load(Relaxed) == round && settings::get().living == "day" {
+            // In steps of ten minutes: nobody sees one, and the window is not drawn anew all the time.
+            show_living(Some(colour_at(crate::winintegration::minute_of_day() / 10 * 10)));
+            on_ui_delayed(60_000, move || day(round));
+        }
+    }
+    show_living(None);
+    day(round);
+}
+
+/// The colour of the song that plays, from the Music panel; None when it stops.
+pub fn song(c: Option<&str>) {
+    if settings::get().living == "music" {
+        let c = c.filter(|c| is_color(c)).map(str::to_string);
+        crate::app::on_ui(move || show_living(c));
+    }
 }
 
 fn picture_type(b: &[u8]) -> Option<&'static str> {
@@ -139,6 +228,16 @@ fn from_base64(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn living_colours() {
+        assert_eq!((colour_at(0), colour_at(720), colour_at(1439).len()), ("#3b3f8f".into(), "#2b8fd0".into(), 7));
+        assert_ne!(colour_at(600), colour_at(610));
+        for c in (0..1440).step_by(10).map(colour_at).chain(["#000000", "#ffffff", "#ffff00", "#101040"].map(String::from)) {
+            let b = brightness(rgb(&readable(&c)));
+            assert!((0.17..0.21).contains(&b), "{c} became {b}");
+        }
+    }
 
     #[test]
     fn base64_there_and_back() {

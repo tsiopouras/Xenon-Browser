@@ -47,12 +47,27 @@ at the cost of regular contact with Google's update servers.
   pack. It learns which language pair you asked for and your IP address, not the page. No cookies are sent.
 * `clients2.google.com` (and Google's download servers it redirects to), only when you install an extension from the Chrome Web Store.
 
+## Tested against privacytests.org
+
+`tests/privacy/run.mjs` runs Xenon on a GitHub computer against the real pages of [privacytests.org](https://privacytests.org),
+with that site's own rules (2026-12-23, Linux; not an official result of that site):
+
+| | Passed | Failed |
+|---|---|---|
+| As installed | 107 | 19 |
+| Maximum privacy | 117 | 3 |
+
+Failed with Maximum privacy: the IP address is hidden only in Tor windows (one check), and fonts you installed yourself can be
+detected (two checks). As installed, sites can also keep cookies and storage until you delete them, see your time zone and the
+site you came from, and images, styles, scripts and fonts of a site embedded in two others are shared while both are open.
+Tracking cookies were judged by the blocked trackers and third-party cookies, not with that site's proxy.
+
 ## Protections and their limits
 
 * **Fingerprinting protection** (on by default). Canvas, WebGL pixel and audio readouts get tiny noise that
-  differs per site and per session, so those fingerprints cannot be matched across sites or restarts, and at
-  most 8 CPU cores are reported. It does not hide fonts, screen size, time zone, language, graphics card name
-  or browser version, and it does not cover workers. It is not Tor Browser, which makes everyone look the same;
+  differs per site and per session, so those fingerprints cannot be matched across sites or restarts, and
+  the processor, memory, screen, keyboard layout, graphics card and system version look the same for everyone. It does not
+  hide installed fonts, language or browser version, and it does not cover workers. It is not Tor Browser, which makes everyone look the same;
   that matters most in Tor windows.
 * **Cookie pop-ups** (hidden by default). EasyList's cookie list and uBlock Origin's cookie filters hide or block
   the question. Rules in those lists that click a button or store a consent are left out, so Xenon never agrees

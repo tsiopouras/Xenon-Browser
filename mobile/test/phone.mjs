@@ -1,6 +1,6 @@
 // Uses the app on an emulator like a person would: finds things by the names a screen reader reads and taps them; looks
 // into pages through WebView's DevTools socket (test builds only). node phone.mjs <app-debug.apk> <folder for results>
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -94,6 +94,23 @@ await part('Maximum privacy', async () => {
   await tap('Menu'); await tap('Settings'); await tap('Maximum privacy'); shot('09c-settings'); sh('am', 'force-stop', APP); sh('am', 'start', '-n', `${APP}/app.xenon.Browser`); await sleep(3500);
   await go(SITE + '/two.html?m2', '/two.html?m2'); ck('signed out after a new start', await ev('/two.html?m2', 'c.textContent'), 'none'); const l = JSON.parse(await ev('/two.html?m2', LOOK)); ck('sites see UTC', l.slice(5), ['UTC', 0]);
   await tap('Menu'); await tap('Settings'); await tap('Maximum privacy'); sh('am', 'force-stop', APP); sh('am', 'start', '-n', `${APP}/app.xenon.Browser`); await sleep(3500); await go(SITE + '/two.html', '/two.html');
+});
+await part('With the PC', async () => {
+  const code = 'ab'.repeat(32), pc = spawn('./pc', [code]); let heard = ''; pc.stdout.on('data', d => { heard += d; }); await sleep(800); const asked = () => heard.trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); const view = u => sh('am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'${u}'`, '-n', `${APP}/app.xenon.Browser`);
+  try {
+    sh('locksettings', 'set-pin', '1234'); await sleep(1500);
+    view(`https://xenonbrowser.pages.dev/pair#10.0.2.2:47911:${code}`); await sleep(1500); shot('11a-pair'); ck('nothing before the question is answered', heard, '');
+    await tap('Pair').catch(() => tap('PAIR')); await sleep(3500); const q = asked()[0]; ck('PC hears the tabs', (q?.tabs || []).some(t => t.u.includes(SITE))); ck('no private tabs', !/two.html\?p/.test(heard));
+    await tap('Menu'); await tap('Bookmarks'); await sleep(500); shot('11b-bookmarks'); ck('bookmarks of the PC are here', nodes().some(n => /from-pc.test/.test(n.name || ''))); await key(4);
+    await tap('Tabs,'); await tap('Tabs on TestPC'); await sleep(500); ck('tabs of the PC are here', nodes().some(n => n.name === 'Open on the PC')); await key(4);
+    P['/login.html'] = '<!doctype html><meta name=viewport content="width=device-width"><title>Sign in</title><form><input name=u autocomplete=username><br><input name=p type=password></form>';
+    await go(SITE + '/login.html', '/login.html'); await tap('Menu'); await tap('Bookmark'); await sleep(3500); ck('a new bookmark goes to the PC', asked().at(-1)?.bookmarks.some(b => b.u.includes('/login.html')));
+    await tap('Menu'); await tap('Passwords'); await sleep(1500); shot('11c-pin'); ck('asks for the PIN first', !nodes().some(n => /other.test/.test(n.name || ''))); type('1234'); await key(66); await sleep(2000); shot('11d-passwords');
+    await tap(SITE); await sleep(1200); ck('fills in the login', await ev('/login.html', "document.querySelector('[name=u]').value+'/'+document.querySelector('[name=p]').value"), 'ann/sesame');
+    const raw = sh('su', '0', 'cat', `/data/data/${APP}/files/passwords`); ck('encrypted on disk', raw.includes('"k"') && !/sesame/.test(raw));
+    pc.kill(); await sleep(500); await tap('Menu'); await tap('Settings'); shot('11e-settings'); await tap('Sync with TestPC'); await sleep(6500); ck('PC off: the app goes on', alive());
+  } finally { pc.kill(); sh('locksettings', 'clear', '--old', '1234'); }
+  await go(SITE + '/two.html', '/two.html');
 });
 await part('Restart', async () => {
   await tap('Tabs,'); await tap('Second'); await sleep(1500); sh('am', 'force-stop', APP); sh('am', 'start', '-n', `${APP}/app.xenon.Browser`); await sleep(3500); ck('tabs are back', !!(await until(() => ev('/two.html', '1')))); shot('10-after-restart');

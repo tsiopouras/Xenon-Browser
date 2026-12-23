@@ -29,6 +29,8 @@ object Icon {
     const val CLOSE = "M4.5 4.5l7 7M11.5 4.5l-7 7"
     const val STAR = "M8 2.3l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.5l-3.6 1.9.7-4L2.2 6.6l4-.6z"
     const val SHARE = "M8 9.5v-7M5.5 4.5L8 2l2.5 2.5M4.5 7.5h-1v6h9v-6h-1"
+    const val PC = "M2.5 3.5h11v7h-11zM6 13h4M8 10.500v2.500"
+    const val KEY = "M9 7a2.8 2.8 0 1 1-.01 0M7.900 8.600L3 13.500M4.500 12l1.500 1.500"
     const val PLUS = "M8 3.5v9M3.5 8h9"
     const val PRIVATE = "M2.5 8.5h11M4.5 8.5l1-4.5h5l1 4.5M6.5 11a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 1 1 3.2 0M12.7 11a1.6 1.6 0 1 1-3.2 0a1.6 1.6 0 1 1 3.2 0"
     const val FIND = "M11 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M10 10l3.5 3.5"

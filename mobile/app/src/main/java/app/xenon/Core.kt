@@ -13,4 +13,10 @@ object Core {
     @JvmStatic external fun clean(url: String): String?
     @JvmStatic external fun blocked(tab: Int): Int
     @JvmStatic external fun newPage(tab: Int)
+    /** One question to the paired PC; waits for the network. {"answer", "at"} or {"error"}. */
+    @JvmStatic external fun exchange(at: String, key: String, question: String): String
+    /** What a pairing code opened -> {"at", "key"}. */
+    @JvmStatic external fun pairing(link: String): String?
+    /** The sign-in code for a two-step key, now. */
+    @JvmStatic external fun code(key: String): String?
 }

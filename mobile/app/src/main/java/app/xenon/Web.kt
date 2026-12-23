@@ -174,6 +174,7 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
         val url = r.url.toString()
         if (r.url.scheme != "http" && r.url.scheme != "https") { if (r.isForMainFrame && r.hasGesture()) b.openOutside(url); return true }
         if (!r.isForMainFrame) return false
+        if (Sync.isLink(url)) { Sync.pair(b, url); return true }
         if (url == tab.plain) r.url.host?.let { unencrypted += it }
         tab.plain = ""
         var to = Core.clean(url) ?: url

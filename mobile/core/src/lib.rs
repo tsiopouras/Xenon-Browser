@@ -1,6 +1,10 @@
 //! Xenon's Rust core on Android: the desktop's ad blocker (the very same file), called from Kotlin (`app.xenon.Core`).
 
 pub mod settings;
+#[path = "../../../xenon/src/pair.rs"]
+pub mod pair;
+#[path = "../../../xenon/src/otp.rs"]
+pub mod otp;
 #[path = "../../../xenon/src/shields.rs"]
 pub mod shields;
 
@@ -46,6 +50,22 @@ fn strings(v: &J) -> Vec<String> {
 pub fn cosmetic(url: &str) -> Option<String> {
     let (css, script, exceptions, generic) = shields::cosmetic(url)?;
     Some(json!({"css": css, "script": script, "exceptions": exceptions, "generic": generic}).to_string())
+}
+
+/// One exchange with the PC: {"at", "key"} as `pairing` gave them -> {"answer", "at"} or {"error"}. Waits for the network.
+pub fn exchange(at: &str, key: &str, question: &str) -> String {
+    let r = at.parse().ok().zip(pair::key_of(key)).ok_or_else(|| "Pair your phone again.".to_string()).and_then(|(at, key)| pair::ask(at, &key, question.as_bytes()));
+    match r {
+        Ok((a, at)) => json!({"answer": String::from_utf8_lossy(&a), "at": at.to_string()}),
+        Err(e) => json!({"error": e}),
+    }
+    .to_string()
+}
+
+/// What the QR code on the PC opened -> {"at", "key"}, or None if it is not one.
+pub fn pairing(link: &str) -> Option<String> {
+    let (at, _) = pair::read_link(link)?;
+    Some(json!({"at": at.to_string(), "key": link.rsplit_once(':')?.1}).to_string())
 }
 
 /// The classes and ids found on a page ({"c": [], "i": [], "x": exceptions}) -> CSS.
@@ -112,4 +132,23 @@ pub extern "system" fn Java_app_xenon_Core_blocked<'a>(_: JNIEnv<'a>, _: JClass<
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_xenon_Core_newPage<'a>(_: JNIEnv<'a>, _: JClass<'a>, tab: jint) {
     shields::reset_tab(tab);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_xenon_Core_exchange<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, at: JString<'a>, key: JString<'a>, question: JString<'a>) -> jstring {
+    let r = exchange(&text(&mut env, &at), &text(&mut env, &key), &text(&mut env, &question));
+    give(&env, Some(r))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_xenon_Core_pairing<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, link: JString<'a>) -> jstring {
+    let r = pairing(&text(&mut env, &link));
+    give(&env, r)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_xenon_Core_code<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, key: JString<'a>) -> jstring {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let r = otp::code(&text(&mut env, &key), now).map(|c| c.0);
+    give(&env, r)
 }

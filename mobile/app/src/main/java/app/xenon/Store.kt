@@ -59,6 +59,8 @@ object Store {
     // ---- settings
     fun on(key: String, default: Boolean) = prefs.getBoolean(key, default)
     fun set(key: String, on: Boolean) = prefs.edit().putBoolean(key, on).apply()
+    fun text(key: String, default: String) = prefs.getString(key, default)!!
+    fun setText(key: String, v: String) = prefs.edit().putString(key, v).apply()
     var textZoom: Int
         get() = prefs.getInt("text_zoom", 100)
         set(v) = prefs.edit().putInt("text_zoom", v).apply()
@@ -87,6 +89,20 @@ object Store {
         if (db.delete("bookmarks", "url = ?", arrayOf(url)) > 0) return false
         db.insert("bookmarks", null, ContentValues().apply { put("url", url); put("title", title); put("added", System.currentTimeMillis()) })
         return true
+    }
+
+    /** After a sync: exactly these, the first on top. */
+    fun setBookmarks(all: List<Page>) {
+        val old = bookmarks()
+        if (old.map { it.url to it.title } == all.map { it.url to it.title }) return
+        db.beginTransaction()
+        try {
+            val when_ = db.rawQuery("SELECT url, added FROM bookmarks", null).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getLong(1)) } }
+            db.delete("bookmarks", null, null)
+            val now = System.currentTimeMillis()
+            all.forEach { p -> db.insertWithOnConflict("bookmarks", null, ContentValues().apply { put("url", p.url); put("title", p.title); put("added", when_[p.url] ?: now) }, SQLiteDatabase.CONFLICT_IGNORE) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
     fun visited(url: String, title: String) {

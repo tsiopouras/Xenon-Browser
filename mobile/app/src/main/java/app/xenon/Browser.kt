@@ -38,6 +38,7 @@ class Browser : Activity() {
     private var files: ValueCallback<Array<Uri>>? = null
     private var granted: ((Boolean) -> Unit)? = null
     private val tab get() = Tabs.current
+    var opened: ((List<Login>) -> Unit)? = null
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -138,6 +139,7 @@ class Browser : Activity() {
 
     /** `blank`: a page's new window, which the page fills itself. */
     fun open(url: String, private: Boolean, after: Tab? = null, blank: Boolean = false, front: Boolean = true): Tab {
+        if (Sync.isLink(url)) { Sync.pair(this, url); return tab }
         val t = Tab(encrypted(url), "", private)
         Tabs.all.add(after?.let { Tabs.all.indexOf(it) + 1 } ?: Tabs.all.size, t)
         if (blank) { t.url = "about:blank"; t.web = newWeb(t) }
@@ -160,6 +162,7 @@ class Browser : Activity() {
     }
 
     fun go(url: String) {
+        if (Sync.isLink(url)) return Sync.pair(this, url)
         val t = tab; val clean = encrypted(Core.clean(url) ?: url)
         if (t.isStart || t.web == null) { t.url = clean; t.page = clean; show(t) } else { prepare(t, t.web!!, clean); t.web!!.loadUrl(clean, noSale) }
     }
@@ -250,6 +253,7 @@ class Browser : Activity() {
                 isSelected = t === tab; if (t === tab) background = ui.touch(ui.round(ui.card, 14), 14)
             })
         }
+        if (!private && Sync.tabs.isNotEmpty()) list.addView(ui.row("Tabs on ${Sync.name}", null, Icon.PC) { close(); showPages("Tabs on ${Sync.name}", Sync.tabs, "", null) })
         foot.addView(LinearLayout(this@Browser).apply {
             fun big(text: String, icon: String, action: () -> Unit) = addView(ui.row(text, path = icon) { close(); action() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             big("New tab", if (private) Icon.PRIVATE else Icon.PLUS) { open("", private) }
@@ -269,7 +273,7 @@ class Browser : Activity() {
                 quick(Icon.BACK, "Back", web?.canGoBack() == true) { web?.goBack() }
                 quick(Icon.FORWARD, "Forward", web?.canGoForward() == true) { web?.goForward() }
                 if (t.progress < 100) quick(Icon.CLOSE, "Stop") { web?.stopLoading() } else quick(Icon.RELOAD, "Reload") { t.refused = ""; web?.reload() }
-                quick(Icon.STAR, if (marked) "Remove bookmark" else "Bookmark", filled = marked) { say(if (Store.toggleBookmark(t.url, t.title)) "Bookmarked" else "Bookmark removed") }
+                quick(Icon.STAR, if (marked) "Remove bookmark" else "Bookmark", filled = marked) { say(if (Store.toggleBookmark(t.url, t.title)) "Bookmarked" else "Bookmark removed"); Sync.now(this@Browser, true) }
                 quick(Icon.SHARE, "Share") { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t.url), null)) }
             })
             val h = host(t.url); val on = Store.shieldsOn(h); val n = Core.blocked(t.id)
@@ -280,21 +284,36 @@ class Browser : Activity() {
         }
         val dark = Store.on("dark_pages", false)
         item("Dark pages", null, Icon.DARK, dark) { Store.set("dark_pages", !dark); restyle() }
+        if (Vault.exists(this@Browser)) item("Passwords", null, Icon.KEY) { showPasswords() }
         item("Bookmarks", null, Icon.STAR) { showPages("Bookmarks", Store.bookmarks(), "Nothing here yet. Tap the star in the menu to keep a page.") { Store.toggleBookmark(it.url, "") } }
         item("History", null, Icon.HISTORY) { showPages("History", Store.history(), "Nothing here yet.") { Store.forget(it.url) } }
         item("Downloads", null, Icon.DOWNLOAD) { runCatching { startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } }
         item("Settings", null, Icon.SETTINGS) { showSettings() }
     }
 
-    private fun showPages(name: String, all: List<Page>, none: String, remove: (Page) -> Unit): Unit = sheet(name) {
+    private fun showPages(name: String, all: List<Page>, none: String, remove: ((Page) -> Unit)?): Unit = sheet(name) {
         list.addView(ui.heading(name))
         if (all.isEmpty()) list.addView(ui.text(none, 15, ui.muted).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24)) })
         all.take(200).forEach { p ->
             lateinit var row: View
-            row = ui.row(p.title.ifEmpty { host(p.url) }, host(p.url), end = ui.button(Icon.CLOSE, "Remove ${p.title.ifEmpty { host(p.url) }}") { remove(p); list.removeView(row) }) { close(); go(p.url) }
+            row = ui.row(p.title.ifEmpty { host(p.url) }, host(p.url), end = remove?.let { ui.button(Icon.CLOSE, "Remove ${p.title.ifEmpty { host(p.url) }}") { it(p); list.removeView(row) } }) { close(); go(p.url) }
             list.addView(row)
         }
     }
+
+    private fun showPasswords() = unlock { all -> sheet("Passwords") {
+        val t = tab; val here = "${Uri.parse(t.url).scheme}://${Uri.parse(t.url).authority}"
+        list.addView(ui.heading("Passwords"))
+        all.sortedBy { if (it.site == here) 0 else 1 }.forEach { l ->
+            list.addView(ui.row(l.site.substringAfter("://"), l.name.ifEmpty { "No user name" }, Icon.KEY, end = if (l.key.isEmpty()) null else ui.button(Icon.HISTORY, "Copy the sign-in code for ${l.site.substringAfter("://")}") { Core.code(l.key)?.let { copySecret(it); say("Code copied") } }) {
+                close()
+                // Only ever into the site it belongs to.
+                if (l.site == here && !t.isStart) t.web?.evaluateJavascript(fillScript(l, Core.code(l.key).takeIf { l.key.isNotEmpty() })) { r -> if (r == "\"\"") { copySecret(l.password); say("No sign-in field here. Password copied") } }
+                else { copySecret(l.password); say("Password copied") }
+            })
+        }
+        if (all.isEmpty()) list.addView(ui.text("No passwords on ${Sync.name} yet.", 15, ui.muted).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24)) })
+    } }
 
     private fun showSettings(): Unit = sheet("Settings") {
         list.addView(ui.heading("Settings"))
@@ -315,6 +334,10 @@ class Browser : Activity() {
             getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", "dns.quad9.net"))
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) }
         }
+        if (Sync.paired) {
+            item("Sync with ${Sync.name}", if (Sync.at == 0L) "Not in touch yet" else "Last ${android.text.format.DateUtils.getRelativeTimeSpanString(Sync.at)}. Tap to sync now", Icon.PC) { say("Syncing"); Sync.now(this@Browser, false) }
+            item("Unpair ${Sync.name}", "Bookmarks stay, its passwords are deleted from this phone") { ask("Stop syncing with ${Sync.name}?", "Unpair") { Sync.forget(this@Browser) } }
+        } else item("Sync with your PC", "On your PC, open Xenon's Settings, Phone, and point your phone's camera at the code", Icon.PC) { say("Scan the code on your PC with the camera app") }
         item("Delete history and cookies", "Signs you out of websites") {
             ask("Delete history, cookies and everything websites saved?", "Delete") {
                 Store.clearHistory(); CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData()
@@ -379,6 +402,7 @@ class Browser : Activity() {
     }
 
     @Deprecated("") override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (request == UNLOCK) return unlocked(result)
         if (request == 1) { files?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); files = null }
     }
 
@@ -443,7 +467,7 @@ class Browser : Activity() {
 
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); if (Ui(this, tab.private).dark != ui.dark) { Tabs.all.forEach(::unload); build() } }
     override fun onPause() { super.onPause(); tab.web?.onPause(); CookieManager.getInstance().flush(); Tabs.save() }
-    override fun onResume() { super.onResume(); tab.web?.onResume() }
+    override fun onResume() { super.onResume(); tab.web?.onResume(); Sync.soon(this) }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) Tabs.all.filter { it !== tab }.forEach(::unload) }
     override fun onDestroy() { super.onDestroy(); listen.end(); Tabs.all.forEach(::unload) }
 

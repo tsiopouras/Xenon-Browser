@@ -1,0 +1,1 @@
+if(name&&!opener&&performance.getEntriesByType('navigation')[0]?.type==='navigate'){let h='';try{h=new URL(document.referrer).hostname}catch(e){}const s=h=>h.split('.').slice(-2).join('.');if(s(h)!==s(location.hostname))name=''}

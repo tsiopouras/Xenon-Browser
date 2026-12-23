@@ -18,6 +18,8 @@ class Tab(var url: String, var title: String, val private: Boolean) {
     var reader = 0
     /** The address Xenon refused because its certificate is wrong, until it is asked for again. */
     var refused = ""
+    /** The http address offered after https did not work. Opening it is the user's decision, for that site until the app ends. */
+    var plain = ""
     var startScript: androidx.webkit.ScriptHandler? = null
 
     val isStart get() = url.isEmpty()

@@ -56,6 +56,29 @@ private val PAGE_JS = """(() => {
   tell({hello: 1});
 })()"""
 
+/** Sites the user opened without encryption. */
+private val unencrypted = mutableSetOf<String>()
+
+/** An http address on the internet, not on the phone's own network. */
+fun mustUpgrade(u: Uri): Boolean {
+    val h = u.host ?: return false
+    val own = '.' !in h || h.endsWith(".local") || h.endsWith(".onion") || h.startsWith("[") || Regex("(10|127|192\\.168|169\\.254|172\\.(1[6-9]|2\\d|3[01]))\\..*").matches(h)
+    return u.scheme == "http" && !own && h !in unencrypted
+}
+
+/** What pages can find out about the phone and where they were opened from. The desktop's own scripts. */
+private fun Browser.guard(): String {
+    val max = Store.on("max_privacy", false)
+    if (!max && !Store.on("fingerprint", true)) return ""
+    val once = { js: String -> "try {\n$js\n} catch (e) {}\n" }
+    return once("(${shared("inject-fp.js").trim().lines().dropWhile { it.startsWith("//") }.joinToString("\n")})($noise);") +
+        once("Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {get: () => true, configurable: true});") +
+        "if (window === top) " + once(shared("tab-name.js")).let { "{ $it }\n" } +
+        if (max) once(shared("referrer.js")) + once(assets.open("utc.js").bufferedReader().use { it.readText() }) else ""
+}
+/** The noise differs per site and every time the app starts. */
+private val noise = java.security.SecureRandom().nextInt(Int.MAX_VALUE)
+
 val canPrivate get() = isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 
 /**
@@ -86,6 +109,9 @@ fun Browser.newWeb(tab: Tab): WebView {
         textZoom = (Store.textZoom * resources.configuration.fontScale).toInt()
         // Sites that turn away embedded web views (sign-in pages) get what this is: the phone's Chromium.
         userAgentString = userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
+            // The same for every phone, as Chrome does it: not the model and exact version.
+            .replace(Regex("\\(Linux; Android [^)]*\\)"), "(Linux; Android 10; K)").replace(Regex("Chrome/(\\d+)[.\\d]*"), "Chrome/$1.0.0.0")
+        if (isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) WebSettingsCompat.setUserAgentMetadata(this, UserAgentMetadata.Builder(WebSettingsCompat.getUserAgentMetadata(this)).setModel("").setPlatformVersion("10.0.0").setArchitecture("").build())
         if (isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, Store.on("dark_pages", false))
         // Sites are not told which app this is.
         if (isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) WebSettingsCompat.setRequestedWithHeaderOriginAllowList(this, emptySet())
@@ -101,6 +127,7 @@ fun Browser.newWeb(tab: Tab): WebView {
                 else -> Core.generic(o.toString()).takeIf { it.isNotEmpty() }?.let { reply.postMessage(JSONObject().put("css", it).toString()) }
             }
         }
+        guard().takeIf { it.isNotEmpty() }?.let { WebViewCompat.addDocumentStartJavaScript(web, it, setOf("*")) }
         WebViewCompat.addDocumentStartJavaScript(web, PAGE_JS, setOf("*"))
     }
     web.webViewClient = Client(this, tab)
@@ -139,10 +166,25 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
         val url = r.url.toString()
         if (r.url.scheme != "http" && r.url.scheme != "https") { if (r.isForMainFrame && r.hasGesture()) b.openOutside(url); return true }
         if (!r.isForMainFrame) return false
-        val clean = Core.clean(url)
-        prepare(tab, web, clean ?: url)
-        if (clean != null) web.loadUrl(clean)
-        return clean != null
+        if (url == tab.plain) r.url.host?.let { unencrypted += it }
+        tab.plain = ""
+        var to = Core.clean(url) ?: url
+        if (mustUpgrade(r.url)) {
+            val safe = "https" + to.removePrefix("http")
+            // A secure page that sends you to its unencrypted self would go round in circles.
+            if (r.isRedirect && tab.page == safe) { onlyHttp(web, safe, "${host(url)} only works without encryption."); return true }
+            to = safe
+        }
+        prepare(tab, web, to)
+        // Loading it anew also leaves out which site had the link.
+        if (to == url && !(Store.on("max_privacy", false) && host(tab.url) != host(url) && !r.isRedirect)) return false
+        web.loadUrl(to)
+        return true
+    }
+
+    private fun onlyHttp(web: WebView, url: String, text: String) {
+        tab.plain = "http" + url.removePrefix("https"); tab.refused = url
+        web.loadDataWithBaseURL(url, b.message("This page did not open", text, tab.plain), "text/html", "utf-8", url)
     }
 
     override fun onPageStarted(web: WebView, url: String, icon: Bitmap?) { tab.url = url; tab.title = ""; tab.reader = 0; b.changed(tab) }
@@ -164,7 +206,9 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
         }
         // Typed addresses open over https. A few old sites only have http: going there is the user's decision.
         val plain = if (url.startsWith("https://") && e.errorCode != ERROR_HOST_LOOKUP) "http://" + url.removePrefix("https://") else null
-        web.loadDataWithBaseURL(url, b.message("This page did not open", text, plain), "text/html", "utf-8", url)
+        if (plain != null) return onlyHttp(web, url, text)
+        tab.refused = url // no page, so nothing to call secure
+        web.loadDataWithBaseURL(url, b.message("This page did not open", text), "text/html", "utf-8", url)
     }
 
     // Never continued: a wrong certificate means that someone else could be reading along.

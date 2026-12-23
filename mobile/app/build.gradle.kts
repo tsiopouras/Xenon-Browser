@@ -10,8 +10,8 @@ android {
         applicationId = "app.xenon.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     buildTypes {
         release {
@@ -32,7 +32,7 @@ dependencies {
 // The desktop's filter lists and reader mode, not copies of them in the repository.
 val shared by tasks.registering(Copy::class) {
     from("../../lists") { into("lists") }
-    from("../../xenon/pages") { include("Readability.js", "reader.js", "listen.js") }
+    from("../../xenon/pages") { include("Readability.js", "reader.js", "listen.js", "inject-fp.js", "tab-name.js", "referrer.js") }
     into("src/main/assets/shared")
 }
 tasks.named("preBuild") { dependsOn(shared) }

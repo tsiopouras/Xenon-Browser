@@ -160,7 +160,7 @@ class Browser : Activity() {
     }
 
     fun go(url: String) {
-        val t = tab; val clean = Core.clean(url) ?: url
+        val t = tab; val clean = (Core.clean(url) ?: url).let { if (mustUpgrade(Uri.parse(it))) "https" + it.removePrefix("http") else it }
         if (t.isStart || t.web == null) { t.url = clean; t.page = clean; show(t) } else { prepare(t, t.web!!, clean); t.web!!.loadUrl(clean) }
     }
 
@@ -309,6 +309,12 @@ class Browser : Activity() {
             addView(ui.button(Icon.TEXT, "Smaller text", 52) { size(-10) }.apply { setImageDrawable(ui.icon(Icon.TEXT, size = 17)) })
             addView(ui.button(Icon.TEXT, "Larger text", 52) { size(10) })
         })
+        switch("max_privacy", false, "Maximum privacy", "Signs you out of every site when Xenon starts anew. Sites see UTC as your time and not where you came from") { say("Close Xenon and open it again") }
+        switch("fingerprint", true, "Hide which phone you have", "Sites see the same phone for everyone, so they can't recognise yours") { say("Applies to newly opened tabs") }
+        item("Encrypt site lookups", "In your phone's settings, choose Private DNS and paste dns.quad9.net") {
+            getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", "dns.quad9.net"))
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) }
+        }
         item("Delete history and cookies", "Signs you out of websites") {
             ask("Delete history, cookies and everything websites saved?", "Delete") {
                 Store.clearHistory(); CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData()

@@ -15,6 +15,13 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Store.open(this)
+        // Nothing of the web engine is loaded yet, so what websites left can simply be deleted.
+        if (Store.on("max_privacy", false)) {
+            File(dataDir, "app_webview").deleteRecursively(); Store.set("private_used", false)
+        }
+        // Saved pictures and scripts can be used like a cookie, and so can the remembered addresses of servers.
+        File(cacheDir, "WebView").deleteRecursively()
+        File(dataDir, "app_webview/Default/Network Persistent State").delete()
         // The lists are read from files: put them there after an install or update, then build the blocker.
         thread {
             val lists = File(filesDir, "lists")

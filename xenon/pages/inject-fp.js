@@ -109,7 +109,7 @@
   // The screen is as large as the window, give or take a few pixels that differ per site. In full screen it is exact:
   // players compare the two to know that they are.
   if (self.Screen) {
-    const more = [seed & 7, (seed >>> 3) & 7], full = () => document.fullscreenElement || innerHeight >= outerHeight && innerWidth >= outerWidth;
+    const more = [seed & 7, (seed >>> 3) & 7], full = () => document.fullscreenElement || !phone && innerHeight >= outerHeight && innerWidth >= outerWidth;
     const w = () => full() ? innerWidth : outerWidth + more[0], h = () => full() ? innerHeight : outerHeight + more[1];
     for (const n of ['width', 'availWidth']) say(Screen.prototype, n, w);
     for (const n of ['height', 'availHeight']) say(Screen.prototype, n, h);

@@ -1,0 +1,164 @@
+
+== session_1p
+FAIL        cookie (JS)                       {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_1p_js","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_1p_js"}
+FAIL        cookie (HTTP)                     {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_1p_http","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_1p_http"}
+FAIL        localStorage                      {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_1p","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_1p"}
+FAIL        indexedDB                         {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_1p","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_1p"}
+ok          fetch cache                       
+ok          XMLHttpRequest cache              
+ok          iframe cache                      
+FAIL        CacheStorage                      {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_1p","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_1p"}
+ok          favicon cache                     
+FAIL        CookieStore                       {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_1p","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_1p"}
+ok          CSS cache                         
+ok          image cache                       
+ok          script cache                      
+ok          font cache                        
+ok          prefetch cache                    
+ok          Alt-Svc                           
+
+== session_3p
+unsupported cookie (JS)                       {"same":null,"cross":null}
+unsupported cookie (HTTP)                     {"same":null,"cross":null}
+FAIL        localStorage                      {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_3p","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_3p"}
+FAIL        indexedDB                         {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_3p","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_3p"}
+ok          fetch cache                       
+ok          XMLHttpRequest cache              
+ok          iframe cache                      
+FAIL        CacheStorage                      {"same":"2717bee2-655f-4782-88b0-eed999fd06b8_3p","cross":"2717bee2-655f-4782-88b0-eed999fd06b8_3p"}
+ok          favicon cache                     
+unsupported CookieStore                       {"same":null,"cross":null}
+ok          CSS cache                         
+ok          image cache                       
+ok          script cache                      
+ok          font cache                        
+ok          prefetch cache                    
+ok          Alt-Svc                           
+
+== misc
+FAIL        Tor enabled                       {"IsTorExit":false}
+ok          GPC enabled third-party           
+ok          ECH enabled                       
+unsupported Stream isolation                  {"readSameFirstParty":"Error: Unsupported","readDifferentFirstParty":"Error: Unsupported"}
+ok          GPC enabled first-party           
+
+== query
+ok          fbclid                            
+ok          gclid                             
+ok          msclkid                           
+ok          mc_eid                            
+ok          dclid                             
+ok          oly_anon_id                       
+ok          oly_enc_id                        
+ok          _openstat                         
+ok          vero_conv                         
+ok          vero_id                           
+ok          wickedid                          
+ok          yclid                             
+ok          __s                               
+ok          rb_clickid                        
+ok          s_cid                             
+ok          ml_subscriber                     
+ok          ml_subscriber_hash                
+ok          _hsenc                            
+ok          __hssc                            
+ok          __hstc                            
+ok          __hsfp                            
+ok          hsCtaTracking                     
+ok          mkt_tok                           
+
+== https
+ok          Upgradable image                  
+ok          Upgradable script                 
+ok          Upgradable hyperlink              
+ok          Upgradable address                
+ok          Insecure website warning          
+
+== navigation
+ok          sessionStorage                    
+ok          window.name                       
+FAIL        document.referrer                 {"readSameFirstParty":"https://test-pages.privacytests2.org/","readDifferentFirstParty":"https://test-pages.privacytests2.org/"}
+
+== supercookies
+ok          cookie (JS)                       
+ok          cookie (HTTP)                     
+ok          localStorage                      
+ok          indexedDB                         
+ok          SharedWorker                      
+ok          blob                              
+ok          BroadcastChannel                  
+ok          fetch cache                       
+ok          XMLHttpRequest cache              
+ok          iframe cache                      
+ok          CacheStorage                      
+ok          favicon cache                     
+ok          locks                             
+ok          TLS Session ID                    
+ok          H1 connection                     
+ok          H2 connection                     
+ok          H3 connection                     
+ok          CookieStore                       
+ok          getDirectory                      
+FAIL        CSS cache                         {"readSameFirstParty":"fake_22438473996948183","readDifferentFirstParty":"fake_22438473996948183"}
+FAIL        font cache                        {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        image cache                       {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        script cache                      {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+FAIL        prefetch cache                    {"readSameFirstParty":"1","readDifferentFirstParty":"1"}
+ok          Alt-Svc                           
+ok          HSTS cache                        
+ok          HSTS cache (fetch)                
+
+== trackers
+ok          Google (third-party ad pixel)     
+ok          Google Tag Manager                
+ok          DoubleClick (Google)              
+ok          Google Analytics                  
+ok          Facebook tracking                 
+ok          Amazon adsystem                   
+ok          Scorecard Research Beacon         
+ok          New Relic                         
+ok          Criteo                            
+ok          Adobe                             
+ok          Adobe Audience Manager            
+ok          AppNexus                          
+ok          Twitter pixel                     
+ok          Bing Ads                          
+ok          Taboola                           
+ok          Index Exchange                    
+ok          Yandex Ads                        
+ok          Quantcast                         
+ok          Chartbeat                         
+
+== dns
+ok          Names are looked up encrypted     
+
+== device_fingerprinting
+?           Logical CPU cores                 {"values":["8","8","8"]}
+?           Device memory                     {"values":["8","8","8"]}
+?           JavaScript heap size limit        {"values":["4294967296","4294967296","4294967296"]}
+?           Math: Infinity - Infinity         {"values":["255","255","255"]}
+?           Math.tan(-1e300)                  {"values":["-1.4214488238747245","-1.4214488238747245","-1.4214488238747245"]}
+?           Math.sin(-1e300)                  {"values":["0.8178819121159085","0.8178819121159085","0.8178819121159085"]}
+?           Math.tanh(0.123)                  {"values":["0.12238344189440875","0.12238344189440875","0.12238344189440875"]}
+ok          AudioContext fingerprint          {"values":["124.04347766312276","124.04347778186639","124.0434776626571"]}
+ok          Canvas2D geometry                 {"values":["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHoAAABuCAYAAADoHgdpAAAQAElEQVR4AdxdCbgdRZX+q+99L6thBx32BEJkEZKI4gACyqKAgdEBZcDRjOGBn9/AoIKIC7gAOoKMMi4gCm4IiiwKH0Z2CAOyBiJISAIkhIQlIZDkvby85fb8f997+3XfrurbfZf3Eu5Xp6vq1KlTdc6pqq6lu6+HEfz5u/gTCIf7k/xP+x
+?           userAgentData.architecture        {"values":["x86","x86","x86"]}
+?           userAgentData.platformVersion     {"values":["","",""]}
+?           AudioContext base latency         {"values":["0.01","0.01","0.01"]}
+
+== settings_fingerprinting
+FAIL        Time zone                         {"a":["Europe/Paris","Europe/Paris","Europe/Paris"],"b":["Europe/Berlin","Europe/Berlin","Europe/Berlin"]}
+ok          Reduced motion preference         
+ok          Reduced transparency preference   
+ok          Display contrast preference       
+ok          Keyboard layout                   
+ok          Available screen width            
+ok          Available screen height           
+ok          Available screen left             
+ok          Available screen top              
+FAIL        User-installed font (DOM)         {"a":["not-detected","not-detected","not-detected"],"b":["detected","detected","detected"]}
+FAIL        User-installed font (canvas)      {"a":["not-detected","not-detected","not-detected"],"b":["detected","detected","detected"]}
+ok          Screen width                      
+ok          Screen height                     
+
+107 passed, 19 failed

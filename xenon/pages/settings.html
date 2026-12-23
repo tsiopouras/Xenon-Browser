@@ -250,6 +250,7 @@ const sections = [
     openRow('Manage extensions', 'xenon://extensions', 'Install Chrome extensions from the Chrome Web Store, turn them on or off, open their options.'),
   ]],
   ['profiles', 'Profiles', profileRows],
+  ['phone', 'Phone', phoneRows],
   ['sync', 'Sync', syncRows],
   ['performance', 'Performance', () => [
     toggle('memory_saver', 'Unload inactive tabs'),
@@ -437,6 +438,23 @@ let syncTo = null;
 const SYNC = [['bookmarks', 'Bookmarks'],
   ['settings', 'Settings, filter rules and shortcuts', 'Look, layout, start page, privacy and Shields. Not folders, VPN, site permissions or anything else that belongs to one PC.'],
   ['passwords', 'Passwords and secure notes', 'Only while your vault is unlocked. Each PC keeps its own master password; in the sync file they are protected by the passphrase.']];
+// Pairing with Xenon on Android.
+function phoneRows() {
+  const p = st.phone, box = el('div', {className: 'row', hidden: true});
+  const pair = async () => {
+    const r = await act('phone_pair'); if (r.error) return toast(r.error);
+    box.hidden = false;
+    box.replaceChildren(el('div', {style: 'display:flex;gap:18px;align-items:center;flex-wrap:wrap'}, Object.assign(el('div'), {innerHTML: `<svg viewBox="0 0 ${r.size} ${r.size}" width="190" height="190" role="img" aria-label="Code to pair your phone" style="background:#fff;border-radius:10px"><path d="${r.path}" fill="#000"/></svg>`}), el('span', {className: 'd', style: 'max-width:300px', textContent: 'Point your phone’s camera at it and open the link with Xenon. Both have to be on the same Wi-Fi. Windows may ask whether Xenon may use your home network: allow it. Do not show this code to anyone.'})));
+    const wait = setInterval(async () => { const s = await api('state'); if (!box.isConnected) return clearInterval(wait); if (s.phone.at) { clearInterval(wait); toast('Paired with ' + s.phone.name); reload(); } }, 1500);
+  };
+  const pw = el('input', {type: 'checkbox', className: 'switch', checked: p.passwords, ariaLabel: 'Passwords too'}); pw.onchange = () => act('phone_passwords', {on: pw.checked});
+  return [
+    note('Bookmarks and open tabs are the same on your PC and your phone. They talk directly over your Wi-Fi, encrypted with a key only the two know: no account, no server.'),
+    btnRow(p.paired ? (p.at ? p.name : 'Waiting for your phone') : 'Your phone', p.paired ? 'Pair again' : 'Pair a phone', pair, p.at ? 'Last in touch ' + new Date(p.at * 1000).toLocaleString() : 'Needs Xenon for Android 0.3 or newer.'), box,
+    row('Passwords too', 'Your phone gets a copy, locked with its fingerprint or PIN, whenever the vault is open here.', pw),
+    ...(p.paired ? [btnRow('Unpair', 'Unpair', () => act('phone_forget').then(reload), 'This PC stops answering the phone.')] : []),
+  ];
+}
 function syncRows() {
   const s = st.sync, rows = [];
   const done = msg => r => { if (!r.error) { syncTo = null; toast(msg); } return reload(); };

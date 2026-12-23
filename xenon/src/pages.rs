@@ -317,6 +317,7 @@ fn state(browser_id: i32) -> J {
         "vault": { "exists": vault::exists(), "unlocked": vault::is_unlocked() },
         "update": update::status_json(),
         "sync": sync::status(),
+        "phone": crate::phone::status(),
         "about": {
             "version": env!("CARGO_PKG_VERSION"),
             "chromium": format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR, sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH),
@@ -744,6 +745,13 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         }
         "music_connect" => return crate::music::connect(arg["code"].as_str()),
         "music_search" => return if s("from") == "youtube" { crate::music::youtube(&s("q")) } else { crate::music::audius(&s("q")) },
+        "phone_pair" => {
+            let link = crate::phone::pair()?;
+            let (size, path) = shell::qr_path(&link).ok_or("The code could not be drawn.")?;
+            return Ok(json!({ "size": size, "path": path }));
+        }
+        "phone_forget" => crate::phone::forget(),
+        "phone_passwords" => crate::phone::set_passwords(arg["on"] == true),
         "alias_service" => return Ok(json!({ "service": crate::alias::service()? })),
         "alias_duck_ask" => crate::alias::duck_ask(&s("user"))?,
         "alias_duck_enter" => crate::alias::duck_enter(&s("user"), &s("phrase"))?,

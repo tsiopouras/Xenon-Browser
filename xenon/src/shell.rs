@@ -2384,6 +2384,11 @@ pub fn set_popup_target(bg: bool, peek: bool) {
     shell(|s| (s.background_popup, s.peek_popup) = (bg, peek));
 }
 
+/// Websites open in normal windows, for the phone. Waits for the UI thread.
+pub fn on_ui_open_tabs() -> Vec<(String, String)> {
+    crate::app::on_ui_sync(|| shell(|s| s.wins.iter().filter(|w| w.kind == Kind::Normal).flat_map(|w| &w.tabs).filter(|t| t.url.starts_with("http")).map(|t| (t.url.clone(), t.title.clone())).take(200).collect())).unwrap_or_default()
+}
+
 pub fn window_of(browser: &Browser) -> u32 {
     find_browser(browser.identifier()).map_or(0, |x| x.0)
 }
@@ -3259,6 +3264,17 @@ pub fn main_menu(win_id: u32, x: i32, y: i32) {
     m.add_separator();
     act!("Command bar", "command_bar");
     act!("Music", "music");
+    let phone = if win(win_id, |w| w.kind) == Some(Kind::Normal) { crate::phone::tabs() } else { vec![] };
+    if !phone.is_empty() {
+        if let Some(p) = b.sub(&m, "Tabs on your phone") {
+            for (url, title) in phone.into_iter().take(40) {
+                let label: String = if title.is_empty() { url.clone() } else { title }.chars().take(60).collect();
+                b.item(&p, &label, None, move || {
+                    new_tab(win_id, &url, true);
+                });
+            }
+        }
+    }
     if let Some(bm) = b.sub(&m, "Bookmarks") {
         let k = keys_for("bookmark_page");
         b.item(&bm, "Bookmark this page", k.as_deref(), move || toggle_bookmark(win_id));
@@ -3488,7 +3504,7 @@ pub fn phone_code(win_id: u32, url: &str) {
 
 /// A QR code as an SVG path of unit squares, and its size with the blank edge scanners need.
 /// None when the address is so long that a phone could not read the code off a screen.
-fn qr_path(text: &str) -> Option<(i32, String)> {
+pub fn qr_path(text: &str) -> Option<(i32, String)> {
     if text.len() > 900 {
         return None;
     }

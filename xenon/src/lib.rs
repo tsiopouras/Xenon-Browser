@@ -22,6 +22,8 @@ pub mod marks;
 pub mod music;
 pub mod net;
 pub mod otp;
+pub mod pair;
+pub mod phone;
 pub mod alias;
 pub mod offline;
 pub mod restore;

@@ -183,7 +183,7 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
     }
 
     private fun onlyHttp(web: WebView, url: String, text: String) {
-        tab.plain = "http" + url.removePrefix("https")
+        tab.plain = "http" + url.removePrefix("https"); tab.refused = url
         web.loadDataWithBaseURL(url, b.message("This page did not open", text, tab.plain), "text/html", "utf-8", url)
     }
 
@@ -207,6 +207,7 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
         // Typed addresses open over https. A few old sites only have http: going there is the user's decision.
         val plain = if (url.startsWith("https://") && e.errorCode != ERROR_HOST_LOOKUP) "http://" + url.removePrefix("https://") else null
         if (plain != null) return onlyHttp(web, url, text)
+        tab.refused = url // no page, so nothing to call secure
         web.loadDataWithBaseURL(url, b.message("This page did not open", text), "text/html", "utf-8", url)
     }
 

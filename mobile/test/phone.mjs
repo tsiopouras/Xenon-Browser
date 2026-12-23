@@ -85,9 +85,9 @@ await part('Tabs and private tabs', async () => {
 });
 const LOOK = "(async()=>JSON.stringify([navigator.hardwareConcurrency,navigator.deviceMemory,/Android 10; K\\)/.test(navigator.userAgent),navigator.globalPrivacyControl,(await navigator.userAgentData?.getHighEntropyValues(['model','platformVersion'])||{}).model??'',Intl.DateTimeFormat().resolvedOptions().timeZone,new Date(2026,6,1).getTimezoneOffset()]))()";
 await part('Hidden phone', async () => {
-  sh('service', 'call', 'alarm', '3', 's16', 'Europe/Paris'); await go(SITE + '/two.html?look', '/two.html?look'); const l = JSON.parse(await ev('/two.html?look', LOOK)); say('   ' + JSON.stringify(l)); ck('same answers for every phone', l.slice(0, 5), [8, 8, true, true, '']);
-  await ev('/two.html?look', "name='secret';1"); await go('example.com'); ck('a tab name stays behind', await ev('example.com', 'name'), '');
-  await go('http://neverssl.com/', 'neverssl'); await sleep(3000); shot('09b-http'); ck('http only: asks first', nodes().some(n => /encryption|did not open/i.test(n.name || '')));
+  sh('service', 'call', 'alarm', '3', 's16', 'Europe/Paris'); await go(SITE + '/two.html?look', '/two.html?look'); const l = JSON.parse(await ev('/two.html?look', LOOK)); say('   ' + JSON.stringify(l)); ck('same answers for every phone', l.slice(0, 5), [8, null, true, true, '']);
+  await ev('/two.html?look', "name='secret';1"); await go('example.com'); ck('a tab name stays behind', await ev('example.com', 'name'), ''); ck('memory too, where sites may ask', await ev('example.com', 'navigator.deviceMemory'), 8);
+  await go('http://neverssl.com/', 'neverssl'); await sleep(3000); shot('09b-http'); ck('not called secure', /not secure/.test((await find('Address:'))?.name)); ck('http only: asks first', nodes().some(n => /encryption|did not open/i.test(n.name || '')));
 });
 await part('Maximum privacy', async () => {
   await go(SITE + '/set.html?m', '/set.html?m'); await go(SITE + '/two.html?m1', '/two.html?m1'); ck('signed in', await ev('/two.html?m1', 'c.textContent'), 'who=me');

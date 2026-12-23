@@ -124,7 +124,7 @@ await part('Tor', async () => {
   sh('am', 'start', '-a', 'android.intent.action.VIEW', '-d', SITE + '/two.html?fromapp', '-n', `${APP}/app.xenon.Browser`); await sleep(6000); ck('a link from another app stays inside too', !(await pages()).some(t => t.title === 'Second'));
   await go('https://check.torproject.org/', 'check.torproject.org'); await until(async () => /Congratulations/.test(await ev('check.torproject.org', 'document.body.innerText')), 60000);
   sh('su', '0', 'pkill', '-9', 'libarti'); await sleep(1500); ck('Arti is gone', sh('su', '0', 'pidof', 'libarti.so'), ''); hits = [];
-  await reach(); await sleep(5000); ck('Tor dead: still nothing goes past it', hits, []); await tap('Menu'); await tap('Reload'); await sleep(4000); shot('12e-tor-dead'); ck('Tor dead: the page does not load', !/Congratulations|not using Tor/.test(await ev('', 'document.body.innerText').catch(() => '')));
+  await reach(); await sleep(5000); ck('Tor dead: still nothing goes past it', hits, []); await tap('Menu'); await tap('Reload'); await sleep(4000); shot('12e-tor-dead'); ck('Tor dead: no way around is offered', nodes().some(n => /without encryption/i.test(n.name || '')), false); ck('Tor dead: the page does not load', !/Congratulations|not using Tor/.test(await ev('', 'document.body.innerText').catch(() => '')));
   await tap('Menu'); await tap('Leave Tor'); await sleep(2500); await go(SITE + '/two.html?after', '/two.html?after'); ck('normal tabs work again', await ev('/two.html?after', 'document.title'), 'Second'); shot('12f-after');
   await ev('/two.html?after', "fetch('http://10.0.2.2:8904/proof',{mode:'no-cors'}).then(()=>1)"); ck('the spy does hear direct connections', hits.includes('/proof')); spy.close();
 });
@@ -141,5 +141,5 @@ await part('Screens for everyone', async () => {
   sh('settings', 'put', 'system', 'font_scale', '2.0'); sh('cmd', 'uimode', 'night', 'yes'); await sleep(2500); await tap('Menu'); shot('15-large-dark-menu'); await key(4); await tap('Menu'); await tap('Settings'); shot('16-large-dark-settings');
   const d = +sh('wm', 'density').match(/\d+/)[0] / 160, small = nodes().filter(n => n.tap && n.cls !== 'android.webkit.WebView' && n.b > n.t && Math.min(n.r - n.l, n.b - n.t) / d < 47).map(n => `${n.name} ${Math.round((n.r - n.l) / d)}x${Math.round((n.b - n.t) / d)}`); ck('everything to tap is large enough', small, []);
 });
-const crash = adb('logcat', '-d', '-b', 'crash').toString().split('\n').filter(l => /FATAL EXCEPTION|xenon|Fatal signal/.test(l)).filter(l => !l.includes('EXCEPTION: UiAutomation')).slice(-6); ck('no crashes in the log', crash, []);
+const crash = adb('logcat', '-d', '-b', 'crash').toString().split('\n').filter(l => /FATAL EXCEPTION|xenon|Fatal signal|Exception:|Error:/.test(l)).filter(l => !l.includes('EXCEPTION: UiAutomation')).slice(-6); ck('no crashes in the log', crash, []);
 say(`\n${bad ? bad + ' FAILED' : 'ALL PASSED'}`); process.exit(bad ? 1 : 0);

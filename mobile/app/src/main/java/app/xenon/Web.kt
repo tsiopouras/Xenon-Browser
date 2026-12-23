@@ -95,9 +95,10 @@ val canPrivate get() = isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 fun forgetPrivate() {
     if (!Store.on("private_used", false)) return
     val store = ProfileStore.getInstance()
-    if (listOf(PRIVATE, TOR).map { n -> runCatching { store.deleteProfile(n) }.isSuccess }.all { it }) return Store.set("private_used", false)
+    val made = store.allProfileNames.filter { it == PRIVATE || it == TOR } // asking for one that does not exist crashes
+    if (made.map { n -> runCatching { store.deleteProfile(n) }.isSuccess }.all { it }) return Store.set("private_used", false)
     // In use since the app started, so it can only be emptied now and deleted next time.
-    for (n in listOf(PRIVATE, TOR)) store.getProfile(n)?.run { cookieManager.removeAllCookies(null); webStorage.deleteAllData(); geolocationPermissions.clearAll() }
+    for (n in made) store.getProfile(n)?.run { cookieManager.removeAllCookies(null); webStorage.deleteAllData(); geolocationPermissions.clearAll() }
 }
 
 @SuppressLint("SetJavaScriptEnabled", "RequiresFeature", "RestrictedApi") // RestrictedApi: hiding the app's name from sites is only offered this way
@@ -216,7 +217,7 @@ private class Client(val b: Browser, val tab: Tab) : WebViewClient() {
             else -> if ("SSL" in "${e.description}") "${host(url)} could not make a secure connection." else "${host(url)} could not be opened (${e.description.toString().removePrefix("net::")})."
         }
         // Typed addresses open over https. A few old sites only have http: going there is the user's decision.
-        val plain = if (url.startsWith("https://") && e.errorCode != ERROR_HOST_LOOKUP) "http://" + url.removePrefix("https://") else null
+        val plain = if (url.startsWith("https://") && !(Tor.on && Core.torStatus().isNotEmpty()) && e.errorCode != ERROR_HOST_LOOKUP) "http://" + url.removePrefix("https://") else null
         if (plain != null) return onlyHttp(web, url, text)
         tab.refused = url // no page, so nothing to call secure
         web.loadDataWithBaseURL(url, b.message("This page did not open", text), "text/html", "utf-8", url)

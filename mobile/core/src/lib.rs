@@ -169,7 +169,7 @@ pub extern "system" fn Java_app_xenon_Core_torStatus<'a>(env: JNIEnv<'a>, _: JCl
         tor::Status::Ready => String::new(),
         tor::Status::Off => "Tor is off.".into(),
         tor::Status::Starting(s) => s,
-        tor::Status::Failed(s) => format!("Tor failed: {s}"),
+        tor::Status::Failed(s) => format!("Tor failed: {s}. Leave Tor and turn it on again."),
     }))
 }
 

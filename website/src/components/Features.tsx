@@ -6,7 +6,7 @@ const FEATURES = [
   ['Maximum privacy', 'One switch. Sites never know you were there before.'],
   ['Encrypted lookups', 'Your provider can’t read which sites you look up.'],
   ['Page restoration', 'Your place and your text come back.'],
-  ['Send to phone', 'Point your camera, and the page is there.'],
+  ['PC and phone', 'Same bookmarks and tabs. No account, no server.'],
   ['Listen', 'Any article, read aloud by your PC.'],
   ['Highlights', 'Mark it once. It stays marked.'],
   ['Focus mode', 'Distracting sites wait their turn.'],
@@ -14,8 +14,12 @@ const FEATURES = [
   ['Workspaces', 'A set of tabs for each part of your day.'],
   ['Screenshots', 'The whole page, not just the screen.'],
   ['Read offline', 'Keep a page. No internet needed.'],
+  ['Sign-in codes', 'Two-step codes, filled in for you.'],
+  ['Leak check', 'Know when a password of yours got out.'],
+  ['Email aliases', 'A different address for every site.'],
+  ['Music', 'Free songs in the side panel.'],
   ['Themes', 'Your colours, your picture.'],
-  ['Tor windows', 'Onion sites, one shortcut away.'],
+  ['Tor', 'Onion sites, on your PC and your phone.'],
 ]
 
 export default function Features() {

@@ -641,11 +641,11 @@ mod tests {
         assert_eq!(s.site_for("https://chat.example/other?x"), a);
         let b = s.site_for("http://localhost:8080/");
         assert_ne!(s.site_for("http://localhost:9090/"), b);
-        assert_eq!(s.sites.len(), 3);
-        assert!(!can_open("xenon://settings") && !can_open("javascript:alert(1)") && !can_open("file:///etc/passwd") && !can_open("https://"));
+        assert_eq!(s.sites.len(), 4, "Music is there from the start");
+        assert!(can_open(MUSIC) && !can_open("xenon://music/../settings") && !can_open("xenon://settings") && !can_open("javascript:alert(1)") && !can_open("file:///etc/passwd") && !can_open("https://"));
         assert_eq!(authority("https://good.example@evil.example/x"), "evil.example");
         // A damaged or edited file never opens anything but websites.
-        assert_eq!(Saved::parse(b"{oops").sites.len(), 0);
+        assert_eq!(Saved::parse(b"{oops").sites.len(), 1);
         assert_eq!(Saved::parse(br#"{"sites":[{"id":1,"url":"xenon://settings"},{"id":2,"url":"https://a.example/"}]}"#).sites.len(), 1);
     }
 }

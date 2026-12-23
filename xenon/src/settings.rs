@@ -26,6 +26,7 @@ pub struct Settings {
     pub start_picture: u64,
     /// The supporter pack (supporter.rs): a living theme ("day", "music"), the start page's scene, clock and layout, the icon.
     pub supporter_key: String,
+    pub supporter_pass: String,
     pub living: String,
     pub start_scene: String,
     pub clock_style: String,
@@ -165,6 +166,7 @@ impl Default for Settings {
             tint: String::new(),
             start_picture: 0,
             supporter_key: String::new(),
+            supporter_pass: String::new(),
             living: String::new(),
             start_scene: String::new(),
             clock_style: String::new(),
@@ -374,7 +376,7 @@ pub fn patch(json: &serde_json::Value) -> Result<Settings, String> {
     let mut current = serde_json::to_value(get()).map_err(|e| e.to_string())?;
     let obj = json.as_object().ok_or("expected object")?;
     for (k, v) in obj {
-        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites" | "accounts" | "accounts_removed" | "restyle" | "supporter_key") {
+        if matches!(k.as_str(), "blocked_ads" | "blocked_trackers" | "blocked_malware" | "top_sites" | "forget_sites" | "accounts" | "accounts_removed" | "restyle" | "supporter_key" | "supporter_pass") {
             continue;
         }
         let slot = current.get_mut(k).ok_or(format!("unknown setting {k}"))?;

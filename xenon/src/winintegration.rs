@@ -86,6 +86,14 @@ mod imp {
         (r == 0).then(|| String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1)]))
     }
 
+    pub fn machine_guid() -> Option<String> {
+        let mut buf = [0u16; 64];
+        let mut len = std::mem::size_of_val(&buf) as u32;
+        // SAFETY: both strings end with 0, and `len` is the size of `buf`.
+        let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w("SOFTWARE\\Microsoft\\Cryptography").as_ptr(), w("MachineGuid").as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len) };
+        (r == 0).then(|| String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1)]))
+    }
+
     pub fn get_dword(key: &str, name: &str) -> Option<u32> {
         let mut v = 0u32;
         let mut len = 4u32;
@@ -250,6 +258,14 @@ pub fn open_path(p: &Path) -> Result<(), String> {
 #[cfg(windows)]
 pub fn show_in_folder(p: &Path) -> Result<(), String> {
     imp::shell("open", "explorer.exe", &format!("/select,\"{}\"", p.display()))
+}
+
+/// The number the system gave this PC when it was set up. Never sent as it is.
+pub fn machine_id() -> Option<String> {
+    #[cfg(windows)]
+    return imp::machine_guid();
+    #[cfg(not(windows))]
+    std::fs::read_to_string("/etc/machine-id").ok()
 }
 
 /// Minutes since midnight, here.

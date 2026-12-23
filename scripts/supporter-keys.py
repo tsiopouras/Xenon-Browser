@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Keys for the supporter pack (checked by xenon/src/supporter.rs).
+"""Gift keys for the supporter pack, numbers 1 to 20 (checked by website/functions/api/key.js). Buyers get theirs from the shop.
 
   supporter-keys.py <private key file> <first number> <last number>   prints one key per line
   supporter-keys.py <private key file>                                makes the file if there is none, prints the public key
 
-Whoever has the private key file can make keys: it never goes into the repository. If it is lost, no new keys can be made
-that existing versions of Xenon accept.
+Whoever has the private key file can make keys: it never goes into the repository. If it is lost, make a new
+one and put its public key into key.js.
 """
 import base64, os, sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

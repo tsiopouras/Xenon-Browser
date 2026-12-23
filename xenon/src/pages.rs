@@ -303,7 +303,8 @@ fn state(browser_id: i32) -> J {
     let shortcut_rows: Vec<J> = shortcuts::effective(&s.shortcuts).into_iter().map(|(k, a)| json!({ "keys": k, "action": a, "label": shortcuts::label(&a) })).collect();
     let actions: Vec<J> = shortcuts::ACTIONS.iter().map(|(id, l)| json!({ "id": id, "label": l })).collect();
     let bar: Vec<J> = if private { vec![] } else { store::bookmarks_read(|b| b.roots[0].children.iter().filter(|c| c.url.is_some()).take(12).map(|c| json!({"name": c.title, "url": c.url})).collect()) };
-    let number = crate::supporter::number(&std::mem::take(&mut s.supporter_key)); // pages need not know the key
+    s.supporter_key.clear(); // pages need not know it
+    let number = crate::supporter::number(&std::mem::take(&mut s.supporter_pass));
     json!({
         "supporter": { "number": number, "shop": crate::supporter::SHOP, "scenes": crate::supporter::SCENES, "clocks": crate::supporter::CLOCKS, "layouts": crate::supporter::LAYOUTS, "icons": crate::icons::NAMES },
         "private": private,
@@ -760,13 +761,16 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
         "music_connect" => return crate::music::connect(arg["code"].as_str()),
         "music_search" => return if s("from") == "youtube" { crate::music::youtube(&s("q")) } else { crate::music::audius(&s("q")) },
         "supporter_key" => {
-            let key = s("key");
-            if !key.trim().is_empty() && crate::supporter::number(&key).is_none() {
-                return Err("This key is not valid. Copy all of it, from XENON- to the end.".into());
-            }
-            let old = settings::get();
+            let (key, old) = (s("key").split_whitespace().collect::<String>(), settings::get());
+            let pass = if !key.is_empty() {
+                crate::supporter::redeem(&key)?
+            } else {
+                // First the server: a key taken away here alone could never be used again.
+                crate::supporter::free(&old.supporter_key)?;
+                String::new()
+            };
             let new = settings::update(|s| {
-                s.supporter_key = key.split_whitespace().collect();
+                (s.supporter_key, s.supporter_pass) = (key, pass);
                 crate::supporter::check(s);
             });
             after_settings_change(&old, &new);

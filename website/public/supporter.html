@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Supporter pack · Xenon</title>
+<meta name="description" content="Moving start pages, a window that follows your music, twelve icons and more, for people who support Xenon. Paid once."><link rel="icon" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@300;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#09070F;color:#fff;font:16px/1.6 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main,header,footer{width:min(1000px,92vw);margin:auto}header{display:flex;align-items:center;justify-content:space-between;padding:26px 0}header a{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:600}
+h1,h2{font-family:Sora,Inter,sans-serif;font-weight:300;letter-spacing:-.045em;line-height:1.06;margin:0}h1{font-size:clamp(2.4rem,6vw,4.2rem)}h2{font-size:clamp(1.7rem,3.6vw,2.5rem)}b{font-weight:700}
+.top{text-align:center;padding:72px 0 56px}p{color:rgba(222,214,240,.72);margin:18px auto 0;max-width:34em}
+.btn{display:inline-block;margin-top:30px;padding:15px 34px;border-radius:99px;background:#fff;color:#09070F;text-decoration:none;font-weight:600}.btn.soon{background:none;color:rgba(222,214,240,.72);border:1px solid rgba(185,154,239,.3)}.btn:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid #B99AEF;outline-offset:3px}
+.small{font-size:13px;margin-top:12px}
+#show{display:block;width:100%;height:auto;aspect-ratio:960/614;border-radius:16px;border:1px solid rgba(185,154,239,.18);background:#171020}
+.pick{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:18px 0 0}.pick button{font:500 14px Inter,sans-serif;color:rgba(222,214,240,.72);background:none;border:1px solid transparent;border-radius:99px;padding:9px 18px;cursor:pointer}.pick button[aria-pressed=true]{color:#fff;border-color:rgba(185,154,239,.4);background:#171020}
+section{padding:110px 0 0;text-align:center}.icons{display:flex;flex-wrap:wrap;justify-content:center;gap:22px;margin:36px auto 0;max-width:640px}.icons img{width:78px;height:78px}
+dl{margin:44px auto 0;max-width:680px;text-align:left}dl div{display:flex;justify-content:space-between;gap:24px;padding:18px 0;border-bottom:1px solid rgba(185,154,239,.14)}dt{font-weight:600;white-space:nowrap}dd{margin:0;text-align:right;color:rgba(222,214,240,.72);font-size:14.5px}
+footer{padding:120px 0 40px;text-align:center;font-size:13px;color:rgba(222,214,240,.56)}footer a{color:inherit}@media(max-width:560px){dl div{display:block}dd{text-align:left;margin-top:4px}}
+</style></head><body>
+<header><a href="/"><img src="/logo.svg" width="28" height="28" alt="">Xenon</a><a href="/#download">Download</a></header>
+<main>
+<div class="top"><h1>Make it <b>yours.</b></h1><p>Xenon is free, and stays free. If you want to help to pay for its development, this is the thank-you: a pack of looks.</p>
+<a class="btn buy" href="#">Get the pack</a><p class="small note"></p></div>
+<img id="show" src="/pack/dawn.webp" width="960" height="614" alt="Xenon with the start page Dawn">
+<div class="pick" role="group" aria-label="Start pages"></div>
+<section><h2>Twelve <b>icons.</b></h2><p>On the window, and on Windows also on your taskbar and shortcuts.</p><div class="icons"></div></section>
+<section><h2>What you <b>get.</b></h2><dl>
+<div><dt>Six moving start pages</dt><dd>They rest after a minute without you, to save power.</dd></div>
+<div><dt>Living theme</dt><dd>The window’s colour follows the time of day, or the song in the Music panel.</dd></div>
+<div><dt>Five clocks, three layouts</dt><dd>Thin, outlined, stacked, or simply “ten past ten”.</dd></div>
+<div><dt>Twelve icons</dt><dd>From gold to pixels.</dd></div>
+<div><dt>Your number</dt><dd>“Supporter #42”, in your Xenon.</dd></div></dl></section>
+<section><h2>Good to <b>know.</b></h2><dl>
+<div><dt>Paid once</dt><dd>No subscription.</dd></div>
+<div><dt>One key, one PC</dt><dd>Move it whenever you like: remove it on the old PC, enter it on the new one.</dd></div>
+<div><dt>Windows and Linux</dt><dd>Needs Xenon 1.9.1 or newer. Not for Android.</dd></div>
+<div><dt>Only looks</dt><dd>Privacy, safety and every other feature are free for everyone.</dd></div></dl>
+<a class="btn buy" href="#">Get the pack</a><p class="small note"></p></section>
+</main>
+<footer>Made by Gvnx and Claude. <a href="https://github.com/tsiopouras/xenon-browser">Source code</a></footer>
+<script>
+// The shop: its link and the price. While the link is empty, the page says that the pack is not on sale yet.
+const SHOP = '', PRICE = '';
+for (const b of document.querySelectorAll('.buy')) if (SHOP) { b.href = SHOP; b.textContent = 'Get the pack' + (PRICE && ' · ' + PRICE); } else { b.removeAttribute('href'); b.classList.add('soon'); b.textContent = 'On sale soon'; }
+for (const n of document.querySelectorAll('.note')) n.textContent = SHOP ? 'Sold by Gumroad, which sends you your key by email. Enter it in Xenon under Settings, Supporter pack.' : 'It comes with the next version of Xenon.';
+const show = document.getElementById('show'), pick = document.querySelector('.pick');
+for (const n of ['Dawn', 'Aurora', 'Waves', 'Stars', 'Embers', 'Snow']) { const b = document.createElement('button'); b.textContent = n; b.setAttribute('aria-pressed', n === 'Dawn'); b.onclick = () => { show.src = `/pack/${n.toLowerCase()}.webp`; show.alt = 'Xenon with the start page ' + n; for (const x of pick.children) x.setAttribute('aria-pressed', x === b); }; pick.append(b); }
+for (const n of ['night', 'paper', 'ocean', 'sunset', 'mint', 'rose', 'gold', 'neon', 'pixel', 'ring', 'ribbon', 'planet']) document.querySelector('.icons').append(Object.assign(new Image(), {src: `/pack/${n}.png`, alt: 'Icon ' + n, loading: 'lazy'}));
+</script></body></html>

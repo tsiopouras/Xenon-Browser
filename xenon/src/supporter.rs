@@ -1,66 +1,74 @@
 //! The supporter pack: looks, for people who paid for Xenon's development. Never anything about privacy or safety.
 //!
-//! A key is a number and its signature (scripts/supporter-keys.py). It is checked here, offline: nobody is told that it is
-//! used. Xenon is open source, so whoever wants to can build it without this check, and that is fine.
+//! A key works on one PC at a time. When it is entered, Xenon asks the key server once (website/functions/api/key.js),
+//! which answers with a pass: the supporter's number, signed for this PC. From then on the pass is checked here, offline.
+//! Xenon is open source, so whoever wants to can build it without this check, and that is fine.
 
 use crate::settings::Settings;
+use crate::vault::{hex, unhex};
 use ed25519_dalek::{Signature, VerifyingKey};
+use serde_json::json;
 
-#[cfg(not(any(test, feature = "test-key")))]
-#[rustfmt::skip]
-const PUBLIC: [u8; 32] = [
-    0x67, 0xda, 0x67, 0xc9, 0xef, 0x98, 0x8d, 0xc6, 0x8b, 0x31, 0x05, 0x51, 0xa6, 0x29, 0x23, 0x27,
-    0x0c, 0xee, 0xb9, 0x7a, 0x90, 0x42, 0x0f, 0x35, 0x47, 0xba, 0x52, 0x34, 0x2b, 0x3d, 0xb4, 0x80,
-];
+/// The key server's public key; for builds that nobody gets, the one of the tests, whose private half is in them.
+const PUBLIC: &str = if cfg!(any(test, debug_assertions, feature = "test-key")) {
+    "3e9aa552ee225b166cb1a8e9971314ffd4a23bc6c60967b14530640e5e97d71b"
+} else {
+    "bdc04227e341487cd0c70d25fbf36ae25800ca20644554397b7228cd34f92ebd"
+};
 
-/// Of a key pair made for the tests alone: the key in them opens nothing.
-#[cfg(any(test, feature = "test-key"))]
-#[rustfmt::skip]
-const PUBLIC: [u8; 32] = [
-    0x10, 0xc2, 0x04, 0x71, 0xcb, 0x83, 0xf2, 0xfb, 0x72, 0xaa, 0xa6, 0x85, 0x1b, 0x39, 0xee, 0x52,
-    0x2d, 0xcc, 0x1f, 0x71, 0x1c, 0x4a, 0x58, 0x2c, 0x27, 0x23, 0x7c, 0x1e, 0x80, 0x03, 0xc0, 0xc9,
-];
-
-/// Where to buy a key. Empty until there is a shop: then the settings page says so instead of showing a button.
-pub const SHOP: &str = "";
+const SERVER: &str = if cfg!(feature = "test-key") { "http://127.0.0.1:8211/api/key" } else { "https://xenonbrowser.pages.dev/api/key" };
+/// What is in the pack, and where to get it.
+pub const SHOP: &str = "https://xenonbrowser.pages.dev/supporter";
 
 pub const SCENES: [&str; 6] = ["aurora", "waves", "stars", "dawn", "embers", "snow"];
 pub const CLOCKS: [&str; 5] = ["thin", "outline", "serif", "stacked", "words"];
 pub const LAYOUTS: [&str; 3] = ["corner", "left", "giant"];
 
-/// The supporter's number, or None if the key is not one.
-pub fn number(key: &str) -> Option<u32> {
-    let text: String = key.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase();
-    let b = from_base32(text.strip_prefix("XENON-")?)?;
+/// This PC, for the key server: a fingerprint that says nothing about it and stays the same after a new installation.
+fn device() -> Option<[u8; 16]> {
+    use sha2::{Digest, Sha256};
+    let id = crate::winintegration::machine_id().filter(|i| !i.trim().is_empty())?;
+    Sha256::digest(format!("xenon supporter {}", id.trim()))[..16].try_into().ok()
+}
+
+/// The supporter's number, or None without a pass for this PC.
+pub fn number(pass: &str) -> Option<u32> {
+    if pass.is_empty() { None } else { number_for(pass, &device()?) }
+}
+
+fn number_for(pass: &str, device: &[u8; 16]) -> Option<u32> {
+    let b = unhex(pass).ok()?;
     let (n, signature) = b.split_first_chunk::<4>()?;
-    let signature = Signature::from_slice(signature).ok()?;
-    VerifyingKey::from_bytes(&PUBLIC).ok()?.verify_strict(&[b"xenon supporter ", &n[..]].concat(), &signature).ok()?;
+    let public: [u8; 32] = unhex(PUBLIC).ok()?.try_into().ok()?;
+    let text = [b"xenon pass ", &n[..], device].concat();
+    VerifyingKey::from_bytes(&public).ok()?.verify_strict(&text, &Signature::from_slice(signature).ok()?).ok()?;
     Some(u32::from_be_bytes(*n))
 }
 
-fn from_base32(s: &str) -> Option<Vec<u8>> {
-    let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
-    for c in s.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'2'..=b'7' => c - b'2' + 26,
-            _ => return None,
-        };
-        (bits, n) = (bits << 5 | u32::from(v), n + 5);
-        if n >= 8 {
-            n -= 8;
-            out.push((bits >> n) as u8);
-            bits &= (1 << n) - 1;
-        }
-    }
-    Some(out)
+fn ask(what: &str, key: &str) -> Result<serde_json::Value, String> {
+    let device = device().ok_or("Xenon could not tell this PC from others.")?;
+    let q = json!({"do": what, "key": key, "device": hex(&device)}).to_string();
+    let a = crate::net::json("The key server", "POST", SERVER, &[("Content-Type", "application/json")], Some(&q)).map_err(|e| e.replace("reach The", "reach the"))?;
+    a["error"].as_str().map_or(Ok(a.clone()), |e| Err(e.to_string()))
+}
+
+/// Use a key on this PC: the pass. Waits for the network.
+pub fn redeem(key: &str) -> Result<String, String> {
+    let a = ask("use", key)?;
+    let pass = a["pass"].as_str().unwrap_or_default();
+    number(pass).map(|_| pass.to_string()).ok_or_else(|| "The key server's answer was not genuine.".into())
+}
+
+/// Let the key be used on another PC. Waits for the network.
+pub fn free(key: &str) -> Result<(), String> {
+    ask("free", key).map(|_| ())
 }
 
 /// Settings may hold the pack's looks only with a key, and only ones that exist. True if something had to go.
 pub fn check(s: &mut Settings) -> bool {
-    let paid = number(&s.supporter_key).is_some();
+    let paid = number(&s.supporter_pass).is_some();
     if !paid {
-        s.supporter_key.clear();
+        s.supporter_pass.clear();
     }
     let known = |list: &[&str], v: &str| paid && list.contains(&v);
     let mut gone = false;
@@ -87,30 +95,27 @@ pub fn check(s: &mut Settings) -> bool {
 mod tests {
     use super::*;
 
-    const KEY: &str = "XENON-AAAAAKQ7TZVAKI3LYKR6QQEGJRWCXBOT4SL5B2EK4DZBGJ4ADXCPKCGBUXEPSQKEUS4UTEYTR25GTW5HYM6ADBDO5BWLVLTZNBAKTZP6AZDQ4";
+    const PASS: &str = "0000002a611fc796d3aa07ac13b794e4ae13d3ce4d3504a08d438fde31127c2374a4f8c83b0af999c3ba1ef40d1fe91a59e879775976c74d2e736e59e308b6d00d021805";
 
     #[test]
-    fn keys() {
-        assert_eq!(number(KEY), Some(42));
-        assert_eq!(number(&format!(" {}\n", KEY.to_lowercase())), Some(42), "pasted from an email");
-        for i in 6..KEY.len() - 1 {
-            let mut k = KEY.as_bytes().to_vec();
-            k[i] = if k[i] == b'A' { b'B' } else { b'A' };
-            assert_eq!(number(std::str::from_utf8(&k).unwrap()), None, "changed at {i}");
+    fn passes() {
+        let here = [0x11; 16];
+        assert_eq!(number_for(PASS, &here), Some(42));
+        assert_eq!(number_for(PASS, &[0x12; 16]), None, "copied to another PC");
+        assert_eq!(number(PASS), None);
+        for i in 0..PASS.len() {
+            let mut p = PASS.as_bytes().to_vec();
+            p[i] = if p[i] == b'0' { b'1' } else { b'0' };
+            assert_eq!(number_for(std::str::from_utf8(&p).unwrap(), &here), None, "changed at {i}");
         }
-        for k in ["", "XENON-", "XENON-AAAA", "XENON-\u{e9}", &KEY[..60]] {
-            assert_eq!(number(k), None);
+        for p in ["", "00", "0000002a", "x", "\u{e9}\u{e9}", "a\u{e9}b", &PASS[..60]] {
+            assert_eq!(number_for(p, &here), None);
         }
     }
 
     #[test]
-    fn looks_need_a_key() {
-        let looks = Settings { living: "day".into(), start_scene: "stars".into(), clock_style: "thin".into(), app_icon: "night".into(), ..Default::default() };
-        let mut s = looks.clone();
-        assert!(check(&mut s) && s.living.is_empty() && s.start_scene.is_empty() && s.clock_style.is_empty() && s.app_icon.is_empty());
-        let mut s = Settings { supporter_key: KEY.into(), ..looks };
-        assert!(!check(&mut s) && s.start_scene == "stars" && s.app_icon == "night");
-        s.start_scene = "x\" onload=".into();
-        assert!(check(&mut s) && s.start_scene.is_empty());
+    fn looks_need_a_pass() {
+        let mut s = Settings { supporter_pass: PASS.into(), living: "day".into(), start_scene: "stars".into(), clock_style: "thin".into(), app_icon: "night".into(), ..Default::default() };
+        assert!(check(&mut s) && s.living.is_empty() && s.start_scene.is_empty() && s.clock_style.is_empty() && s.app_icon.is_empty() && s.supporter_pass.is_empty());
     }
 }

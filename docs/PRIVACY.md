@@ -88,6 +88,9 @@ Tracking cookies were judged by the blocked trackers and third-party cookies, no
 * **Page translation**. The text is translated by a program on your PC, in a process of its own that has no way to the
   internet, and is never sent, stored or logged. In Tor windows Xenon does not download language packs, because its own
   downloads do not go through Tor; packs you already have work there.
+* **Supporter key**. Only when you enter or remove one, Xenon asks `xenonbrowser.pages.dev` once: it sends the key and a fingerprint
+  made from this PC's system number (SHA-256, cut to 16 bytes). The server keeps fingerprints of both, the supporter number and the
+  time, so that one key works on one PC. For a bought key it asks Gumroad whether the key is genuine. Afterwards the pack works offline.
 * **Phone**. Only while a phone is paired, Xenon listens on port 47911 of this computer. Whoever does not have the key from the QR code
   gets 22 bytes and no answer. Bookmarks, addresses and titles of open tabs, and (only if you allow it) passwords go to your phone
   directly over your network, encrypted with XChaCha20-Poly1305. The key is protected by your Windows account.

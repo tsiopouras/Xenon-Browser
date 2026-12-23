@@ -87,6 +87,13 @@ const PAGES = {
 };
 const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, {'content-type': 'text/html'}); r.end(p || ''); }).listen(8210, '127.0.0.1');
 const W = 'http://127.0.0.1:8210';
+// Used by test builds only, and signs with a key that only they accept.
+const signer = await crypto.subtle.importKey('jwk', {"kty":"OKP","crv":"Ed25519","d":"uknnwJ11vSxff6NeWYRIOpyJy8VCpXmWka8xuiGzLdc","x":"PpqlUu4iWxZssajplxMU_9SiO8bGCWexRTBkDl6X1xs"}, 'Ed25519', false, ['sign']);
+http.createServer((q, r) => { let b = ''; q.on('data', d => { b += d; }).on('end', async () => {
+  if (!q.url.endsWith('/api/key')) { r.writeHead(404); return r.end(); }
+  const a = JSON.parse(b), n = Buffer.from([0, 0, 0, 42]); r.writeHead(200, {'content-type': 'application/json'});
+  r.end(JSON.stringify(a.do === 'use' ? {pass: Buffer.concat([n, Buffer.from(await crypto.subtle.sign('Ed25519', signer, Buffer.concat([Buffer.from('xenon pass '), n, Buffer.from(a.device, 'hex')])))]).toString('hex')} : {ok: true}));
+}); }).listen(8211, '127.0.0.1');
 
 say(ps("$o=Get-CimInstance Win32_OperatingSystem; \"$($o.Caption) $($o.Version), $([math]::Round($o.TotalVisibleMemorySize/1MB)) GB\""));
 ps('Set-DisplayResolution -Width 1920 -Height 1080 -Force -EA SilentlyContinue');
@@ -96,9 +103,9 @@ await part('Install', async () => {
   const t = Date.now(), r = spawnSync(setup, ['/S'], {timeout: 600000});
   say(`   took ${Math.round((Date.now() - t) / 1000)} s`);
   ck('setup ends well', r.status, 0); ck('program is there', fs.existsSync(EXE));
-  const v = ps(`(Get-Item '${EXE}').VersionInfo | % { "$($_.ProductName)|$($_.ProductVersion)" }`); say('   ' + v); ck('version on the program', /^Xenon\|1\.9\.0/.test(v));
+  const v = ps(`(Get-Item '${EXE}').VersionInfo | % { "$($_.ProductName)|$($_.ProductVersion)" }`); say('   ' + v); ck('version on the program', /^Xenon\|1\.9\.1/.test(v));
   ck('start menu and desktop', [fs.existsSync(path.join(APPDATA, 'Microsoft/Windows/Start Menu/Programs/Xenon.lnk')), fs.existsSync(path.join(USERPROFILE, 'Desktop/Xenon.lnk'))], [true, true]);
-  ck('listed in installed apps', ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Xenon').DisplayVersion"), '1.9.0');
+  ck('listed in installed apps', ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Xenon').DisplayVersion"), '1.9.1');
   ck('registered as a browser', !!ps("(Get-ItemProperty 'HKCU:\\Software\\RegisteredApplications').Xenon"));
 });
 
@@ -169,11 +176,11 @@ await part('Phone, leaks, music: the real services', async () => {
 });
 
 await part('Supporter pack', async () => {
-  // This key is for builds with the feature "test-key" only: in one that people get, it must open nothing.
+  // Builds with the feature "test-key" believe the key server below; one that people get asks the real one, which knows no such key.
   await go('xenon://settings'); const on = (n, o = {}) => ev('xenon://settings', `fetch('/api/${n}',{method:'POST',body:JSON.stringify(${JSON.stringify(o)})}).then(r=>r.json())`);
-  const r = await on('action/supporter_key', {key: 'XENON-AAAAAKQ7TZVAKI3LYKR6QQEGJRWCXBOT4SL5B2EK4DZBGJ4ADXCPKCGBUXEPSQKEUS4UTEYTR25GTW5HYM6ADBDO5BWLVLTZNBAKTZP6AZDQ4'}); say('   ' + JSON.stringify(r));
+  const r = await on('action/supporter_key', {key: 'ABABABAB-ABABABAB-ABABABAB-ABABABAB'}); say('   ' + JSON.stringify(r));
   const icon = () => ps(`$s=New-Object -ComObject WScript.Shell; (@('${path.join(USERPROFILE, 'Desktop/Xenon.lnk')}','${path.join(APPDATA, 'Microsoft/Windows/Start Menu/Programs/Xenon.lnk')}') | % { $l=$s.CreateShortcut($_); "$($l.IconLocation)|$($l.TargetPath)" }) -join ';'`);
-  if (r.error) { say('   a build for people'); ck('the test key opens nothing', [/not valid/.test(r.error), !!(await on('settings', {app_icon: 'neon'})).error], [true, true]); return; }
+  if (r.error) { say('   a build for people'); ck('the real key server refuses it, and the looks stay locked', [/not valid/.test(r.error), !!(await on('settings', {app_icon: 'neon'})).error], [true, true]); return; }
   say('   a TEST build, not for people'); const before = icon(); say('   ' + before);
   await on('settings', {app_icon: 'neon', living: 'day', start_scene: 'aurora', clock_style: 'thin', start_clock: true}); await sleep(4000);
   const now = icon(); say('   ' + now); ck('both shortcuts have the icon', (now.match(/icon-neon\.ico,0/g) || []).length, 2); ck('and still start Xenon', (now.match(/Xenon\.exe/gi) || []).length, 2); ck('the icon file is there', fs.existsSync(path.join(DATA, 'icon-neon.ico')));

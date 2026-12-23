@@ -13,6 +13,11 @@ app.xenon.browser` saves what Xenon shows to `files/shot.png`.
 
 `mobile/release.sh` builds the signed app on the website (needs the keystore, which is not in the repository).
 `mobile/test/on-github.sh <apk>` runs `test/phone.mjs` on an Android 15 emulator on GitHub's computers: real websites, ad
-blocking, reader mode, Listen, private tabs, a restart, a wrong certificate, large text. Not tried on a real phone yet.
+blocking, reader mode, Listen, private tabs, a restart, a wrong certificate, large text, the privacy protections. Not tried on a real phone yet.
 
 Not in the app yet: Tor, the password vault, highlights, focus mode, page restoration, offline pages, translation, sync.
+
+Privacy: every phone looks the same to sites (`xenon/pages/inject-fp.js`, shared with the desktop), links open encrypted or ask,
+and saved files go at every fresh start. Maximum privacy also deletes cookies and storage then, hides the time zone (`utc.js`) and
+where a link was opened. Not possible in Android's web view: encrypted lookups (use the phone's Private DNS), sending the Global
+Privacy Control header (pages can read it from script), hiding fonts, and keeping apart the caches of sites that are both open.

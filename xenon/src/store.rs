@@ -211,6 +211,30 @@ impl Bookmarks {
     }
 
     /// Import a Netscape bookmark file into a new folder under "Other bookmarks". Returns count.
+    /// Folders that nothing was put into (all of it was known already) are not worth keeping.
+    fn drop_empty(&mut self, root: u64, count: usize) -> usize {
+        fn clean(list: &mut Vec<Bookmark>) {
+            list.retain_mut(|n| {
+                clean(&mut n.children);
+                n.url.is_some() || !n.children.is_empty()
+            });
+        }
+        fn find(list: &mut Vec<Bookmark>, id: u64) -> bool {
+            if let Some(i) = list.iter().position(|n| n.id == id) {
+                clean(&mut list[i].children);
+                if list[i].children.is_empty() {
+                    list.remove(i);
+                }
+                return true;
+            }
+            list.iter_mut().any(|n| find(&mut n.children, id))
+        }
+        for r in &mut self.roots {
+            find(&mut r.children, root);
+        }
+        count
+    }
+
     pub fn import_html(&mut self, html: &str, folder_title: &str) -> usize {
         let Ok(root) = self.add(OTHER, folder_title, None) else { return 0 };
         let mut stack = vec![root];
@@ -252,7 +276,7 @@ impl Bookmarks {
                 }
             }
         }
-        count
+        self.drop_empty(root, count)
     }
 
     /// Import a Chromium-family `Bookmarks` JSON file (Chrome, Edge, Brave, Opera, Vivaldi).
@@ -278,7 +302,7 @@ impl Bookmarks {
         for key in ["bookmark_bar", "other", "synced"] {
             walk(self, &v["roots"][key], root, &mut count);
         }
-        count
+        self.drop_empty(root, count)
     }
     /// Import a Firefox-family bookmark backup (the JSON inside a .jsonlz4 file).
     pub fn import_firefox(&mut self, json: &str, folder_title: &str) -> usize {
@@ -309,7 +333,7 @@ impl Bookmarks {
         for top in v["children"].as_array().into_iter().flatten() {
             walk(self, top, root, &mut count);
         }
-        count
+        self.drop_empty(root, count)
     }
 }
 
@@ -636,6 +660,9 @@ mod tests {
         let html = b.export_html();
         let mut c = Bookmarks::new();
         assert_eq!(c.import_html(&html, "Imported"), 2);
+        let folders = |b: &Bookmarks| b.roots.iter().map(|r| r.children.len()).sum::<usize>();
+        let before = folders(&c);
+        assert_eq!((c.import_html(&html, "Imported"), folders(&c)), (0, before), "nothing new, no empty folder");
         let titles: Vec<String> = c.flat().into_iter().map(|x| x.title).collect();
         assert!(titles.contains(&"Rust <lang>".to_string()));
         assert!(c.find_url("https://q.test/?a=1&b=2").is_some());

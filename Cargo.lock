@@ -1845,7 +1845,7 @@ dependencies = [
 
 [[package]]
 name = "xenon"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "adblock",
  "argon2",
@@ -1864,7 +1864,7 @@ dependencies = [
 
 [[package]]
 name = "xenon-pack"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "editpe",
 ]

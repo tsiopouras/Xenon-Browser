@@ -13,7 +13,7 @@ use serde_json::{Value as J, json};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 mod groups;
@@ -1823,6 +1823,16 @@ pub fn offer_tor(win_id: u32, tab: u32, url: &str) {
     }
 }
 
+/// Passwords for which "Save" was pressed while the vault was locked or did not exist.
+static WAITING: Mutex<Vec<(u32, u32)>> = Mutex::new(vec![]);
+
+pub fn save_waiting_passwords() {
+    let list = std::mem::take(&mut *WAITING.lock().unwrap());
+    for (win_id, id) in list {
+        infobar_action(win_id, id, "save");
+    }
+}
+
 /// An address has no entry. With encrypted lookups that can be a name only the network at home or work knows.
 pub fn name_not_found(browser: &Browser, url: &str) {
     let (Some((win_id, Role::Tab(tab))), Some(host)) = (find_browser(browser.identifier()), settings::host_of(url)) else { return };
@@ -1873,6 +1883,7 @@ pub fn infobar_action(win_id: u32, id: u32, action: &str) {
                 Ok(_) => {}
                 Err(_) => {
                     keep = true; // locked: keep the prompt and open the vault page to unlock
+                    WAITING.lock().unwrap().push((win_id, id));
                     open_url("xenon://passwords");
                 }
             },

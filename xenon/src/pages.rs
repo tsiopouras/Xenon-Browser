@@ -10,6 +10,7 @@ use serde_json::{Value as J, json};
 use std::sync::{Arc, Mutex};
 
 const STYLE: &str = include_str!("../pages/style.css");
+const DIALOGS: &str = include_str!("../pages/dialogs.js");
 const LIVE: &str = include_str!("../pages/live.js");
 const LOGO: &str = include_str!("../pages/logo.svg");
 const UI: &str = include_str!("../pages/ui.html");
@@ -97,6 +98,7 @@ fn static_route(host: &str, path: &str) -> Option<Reply> {
             let (mime, body) = crate::themes::picture()?;
             Reply { status: 200, mime, body, favicons: false, ext: false }
         }
+        (_, "assets/dialogs.js") => Reply { status: 200, mime: "text/javascript", body: DIALOGS.as_bytes().to_vec(), favicons: false, ext: false },
         (_, "assets/live.js") => Reply { status: 200, mime: "text/javascript", body: LIVE.as_bytes().to_vec(), favicons: false, ext: false },
         (_, "assets/logo.svg") => Reply { status: 200, mime: "image/svg+xml", body: LOGO.as_bytes().to_vec(), favicons: false, ext: false },
         ("ui", "") => Reply { favicons: true, ..page(UI) },
@@ -686,8 +688,10 @@ fn action(name: &str, arg: &J, browser_id: i32) -> Result<J, String> {
             store::download_remove(id("id") as u32, arg["started"].as_u64().unwrap_or(0));
         }
         // ---- password vault
-        "vault_create" => vault::create(&s("master"))?,
-        "vault_unlock" => vault::unlock(&s("master"))?,
+        "vault_create" | "vault_unlock" => {
+            if name == "vault_create" { vault::create(&s("master"))? } else { vault::unlock(&s("master"))? }
+            let _ = on_ui_sync(shell::save_waiting_passwords); // so that the list shows them
+        }
         "vault_lock" => vault::lock(),
         "vault_list" => {
             let list = vault::list(&s("q"))?;

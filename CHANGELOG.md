@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.0 (not released yet)
+## 1.7.0 (2026-12-23)
 
 Stricter from the start, for new installs (existing settings stay as they are):
 * Search suggestions are off: what you type is not sent to Google before you press Enter.
@@ -21,6 +21,8 @@ Fixes:
 * Switching tab hiding or compact mode off could leave the page lying over the bar, or an empty strip beside it.
 * The tab strip scrolls when it is full, tabs can be dropped behind another, a new tab no longer shows the last address, and
   shortcuts work right after using a menu.
+* The master password was readable while typing it to view a login or change it. A password kept with Save before the vault
+  existed is now saved once it does. Dialogs close with Escape and confirm with Enter.
 * Save page as asks where to. The search field on the start page understands addresses like the address bar.
 * Icons only: the tabs and the + are in the middle, without a stray scroll bar.
 

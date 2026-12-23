@@ -226,6 +226,15 @@ fn clear_left_behind(root: &std::path::Path) {
             // "Network Persistent State" remembers other addresses of servers (Alt-Svc), which can hold a number for you.
             for c in ["Cache", "Code Cache", "Shared Dictionary"] {
                 let _ = std::fs::remove_dir_all(d.join(c));
+                // On Linux, Chromium moves the cache of a profile in ~/.config to the same place in ~/.cache.
+                #[cfg(not(windows))]
+                if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+                    let dir = |var, usual| std::env::var_os(var).map_or_else(|| home.join(usual), std::path::PathBuf::from);
+                    let (config, cache) = (dir("XDG_CONFIG_HOME", ".config"), dir("XDG_CACHE_HOME", ".cache"));
+                    if let Ok(rest) = d.strip_prefix(config) {
+                        let _ = std::fs::remove_dir_all(cache.join(rest).join(c));
+                    }
+                }
             }
             for f in ["Network Persistent State", "Network/Network Persistent State"] {
                 let _ = std::fs::remove_file(d.join(f));
